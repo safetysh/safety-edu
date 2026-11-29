@@ -1,0 +1,163 @@
+import { waitFontsReady } from '../lib/monitors.mjs';
+import {
+  captureAndValidateDownload,
+  triggerAndWaitForToast,
+  verifyA4PrintEmulation,
+} from '../lib/validators.mjs';
+
+export const scenario10ExportsPrintClipboard = {
+  id: 'S10-exports-print-clipboard',
+  name: 'PNG 저장(OPS/슬라이드) · 클립보드 이미지 복사 · PPTX(5장/6장) · A4 인쇄(1면/2면) · JSON 업로드 UI 점검',
+  featureGroup: '출력 · 다운로드 · 인쇄 · 클립보드',
+  async fn(page, ctx, api) {
+    const header = page.locator('header').first();
+    const aside = page.locator('aside');
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await aside.getByRole('button', { name: '제작 설정' }).click();
+    await aside.getByRole('button', { name: 'OPS (A4)' }).click();
+    await waitFontsReady(page);
+    await page.waitForTimeout(200);
+
+    api.step('OPS 1면 고해상도 PNG 다운로드 및 IHDR 픽셀 해상도 실측');
+    const opsPng = await captureAndValidateDownload(page, ctx, {
+      label: 'A4 1면 OPS PNG',
+      kind: 'png',
+      triggerFn: () => header.getByRole('button', { name: 'PNG 저장' }).click(),
+    });
+    api.assert(
+      opsPng.valid && opsPng.width >= 1500 && opsPng.height >= 2100,
+      `OPS 1면 PNG IHDR 해상도 실측 통과 (${opsPng.width}×${opsPng.height}px, ${opsPng.sizeBytes}B)`,
+      { detail: opsPng.notes }
+    );
+
+    api.step('OPS 1면 클립보드 이미지 복사 (clipboard-write 권한 부여 상태)');
+    const clipToast = await triggerAndWaitForToast(page, () =>
+      header.getByRole('button', { name: '이미지 복사' }).click()
+    );
+    api.assert(
+      clipToast.includes('클립보드에 고해상도 이미지가 복사되었습니다'),
+      'OPS 1면 클립보드 이미지 복사 성공 토스트 확인',
+      { detail: clipToast }
+    );
+
+    api.step('PPTX 5장 다운로드 및 ZIP/OOXML 슬라이드 구조 검증');
+    const pptx5 = await captureAndValidateDownload(page, ctx, {
+      label: '교육자료 PPTX (5장)',
+      kind: 'pptx',
+      triggerFn: () => header.getByRole('button', { name: 'PPTX 다운로드' }).click(),
+    });
+    api.assert(
+      pptx5.valid && pptx5.slideCount === 5,
+      `PPTX 5장 생성 및 OOXML 시그니처 검증 완료 (${pptx5.sizeBytes}B, ${pptx5.slideCount} slides)`,
+      { detail: pptx5.notes }
+    );
+
+    api.step('A4 1면 인쇄 검증 (window.print 호출 + print 미디어 .no-print 미노출 + A4 넘침 여부)');
+    const print1 = await verifyA4PrintEmulation(page, ctx, {
+      label: 'A4 1면 OPS',
+      expectedPages: 1,
+      clickPrintButton: true,
+    });
+    api.assert(print1.printCalled, '「A4 인쇄」클릭 시 window.print() 호출됨');
+    api.assert(print1.webUiHidden, '인쇄 미디어에서 웹 전용 UI(.no-print) 전체 display:none 확인');
+    api.assert(
+      print1.printRootVisible && print1.actualPages === 1,
+      `인쇄 전용 컨테이너 표시 및 1면 구성 확인 (pages=${print1.actualPages})`
+    );
+    if (print1.anyOverflow) {
+      const p0 = print1.pages[0];
+      await api.failWithSnap(
+        `A4 1면 인쇄 시 내부 넘침 발생 (page ${p0.scrollHeight}/${p0.clientHeight}px, inner +${p0.maxInnerOverflowPx}px in <${p0.maxInnerTag}>)`,
+        '보통',
+        'a4-overflow'
+      );
+    } else {
+      api.assert(true, 'A4 1면 인쇄 넘침 없음 (scrollHeight <= clientHeight)');
+    }
+
+    api.step('2면 참고 별지 ON -> PPTX 6장 다운로드 및 A4 2면 인쇄 검증');
+    const appendixSwitch = aside
+      .locator('label', { hasText: '2면 참고 별지 출력' })
+      .first()
+      .getByRole('switch');
+    if ((await appendixSwitch.getAttribute('aria-checked')) !== 'true') {
+      await appendixSwitch.click();
+      await page.waitForTimeout(450);
+    }
+
+    const pptx6 = await captureAndValidateDownload(page, ctx, {
+      label: '교육자료 PPTX (6장 · 참고 별지 포함)',
+      kind: 'pptx',
+      triggerFn: () => header.getByRole('button', { name: 'PPTX 다운로드' }).click(),
+    });
+    api.assert(
+      pptx6.valid && pptx6.slideCount === 6,
+      `2면 별지 포함 PPTX 6장 생성 검증 완료 (${pptx6.sizeBytes}B, ${pptx6.slideCount} slides)`,
+      { detail: pptx6.notes }
+    );
+
+    const print2 = await verifyA4PrintEmulation(page, ctx, {
+      label: 'A4 2면 OPS+참고별지',
+      expectedPages: 2,
+      clickPrintButton: true,
+    });
+    api.assert(
+      print2.actualPages === 2 && print2.webUiHidden,
+      `A4 2면 인쇄 페이지 수(2면) 및 웹 UI 숨김 검증 (actual=${print2.actualPages})`
+    );
+    if (print2.anyOverflow) {
+      const badPages = print2.pages
+        .filter((p) => p.hasOverflow)
+        .map((p) => `P${p.pageIndex}(page ${p.scrollHeight}/${p.clientHeight}px, inner +${p.maxInnerOverflowPx}px)`)
+        .join(', ');
+      await api.failWithSnap(`A4 2면 인쇄 넘침 감지: ${badPages}`, '보통', 'a4-overflow');
+    } else {
+      api.assert(true, 'A4 2면(1면 OPS + 2면 참고 별지) 인쇄 넘침 없음');
+    }
+
+    // Turn Page 2 Appendix back off
+    await appendixSwitch.click();
+    await page.waitForTimeout(150);
+
+    api.step('슬라이드 형식 PNG 저장 (1920×1080) 실측');
+    await aside.getByRole('button', { name: '슬라이드', exact: true }).click();
+    await waitFontsReady(page);
+    await page.waitForTimeout(200);
+    const slidePng = await captureAndValidateDownload(page, ctx, {
+      label: '교육용 슬라이드 1장 PNG',
+      kind: 'png',
+      triggerFn: () => header.getByRole('button', { name: 'PNG 저장' }).click(),
+    });
+    api.assert(
+      slidePng.valid && slidePng.width === 1920,
+      `슬라이드 1장 PNG 해상도 실측 통과 (${slidePng.width}×${slidePng.height}px, ${slidePng.sizeBytes}B)`,
+      { detail: slidePng.notes }
+    );
+
+    // Return to OPS
+    await aside.getByRole('button', { name: 'OPS (A4)' }).click();
+    await page.waitForTimeout(150);
+
+    api.step('자체 JSON DB 업로드 및 샘플 JSON 다운로드 UI 노출 여부 확인');
+    // Check across all 3 sidebar tabs whether JSON upload input or sample download button exists in DOM
+    let jsonUiFound = false;
+    for (const tabName of ['제작 설정', '사례 검색', '출력 옵션']) {
+      await aside.getByRole('button', { name: new RegExp(tabName) }).click();
+      await page.waitForTimeout(100);
+      const jsonInputCount = await page.locator('input[type="file"][accept*="json"]').count();
+      const sampleBtnCount = await page.getByRole('button', { name: /샘플|JSON/i }).count();
+      if (jsonInputCount > 0 || sampleBtnCount > 0) {
+        jsonUiFound = true;
+        break;
+      }
+    }
+    await aside.getByRole('button', { name: '제작 설정' }).click();
+    if (!jsonUiFound) {
+      api.warn(
+        '자체 JSON 업로드 / 샘플 JSON 다운로드 UI 미노출',
+        'App.tsx에 handleUploadJsonFile / downloadSampleCaseTemplate가 구현·전달되지만 ControlSidebar.tsx에서 미렌더링(미사용 props)'
+      );
+    }
+  },
+};
