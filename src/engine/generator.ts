@@ -954,7 +954,7 @@ function normalizeOxPair(raw: unknown): OXComparisonPair {
 const CLAUSE_LOC_RE =
   /^(.+?소재\s+[^\s]+(?:\s+[^\s]+){0,3}(?:에서|내에서|현장에서|공장에서|창고에서|사업장에서|야적장에서|농장에서|적재장에서|공사장에서))[,]?\s*(.+)$/;
 const CLAUSE_ACTION_RE =
-  /^(.+?(?:작업\s*중|이동\s*중|운반\s*중|운전\s*중|과정에서|순간|하던\s*중|하다가|되어|되면서))[,]?\s*(.+)$/;
+  /^(.+?(?:작업\s*중|이동\s*중|운반\s*중|운전\s*중|도중|과정에서|순간|하던\s*중|하다가|추락하자|되어|되면서|하자|발생하여))[,]?\s*(.+)$/;
 
 const DEFAULT_PREVENTIVE_MEASURES = [
   '작업 전 설비·방호장치 이상 유무 필수 점검 및 보완',
@@ -981,6 +981,25 @@ const DEFAULT_OX_PAIR: [OXComparisonPair, OXComparisonPair] = [
   normalizeOxPair(undefined),
 ];
 
+function splitRestVerbatim(rest: string, title: string): [string, string] {
+  const m2 = CLAUSE_ACTION_RE.exec(rest);
+  if (m2 && m2[1].length >= 8 && m2[2].length >= 6) {
+    return [m2[1].trim(), m2[2].trim()];
+  }
+  if (rest.length > 90) {
+    const mid = Math.floor(rest.length / 2);
+    const commaIdx = rest.indexOf(', ', Math.max(20, mid - 35));
+    if (commaIdx > 20 && commaIdx < rest.length - 15) {
+      return [rest.slice(0, commaIdx + 1).trim(), rest.slice(commaIdx + 1).trim()];
+    }
+    const spaceIdx = rest.indexOf(' ', mid);
+    if (spaceIdx > 20 && spaceIdx < rest.length - 15) {
+      return [rest.slice(0, spaceIdx).trim(), rest.slice(spaceIdx + 1).trim()];
+    }
+  }
+  return [rest, `${title} 재해 발생`];
+}
+
 function splitVerbatimClausesFast(
   txt: string,
   title: string,
@@ -998,11 +1017,28 @@ function splitVerbatimClausesFast(
     if (m) {
       const p1 = m[1].trim();
       const rest = m[2].trim();
-      const m2 = CLAUSE_ACTION_RE.exec(rest);
-      if (m2 && m2[1].length >= 8 && m2[2].length >= 6) {
-        return [p1, m2[1].trim(), m2[2].trim()];
-      }
-      return [p1, rest, `${title} 재해 발생`];
+      const [p2, p3] = splitRestVerbatim(rest, title);
+      return [p1, p2, p3];
+    }
+  }
+  if (txt.length > 95) {
+    const m1 = CLAUSE_ACTION_RE.exec(txt);
+    if (m1 && m1[1].length >= 16 && m1[2].length >= 16) {
+      const p1 = m1[1].trim();
+      const [p2, p3] = splitRestVerbatim(m1[2].trim(), title);
+      return [p1, p2, p3];
+    }
+    const cut1 = txt.indexOf(', ', Math.floor(txt.length * 0.28));
+    if (cut1 > 20 && cut1 < txt.length - 30) {
+      const p1 = txt.slice(0, cut1 + 1).trim();
+      const [p2, p3] = splitRestVerbatim(txt.slice(cut1 + 1).trim(), title);
+      return [p1, p2, p3];
+    }
+    const sp1 = txt.indexOf(' ', Math.floor(txt.length * 0.33));
+    if (sp1 > 20 && sp1 < txt.length - 30) {
+      const p1 = txt.slice(0, sp1).trim();
+      const [p2, p3] = splitRestVerbatim(txt.slice(sp1 + 1).trim(), title);
+      return [p1, p2, p3];
     }
   }
   return [txt, `사고유형: ${title}`, '작업 전 위험요인 점검 및 핵심 방호조치 필수'];

@@ -363,16 +363,22 @@ export const AccidentMechanismDiagram: React.FC<MechanismFlowProps> = ({
           const badgeTitle = formatTimelineBadge(stage.step, stage.label);
           const detailLen = (stage.detail || '').length;
           const textClass = compact
-            ? detailLen > 55
-              ? 'text-[9.4px]'
-              : 'text-[10px]'
-            : isExpanded
-              ? detailLen > 55
-                ? 'text-[10.3px]'
-                : 'text-[11px]'
+            ? detailLen > 105
+              ? 'text-[8.8px]'
               : detailLen > 55
-                ? 'text-[10px]'
-                : 'text-[10.6px]';
+                ? 'text-[9.4px]'
+                : 'text-[10px]'
+            : isExpanded
+              ? detailLen > 105
+                ? 'text-[9.4px]'
+                : detailLen > 55
+                  ? 'text-[10.3px]'
+                  : 'text-[11px]'
+              : detailLen > 105
+                ? 'text-[9.2px]'
+                : detailLen > 55
+                  ? 'text-[10px]'
+                  : 'text-[10.6px]';
 
           return (
             <div key={`${stage.step}-${idx}`} className="relative flex items-stretch">
