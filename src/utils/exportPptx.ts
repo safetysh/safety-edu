@@ -75,7 +75,7 @@ export async function downloadSafetyPptx(
   const season = SEASONAL_RISKS[siteInfo.seasonRisk];
   const seasonTrans = getSeasonalTranslation(siteInfo.seasonRisk, siteInfo.foreignLanguage);
 
-  const isMeasuresEdited = Boolean(material.isMeasuresEdited || material.isCustomEdited);
+  const isMeasuresEdited = Boolean(material.isMeasuresEdited);
   const isTbmEdited = Boolean(material.isTbmEdited);
   const measuresAttributionLabel = getMeasuresSourceCaption(c, isMeasuresEdited);
   const tbmAttributionLabel = getTbmSourceCaption(c, isTbmEdited);

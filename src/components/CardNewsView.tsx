@@ -85,7 +85,7 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
   const overviewFit = fitFactualOverviewForA4(getCaseOverviewVerbatim(c), 1, false, 200);
   const measuresSourceTag = getMeasuresSourceCaption(
     c,
-    Boolean(material.isMeasuresEdited || material.isCustomEdited)
+    Boolean(material.isMeasuresEdited)
   );
   const tbmSourceTag = getTbmSourceCaption(c, Boolean(material.isTbmEdited));
 
