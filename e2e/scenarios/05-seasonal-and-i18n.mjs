@@ -77,11 +77,40 @@ export const scenario05SeasonalAndI18n = {
     }
 
     api.assert(i18nLoaded, '외국어 병기 활성화 시 refs_media_i18n.json 정적 파일 지연 로드 성공');
+
+    api.step('화재·폭발 사례 외국어 병기 시 추락(비계) 오번역 방지 회귀 검증');
+    await aside.getByRole('button', { name: /사례 검색/ }).click();
+    await page.waitForTimeout(200);
+    const reopenBtn = aside.getByRole('button', {
+      name: '선택된 사례 요약 카드 다시 클릭해 목록 열기',
+    });
+    if (await reopenBtn.isVisible().catch(() => false)) {
+      await reopenBtn.click();
+    }
+    await page.locator('#case-search-input').fill('화재 폭발');
+    await page.waitForTimeout(250);
+    const fireCard = aside.locator('section[aria-label="사례 검색 및 선택"] button[title]').first();
+    if (await fireCard.isVisible().catch(() => false)) {
+      await fireCard.click();
+      await page.waitForTimeout(200);
+      await page.getByLabel(/외국어 병기/).selectOption('en');
+      await page.waitForTimeout(150);
+      const fireOpsText = await opsSheet.innerText();
+      api.assert(
+        !fireOpsText.includes('Lock wheels! Check guardrails!') &&
+          /flammables|fire|extinguisher|gas/i.test(fireOpsText),
+        '화재·폭발 사례 영어 병기 시 비계 추락 오번역 대신 화재·폭발 전용 안전수칙 출력',
+        { detail: fireOpsText.slice(-220) }
+      );
+      await aside.getByRole('button', { name: '추천 사례로 전환' }).click().catch(() => {});
+    }
+    await aside.getByRole('button', { name: '제작 설정' }).click();
+    await page.waitForTimeout(150);
     await api.snap('seasonal_and_bilingual');
 
     // Reset back to 상시 / 병기 안 함
     await aside.getByRole('button', { name: '상시', exact: true }).click();
-    await langSelect.selectOption('none');
+    await page.getByLabel(/외국어 병기/).selectOption('none');
     await page.waitForTimeout(150);
   },
 };

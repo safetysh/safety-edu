@@ -768,17 +768,244 @@ const EQUIPMENT_FALLBACK_TRANSLATIONS: Record<
       ],
     },
   },
-  crane: CASE_TRANSLATIONS['CON-003'],
+  crane: {
+    en: {
+      slogan: 'Never stand under suspended loads! Inspect slings & follow the signaler!',
+      measures: [
+        'Prohibit all entry beneath suspended loads and barricade the crane swing radius.',
+        'Inspect wire ropes, nylon slings, hooks, latches, and shackles before every lift.',
+        'Check rated load capacity, outrigger pads, and wind speed before lifting.',
+        'Assign a dedicated signaler with standardized hand/radio signals and lift smoothly.',
+      ],
+    },
+    vi: {
+      slogan: 'Tuyệt đối không đứng dưới vật đang cẩu! Kiểm tra dây cáp và tuân theo người ra hiệu!',
+      measures: [
+        'Cấm tuyệt đối người đi vào dưới vật đang nâng và rào chắn bán kính quay của cần cẩu.',
+        'Kiểm tra dây cáp, dây cẩu, móc cẩu, khóa an toàn và ma ní trước mỗi lần nâng.',
+        'Kiểm tra tải trọng định mức, chân chống lật và tốc độ gió trước khi cẩu.',
+        'Bố trí người ra hiệu chuyên trách với tín hiệu thống nhất và nâng hạ êm ái.',
+      ],
+    },
+    zh: {
+      slogan: '吊物下方严禁站人！吊装前查索具、听专人指挥！',
+      measures: [
+        '严禁任何人员进入吊物下方及起重机回转半径，现场设置警戒隔离。',
+        '每次吊装前检查钢丝绳、吊带、吊钩防脱装置及卸扣有无磨损缺陷。',
+        '作业前核定额定起重量、支腿垫板稳固性及风速条件，严禁超载斜吊。',
+        '配备专职指挥员统一手势与对讲信号，试吊确认平衡后再平稳起吊。',
+      ],
+    },
+    th: {
+      slogan: 'ห้ามยืนใต้ของที่ยกเด็ดขาด! ตรวจสลิงและปฏิบัติตามผู้ให้สัญญาณ!',
+      measures: [
+        'ห้ามเข้าใต้สิ่งของที่กำลังยกและกั้นเขตรัศมีการหมุนของเครนอย่างชัดเจน',
+        'ตรวจเช็กลวดสลิง สายพานยก ตะขอ ตัวล็อกกันหลุด และห่วงสเก็นก่อนยกทุกครั้ง',
+        'ตรวจสอบพิกัดน้ำหนักยก ขาค้ำยัน และความเร็วลมก่อนเริ่มยกของ',
+        'จัดผู้ให้สัญญาณเฉพาะด้วยสัญญาณมือ/วิทยุที่เป็นมาตรฐานและยกอย่างนุ่มนวล',
+      ],
+    },
+    km: {
+      slogan: 'ហាមឈរក្រោមបន្ទុកកំពុងលើកជាដាច់ខាត! ពិនិត្យខ្សែកាប និងស្តាប់អ្នកផ្តល់សញ្ញា!',
+      measures: [
+        'ហាមចូលក្រោមវត្ថុដែលកំពុងលើក និងដាក់របាំងការពារតំបន់បង្វិលរបស់ដងស្ទូច។',
+        'ពិនិត្យខ្សែកាប ខ្សែស្ទូច ទំពក់ សោការពាររបូត និងសោភ្ជាប់មុនលើករាល់ដង។',
+        'ពិនិត្យទម្ងន់កំណត់ ជើងទ្រ និងល្បឿនខ្យល់មុនពេលលើកបន្ទុក។',
+        'មានអ្នកផ្តល់សញ្ញាជំនាញប្រើសញ្ញាដៃ ឬវិទ្យុឯកភាពគ្នា ហើយលើកដោយថ្នមៗ។',
+      ],
+    },
+    uz: {
+      slogan: 'Ko‘tarilgan yuk ostida aslo turmang! Troslarni tekshiring va signalchiga bo‘ysuning!',
+      measures: [
+        'Osilgan yuk ostiga kirishni qat’iyan taqiqlang va kran aylanish hududini to‘sing.',
+        'Har bir ko‘tarishdan oldin tros, strop, ilgak qulfi va bog‘lamalarni tekshiring.',
+        'Ishdan oldin ruxsat etilgan yuk og‘irligi, tayanchlar va shamol tezligini tekshiring.',
+        'Maxsus signalchi tayinlang, yagona ishora/ratsiya bilan yukni sekin ko‘taring.',
+      ],
+    },
+  },
   forklift: CASE_TRANSLATIONS['MFG-002'],
   ladder: CASE_TRANSLATIONS['SVC-001'],
 };
 
+const FIRE_EXPLOSION_FALLBACK: Record<ActiveForeignLang, CaseTranslationPack> = {
+  en: {
+    slogan: 'Clear flammables! Check gas & ventilate! Fire watch & extinguisher ready!',
+    measures: [
+      'Remove all flammable materials and cover sparks with fireproof blankets before hot work.',
+      'Measure combustible gas/vapor levels and maintain continuous forced ventilation.',
+      'Obtain a hot-work permit and station a dedicated fire watcher with extinguishers nearby.',
+      'Ground static electricity and forbid smoking or open flames near hazardous materials.',
+    ],
+  },
+  vi: {
+    slogan: 'Dọn sạch vật dễ cháy! Đo khí và thông gió! Sẵn sàng bình chữa cháy và người canh lửa!',
+    measures: [
+      'Di dời vật liệu dễ cháy và che chắn tia lửa bằng tấm chống cháy trước khi hàn cắt.',
+      'Đo nồng độ khí/hơi dễ cháy nổ và duy trì thông gió cưỡng bức liên tục.',
+      'Xin giấy phép làm việc sinh nhiệt, bố trí người canh lửa và bình chữa cháy tại chỗ.',
+      'Tiếp địa chống tĩnh điện và nghiêm cấm hút thuốc, nguồn lửa gần hóa chất dễ cháy.',
+    ],
+  },
+  zh: {
+    slogan: '清除易燃物！先测气体并通风！配齐灭火器与专职看火人！',
+    measures: [
+      '动火作业前彻底清理周边易燃物，并铺设防火毯隔离焊渣火花。',
+      '作业前及作业中持续检测可燃气体浓度并保持强制通风。',
+      '严格办理动火审批，现场配备专职看火人员及足量灭火器材。',
+      '落实防静电接地，严禁在危化品区域吸烟或使用明火。',
+    ],
+  },
+  th: {
+    slogan: 'เคลียร์วัตถุไวไฟ! ตรวจวัดก๊าซและระบายอากาศ! เตรียมถังดับเพลิงและผู้เฝ้าระวังไฟ!',
+    measures: [
+      'เคลื่อนย้ายวัสดุไวไฟและใช้ผ้ากันไฟคลุมป้องกันสะเก็ดไฟก่อนงานเชื่อมตัดทุกครั้ง',
+      'ตรวจวัดค่าก๊าซ/ไอระเหยไวไฟและเปิดระบบระบายอากาศอย่างต่อเนื่อง',
+      'ขอใบอนุญาตทำงานที่มีประกายไฟ พร้อมจัดผู้เฝ้าระวังไฟและถังดับเพลิงใกล้จุดงาน',
+      'ต่อสายดินป้องกันไฟฟ้าสถิต และห้ามสูบบุหรี่หรือจุดประกายไฟใกล้สารไวไฟ',
+    ],
+  },
+  km: {
+    slogan: 'សម្អាតវត្ថុងាយឆេះ! វាស់ឧស្ម័ន និងបញ្ចេញខ្យល់! ត្រៀមបំពង់ពន្លត់អគ្គិភ័យ និងអ្នកយាមភ្លើង!',
+    measures: [
+      'យកសម្ភារៈងាយឆេះចេញ និងគ្របផ្កាភ្លើងដោយភួយការពារភ្លើងមុនផ្សារ ឬកាត់។',
+      'វាស់កម្រិតឧស្ម័នងាយឆេះ និងបើកកង្ហារបញ្ចេញខ្យល់ជានិច្ច។',
+      'សុំលិខិតអនុញ្ញាតការងារមានភ្លើង មានអ្នកឃ្លាំមើលភ្លើង និងបំពង់ពន្លត់អគ្គិភ័យក្បែរនោះ។',
+      'តភ្ជាប់ខ្សែដីការពារអគ្គិសនីឋិតិវន្ត និងហាមជក់បារី ឬប្រើភ្លើងក្បែរសារធាតុងាយឆេះ។',
+    ],
+  },
+  uz: {
+    slogan: 'Yonuvchan moddalarni oling! Gazni o‘lchang va shamollating! O‘t o‘chirgich tayyor tursin!',
+    measures: [
+      'Payvandlash va kesishdan oldin yonuvchan materiallarni olib tashlang va yong‘inga chidamli mato yoping.',
+      'Yonuvchan gaz va bug‘ miqdorini o‘lchang hamda uzluksiz shamollatishni ta’minlang.',
+      'Olovli ishlar ruxsatnomasini oling, kuzatuvchi va o‘t o‘chirgichni ish joyida shay tuting.',
+      'Statik elektrga qarshi yerga ulang, xavfli moddalar yonida chekish va olovni taqiqlang.',
+    ],
+  },
+};
+
+const ELECTRIC_SHOCK_FALLBACK: Record<ActiveForeignLang, CaseTranslationPack> = {
+  en: {
+    slogan: 'Power OFF & LOTO! Test voltage first! Wear insulated PPE!',
+    measures: [
+      'Shut off main power, apply LOTO locks/tags, and discharge residual voltage before work.',
+      'Always verify zero voltage with a voltage detector before touching any conductor.',
+      'Wear insulated gloves, helmet, and boots, and install insulating covers on live parts.',
+      'Check GFCI/ELCB breakers and equipment grounding, especially in wet conditions.',
+    ],
+  },
+  vi: {
+    slogan: 'Ngắt nguồn và khóa LOTO! Thử điện trước khi chạm! Đeo bảo hộ cách điện!',
+    measures: [
+      'Ngắt nguồn điện chính, khóa LOTO, treo biển cảnh báo và xả điện dư trước khi làm.',
+      'Luôn dùng bút/máy thử điện kiểm tra chắc chắn không còn điện trước khi chạm vào.',
+      'Mang găng tay, mũ, ủng cách điện và lắp tấm che cách điện cho phần mang điện.',
+      'Kiểm tra aptomat chống giật (ELCB) và tiếp địa thiết bị, đặc biệt nơi ẩm ướt.',
+    ],
+  },
+  zh: {
+    slogan: '停电上锁挂牌(LOTO)！先验电后作业！穿戴绝缘防护用具！',
+    measures: [
+      '电气作业前必须切断电源、上锁挂牌(LOTO)并完成放电接地。',
+      '接触导体前务必使用验电器确认无电压，严禁带电冒险作业。',
+      '规范佩戴绝缘手套、绝缘安全帽及绝缘鞋，邻近带电体加装绝缘遮蔽。',
+      '核查漏电保护器与设备接地完好，潮湿环境严禁违规接线。',
+    ],
+  },
+  th: {
+    slogan: 'ตัดไฟและล็อก LOTO! ตรวจวัดไฟก่อนสัมผัส! สวมอุปกรณ์ป้องกันฉนวนไฟฟ้า!',
+    measures: [
+      'ตัดแหล่งจ่ายไฟหลัก ล็อกกุญแจ LOTO ติดป้ายเตือน และคายประจุไฟฟ้าก่อนทำงาน',
+      'ใช้เครื่องตรวจวัดแรงดันไฟยืนยันว่าไม่มีกระแสไฟทุกครั้งก่อนสัมผัสตัวนำ',
+      'สวมถุงมือ หมวก และรองเท้าฉนวนไฟฟ้า พร้อมติดตั้งแผ่นกั้นฉนวนส่วนที่มีไฟ',
+      'ตรวจเบรกเกอร์กันดูด (ELCB/GFCI) และสายดิน โดยเฉพาะในพื้นที่เปียกชื้น',
+    ],
+  },
+  km: {
+    slogan: 'ផ្តាច់ភ្លើង និងចាក់សោ LOTO! តេស្តភ្លើងជាមុន! ពាក់ឧបករណ៍ការពារអ៊ីសូឡង់!',
+    measures: [
+      'ផ្តាច់ភ្លើងមេ ចាក់សោ LOTO ដាក់ស្លាកហាមបើក និងបញ្ចេញចរន្តសេសសល់មុនធ្វើការ។',
+      'ត្រូវប្រើឧបករណ៍តេស្តភ្លើងពិនិត្យឲ្យច្បាស់ថាគ្មានភ្លើងមុននឹងប៉ះខ្សែភ្លើង។',
+      'ពាក់ស្រោមដៃ មួក ស្បែកជើងអ៊ីសូឡង់ និងដាក់គម្របការពារផ្នែកមានចរន្តភ្លើង។',
+      'ពិនិត្យឌីសង់ទ័រការពារឆក់ និងខ្សែដីជានិច្ច ជាពិសេសនៅកន្លែងសើម។',
+    ],
+  },
+  uz: {
+    slogan: 'Elektrni o‘chiring va LOTO qulflang! Kuchlanishni tekshiring! Izolyatsion vosita kiying!',
+    measures: [
+      'Ishdan oldin asosiy elektrni o‘chiring, LOTO qulf/belgi qo‘ying va qoldiq zaryadni tushiring.',
+      'Sim yoki uskunaga tegishdan oldin indikator bilan kuchlanish yo‘qligini tekshiring.',
+      'Izolyatsion qo‘lqop, kaska va etik kiying, kuchlanishli qismlarni himoya qoplamasi bilan yoping.',
+      'UZO (oqimdan himoya) avtomati va yerga ulanishni, ayniqsa nam joylarda tekshiring.',
+    ],
+  },
+};
+
+const GENERAL_SAFETY_FALLBACK: Record<ActiveForeignLang, CaseTranslationPack> = {
+  en: {
+    slogan: 'Check hazards before work! Wear full PPE! Stop work immediately if unsafe!',
+    measures: [
+      'Conduct a 5-minute pre-work TBM risk check and follow the approved work plan.',
+      'Install safety guards, warning barriers, and restrict unauthorized access to hazard zones.',
+      'Wear all required personal protective equipment (helmet, boots, harness, goggles) properly.',
+      'Work in pairs for high-risk tasks and stop work immediately if any danger appears.',
+    ],
+  },
+  vi: {
+    slogan: 'Kiểm tra rủi ro trước khi làm! Đeo đủ bảo hộ! Dừng việc ngay khi mất an toàn!',
+    measures: [
+      'Thực hiện kiểm tra rủi ro TBM 5 phút trước khi làm và tuân thủ đúng quy trình an toàn.',
+      'Lắp đặt thiết bị che chắn, rào cảnh báo và kiểm soát người vào khu vực nguy hiểm.',
+      'Trang bị và đeo đúng cách đầy đủ phương tiện bảo vệ cá nhân theo tính chất công việc.',
+      'Làm việc theo nhóm 2 người ở công việc nguy hiểm và dừng việc ngay khi có dấu hiệu bất thường.',
+    ],
+  },
+  zh: {
+    slogan: '作业前查隐患！规范佩戴护具！发现危险立即停工！',
+    measures: [
+      '开工前落实5分钟TBM风险排查，严格按照安全作业规程施工。',
+      '完善安全防护装置与警戒隔离，严禁无关人员进入危险区域。',
+      '按作业要求规范佩戴安全帽、安全鞋等全套个人防护用品。',
+      '高风险作业坚持双人互保，遇异常征兆立即停止作业并报告。',
+    ],
+  },
+  th: {
+    slogan: 'ตรวจจุดเสี่ยงก่อนทำงาน! สวมอุปกรณ์ป้องกันครบ! พบอันตรายหยุดงานทันที!',
+    measures: [
+      'ทำ TBM ตรวจประเมินความเสี่ยง 5 นาทีก่อนเริ่มงาน และปฏิบัติตามขั้นตอนปลอดภัยอย่างเคร่งครัด',
+      'ติดตั้งการ์ดป้องกัน แผงกั้นเตือน และควบคุมไม่ให้ผู้ไม่เกี่ยวข้องเข้าเขตอันตราย',
+      'สวมใส่อุปกรณ์ป้องกันส่วนบุคคล (PPE) ที่จำเป็นให้ถูกต้องครบถ้วนตลอดการทำงาน',
+      'ทำงานเป็นคู่ในงานเสี่ยงสูง และหยุดงานแจ้งหัวหน้าทันทีเมื่อพบสิ่งผิดปกติ',
+    ],
+  },
+  km: {
+    slogan: 'ពិនិត្យហានិភ័យមុនធ្វើការ! ពាក់ឧបករណ៍ការពារគ្រប់! ឈប់ធ្វើការភ្លាមបើមានគ្រោះថ្នាក់!',
+    measures: [
+      'ធ្វើការត្រួតពិនិត្យហានិភ័យ TBM ៥នាទីមុនធ្វើការ និងអនុវត្តតាមផែនការសុវត្ថិភាព។',
+      'ដំឡើងរបាំងការពារ ស្លាកព្រមាន និងហាមអ្នកមិនពាក់ព័ន្ធចូលតំបន់គ្រោះថ្នាក់។',
+      'ពាក់ឧបករណ៍ការពារផ្ទាល់ខ្លួន (PPE) ឲ្យបានត្រឹមត្រូវគ្រប់គ្រាន់តាមប្រភេទការងារ។',
+      'ធ្វើការជាគូ ២នាក់សម្រាប់ការងារគ្រោះថ្នាក់ ហើយឈប់ធ្វើការភ្លាមបើឃើញសញ្ញាមិនប្រក្រតី។',
+    ],
+  },
+  uz: {
+    slogan: 'Ishdan oldin xavfni tekshiring! Himoya vositasini taqing! Xavf bo‘lsa ishni darhol to‘xtating!',
+    measures: [
+      'Ish boshlashdan oldin 5 daqiqalik TBM xavf tekshiruvini o‘tkazing va xavfsiz ish rejasiga amal qiling.',
+      'Himoya to‘siqlari va ogohlantirish belgilarini o‘rnating, xavfli hududga begonalarni kiritmang.',
+      'Ish turiga mos shaxsiy himoya vositalarini (kaska, poyabzal, kamar) to‘liq va to‘g‘ri kiying.',
+      'Yuqori xavfli ishlarni 2 kishi bajaring va xavf belgilari paydo bo‘lsa ishni darhol to‘xtating.',
+    ],
+  },
+};
+
 /**
  * Fallback translations by HazardType for cases without an exact built-in ID or equipment match.
- * Uses cargo_vehicle (general vehicle/blind-spot safety) instead of forklift-specific MFG-002 for generic struck-by.
+ * Covers all major hazard families (fall, caught, struck, confined, collapse, fire_explosion,
+ * electric_shock, and general) so fire/drowning/other hazards never misroute to scaffold-fall rules.
  */
 const HAZARD_FALLBACK_TRANSLATIONS: Record<
-  'fall' | 'caught' | 'struck' | 'confined' | 'collapse',
+  'fall' | 'caught' | 'struck' | 'confined' | 'collapse' | 'fire_explosion' | 'electric_shock' | 'general',
   Record<ActiveForeignLang, CaseTranslationPack>
 > = {
   fall: CASE_TRANSLATIONS['CON-001'],
@@ -786,6 +1013,9 @@ const HAZARD_FALLBACK_TRANSLATIONS: Record<
   struck: EQUIPMENT_FALLBACK_TRANSLATIONS.cargo_vehicle,
   confined: CASE_TRANSLATIONS['CON-004'],
   collapse: CASE_TRANSLATIONS['CON-002'],
+  fire_explosion: FIRE_EXPLOSION_FALLBACK,
+  electric_shock: ELECTRIC_SHOCK_FALLBACK,
+  general: GENERAL_SAFETY_FALLBACK,
 };
 
 function resolveEquipmentFallbackKey(
@@ -810,13 +1040,16 @@ function resolveEquipmentFallbackKey(
 
 function resolveHazardFallbackKey(
   hazard: HazardType
-): 'fall' | 'caught' | 'struck' | 'confined' | 'collapse' {
+): 'fall' | 'caught' | 'struck' | 'confined' | 'collapse' | 'fire_explosion' | 'electric_shock' | 'general' {
   const h = (hazard || '').trim();
-  if (/질식|중독|감전|누전|화학/.test(h)) return 'confined';
-  if (/끼임|협착|말림/.test(h)) return 'caught';
+  if (/화재|폭발|화상|인화/.test(h)) return 'fire_explosion';
+  if (/감전|전기|누전/.test(h)) return 'electric_shock';
+  if (/질식|중독|산소|밀폐|가스|화학/.test(h)) return 'confined';
+  if (/끼임|협착|말림|절단/.test(h)) return 'caught';
   if (/붕괴|무너짐|매몰/.test(h)) return 'collapse';
   if (/부딪힘|충돌|맞음|낙하|깔림|뒤집힘|전도/.test(h)) return 'struck';
-  return 'fall';
+  if (/떨어짐|추락|고소/.test(h)) return 'fall';
+  return 'general';
 }
 
 /**
