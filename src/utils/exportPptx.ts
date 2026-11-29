@@ -20,6 +20,7 @@ import {
   getSourceBrandStyle,
   getTbmSourceCaption,
   isOfficialKoshaApiCase,
+  stripStrayHtmlTags,
 } from './textFit';
 import { generateLocalQrDataUrl } from './qrLocal';
 import {
@@ -1432,10 +1433,11 @@ export async function downloadSafetyPptx(
       );
 
       const primaryLaw = legalRef.laws[0];
+      const cleanLawContent = stripStrayHtmlTags(primaryLaw.content);
       const lawSnippet =
-        primaryLaw.content.length > 360
-          ? `${primaryLaw.content.slice(0, 355)}… [전문: law.go.kr 확인]`
-          : primaryLaw.content;
+        cleanLawContent.length > 360
+          ? `${cleanLawContent.slice(0, 355)}… [전문: law.go.kr 확인]`
+          : cleanLawContent;
       const lawHeader = `${primaryLaw.title}${primaryLaw.latest_amended_date ? ` (최근 개정/신설 ${primaryLaw.latest_amended_date})` : ''}`;
 
       slide.addText(lawHeader, {

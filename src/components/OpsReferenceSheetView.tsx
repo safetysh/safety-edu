@@ -23,6 +23,7 @@ import {
   selectDisplayMediaForLanguage,
 } from '../services/legalLoader';
 import { generateLocalQrDataUrl } from '../utils/qrLocal';
+import { stripStrayHtmlTags } from '../utils/textFit';
 import {
   CapturedPngAsset,
   captureNodeAsPngResult,
@@ -171,7 +172,7 @@ function fitLegalTextForPage2(
   isExcerpted: boolean;
 } {
   // Strip stray HTML tags only (zero rewording)
-  const clean = (rawText || '').replace(/<\/?[a-zA-Z][^>]*>/g, '').trim();
+  const clean = stripStrayHtmlTags(rawText);
   if (clean.length <= maxChars) {
     return { text: clean, isExcerpted: false };
   }
@@ -302,7 +303,7 @@ function fitLegalTextForPage2(
  */
 function allocateLawCharBudgets(contents: string[], totalBudget: number): number[] {
   if (contents.length === 0) return [];
-  const lengths = contents.map((t) => (t || '').replace(/<\/?[a-zA-Z][^>]*>/g, '').trim().length);
+  const lengths = contents.map((t) => stripStrayHtmlTags(t).length);
   const budgets = new Array<number>(contents.length).fill(0);
   const remainingIndices = new Set<number>(contents.map((_, i) => i));
   let remainingBudget = totalBudget;
