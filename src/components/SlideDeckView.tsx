@@ -447,17 +447,33 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                     <Lock className="w-3.5 h-3.5 shrink-0" />
                     <span>SIF 고위험작업 및 재해유발요인 (공단 원문 고정)</span>
                   </div>
-                  <div className="flex-1 p-4 space-y-3 bg-amber-50/40 keep-all">
+                  <div
+                    className={`flex-1 p-4 space-y-3 keep-all ${
+                      inkSaver ? 'bg-white' : 'bg-amber-50/40'
+                    }`}
+                  >
                     <div>
-                      <span className="block text-[10.5px] font-extrabold text-amber-900 mb-0.5">
+                      <span
+                        className={`block text-[10.5px] font-extrabold mb-0.5 ${
+                          inkSaver ? 'text-slate-900' : 'text-amber-900'
+                        }`}
+                      >
                         고위험작업·상황 (Potential)
                       </span>
                       <p className="text-[13px] font-bold text-slate-950 leading-snug">
                         {c.high_risk_work || c.work_type}
                       </p>
                     </div>
-                    <div className="pt-2 border-t border-amber-200">
-                      <span className="block text-[10.5px] font-extrabold text-amber-900 mb-1">
+                    <div
+                      className={`pt-2 border-t ${
+                        inkSaver ? 'border-slate-300' : 'border-amber-200'
+                      }`}
+                    >
+                      <span
+                        className={`block text-[10.5px] font-extrabold mb-1 ${
+                          inkSaver ? 'text-slate-900' : 'text-amber-900'
+                        }`}
+                      >
                         재해유발요인 (Precursor)
                       </span>
                       <p className="text-[12.5px] text-slate-900 leading-relaxed">
@@ -466,7 +482,11 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                             seg.emphasized ? (
                               <strong
                                 key={i}
-                                className="font-extrabold bg-amber-200/80 text-amber-950 px-0.5 rounded-xs"
+                                className={`font-extrabold px-0.5 rounded-xs ${
+                                  inkSaver
+                                    ? 'underline decoration-slate-900 text-slate-950'
+                                    : 'bg-amber-200/80 text-amber-950'
+                                }`}
                               >
                                 {seg.text}
                               </strong>
@@ -899,18 +919,34 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
               </div>
             </div>
 
-            <div className="rounded-md bg-slate-900 text-white px-4 py-2.5">
-              <span className="block text-[9.5px] font-bold text-amber-300 mb-0.5">
+            <div
+              className={`rounded-md px-4 py-2.5 ${
+                inkSaver
+                  ? 'bg-white text-slate-950 border-2 border-slate-900'
+                  : 'bg-slate-900 text-white'
+              }`}
+            >
+              <span
+                className={`block text-[9.5px] font-bold mb-0.5 ${
+                  inkSaver ? 'text-slate-600' : 'text-amber-300'
+                }`}
+              >
                 작업 전 다 함께 외치는 안전구호{translations ? ` · ${langLabel}` : ''}
               </span>
               <p className="text-[12.2px] font-extrabold leading-snug">“{c.worker_slogan}”</p>
               {translations && (
-                <p className="text-[10px] font-semibold text-amber-200 leading-tight mt-1">
+                <p
+                  className={`text-[10px] font-semibold leading-tight mt-1 ${
+                    inkSaver ? 'text-slate-700' : 'text-amber-200'
+                  }`}
+                >
                   {translations.slogan}
                 </p>
               )}
               {!translations && seasonTrans && (
-                <p className="text-[9.5px] text-slate-300 mt-0.5">{seasonTrans}</p>
+                <p className={`text-[9.5px] mt-0.5 ${inkSaver ? 'text-slate-700' : 'text-slate-300'}`}>
+                  {seasonTrans}
+                </p>
               )}
             </div>
           </div>

@@ -1002,7 +1002,7 @@ def parse_fatality_html(raw_html):
             source_image_url = raw_url
 
     # 2. Remove img/style/o:p and convert block tags to line breaks
-    cleaned = re.sub(r"<img\b[^>]*>", "", src_html, flags=re.I)
+    cleaned = re.sub(r"</?img\b[^>]*>", "", src_html, flags=re.I)
     cleaned = re.sub(r"<style\b[^>]*>.*?</style>", "", cleaned, flags=re.I | re.S)
     cleaned = re.sub(r"</?o:p\b[^>]*>", "", cleaned, flags=re.I)
     cleaned = re.sub(r"<br\s*/?>", "\n", cleaned, flags=re.I)
@@ -2319,7 +2319,7 @@ def clean_legal_text(raw_text):
     text = html.unescape(str(raw_text))
     # Remove smartSearch highlight tags and broken KOSHA internal /upload/nfs/ images
     text = re.sub(r"</?em\b[^>]*>", "", text, flags=re.IGNORECASE)
-    text = re.sub(r"<img\b[^>]*>", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"</?img\b[^>]*>", "", text, flags=re.IGNORECASE)
     # Remove any other HTML tags except legal amendment tags like <개정 2024.6.28> / <신설 ...>
     text = re.sub(r"</?(?:div|span|p|br|table|tr|td|th|ul|ol|li|b|strong|i|a)\b[^>]*>", "\n", text, flags=re.IGNORECASE)
     text = text.replace("\r\n", "\n").replace("\r", "\n")

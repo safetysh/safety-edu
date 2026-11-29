@@ -9,6 +9,17 @@ export interface OverviewFitResult {
   isExcerpted: boolean;
 }
 
+const STRAY_HTML_TAG_RE =
+  /<\/?(?:img|div|span|p|br|em|strong|b|i|a|table|tbody|thead|tr|td|th|ul|ol|li|font|style|o:p)\b[^>]*>/gi;
+
+/**
+ * Strips stray CMS HTML tags (e.g. `</img>`, `<em>`) without altering statutory text
+ * or Korean legal amendment tags (`<개정 2024.6.28>`) and technical abbreviations (`<MCT>`).
+ */
+export function stripStrayHtmlTags(rawText: string): string {
+  return (rawText || '').replace(STRAY_HTML_TAG_RE, '').trim();
+}
+
 /**
  * Splits Korean text strictly at sentence boundaries (e.g., '.', '다.', '임.', '됨.', '사망')
  * without modifying or summarizing a single character of the original sentence.

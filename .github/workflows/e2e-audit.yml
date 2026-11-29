@@ -1,0 +1,109 @@
+name: Daily Playwright E2E Audit
+
+on:
+  schedule:
+    # 매일 한국시간 새벽 03:00 (UTC 18:00)
+    - cron: '0 18 * * *'
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'E2E 점검 모드 선택 (daily: 전체 기능 클릭-스루 / deep: 심층 DB 전수 스캔 포함)'
+        required: true
+        default: 'daily'
+        type: choice
+        options:
+          - daily
+          - deep
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: e2e-audit-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  e2e-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Korean CJK fonts (Noto Sans CJK)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fc-cache -f
+
+      - name: Install dependencies (legacy-peer-deps)
+        run: npm install --legacy-peer-deps
+
+      - name: Install Playwright Chromium browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Static checks (lint & production build)
+        id: static_check
+        run: |
+          set +e
+          npm run lint && npm run build
+          EC=$?
+          echo "exit_code=$EC" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Run Playwright E2E Audit
+        id: e2e_run
+        if: steps.static_check.outputs.exit_code == '0'
+        env:
+          E2E_SKIP_BUILD: '1'
+          E2E_MODE: ${{ inputs.mode || 'daily' }}
+        run: |
+          set +e
+          if [ "$E2E_MODE" = "deep" ]; then
+            npm run test:e2e:deep
+          else
+            npm run test:e2e:daily
+          fi
+          EC=$?
+          echo "exit_code=$EC" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Upload E2E Audit reports & screenshots (30 days)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-audit-reports-${{ inputs.mode || 'daily' }}-${{ github.run_number }}
+          path: e2e-reports/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Update cumulative E2E audit GitHub Issue
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          E2E_MODE: ${{ inputs.mode || 'daily' }}
+        run: node e2e/ci-sync-issue.mjs
+
+      - name: Final status gate
+        if: always()
+        run: |
+          STATIC_EC="${{ steps.static_check.outputs.exit_code }}"
+          E2E_EC="${{ steps.e2e_run.outputs.exit_code }}"
+          echo "static_exit_code=${STATIC_EC:-1}, e2e_exit_code=${E2E_EC:-1}"
+          if [ "${STATIC_EC:-1}" != "0" ]; then
+            echo "::error::Static lint/build check failed."
+            exit 1
+          fi
+          if [ "${E2E_EC:-1}" != "0" ]; then
+            echo "::error::Playwright E2E audit detected failures. See artifact & cumulative issue."
+            exit 1
+          fi

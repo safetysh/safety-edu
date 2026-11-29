@@ -24,6 +24,7 @@ import {
   getForeignMediaSectionTitle,
   selectDisplayMediaForLanguage,
 } from '../services/legalLoader';
+import { stripStrayHtmlTags } from '../utils/textFit';
 
 interface LegalReferenceDrawerProps {
   open: boolean;
@@ -215,7 +216,7 @@ export const LegalReferenceDrawer: React.FC<LegalReferenceDrawerProps> = ({
                     )}
                   </div>
                   <div className="p-4 text-[12px] text-slate-800 leading-relaxed whitespace-pre-line keep-all">
-                    {law.content}
+                    {stripStrayHtmlTags(law.content)}
                   </div>
                 </article>
               ))}
@@ -256,7 +257,7 @@ export const LegalReferenceDrawer: React.FC<LegalReferenceDrawerProps> = ({
                         </span>
                       </div>
                       <p className="text-[11.4px] text-slate-700 leading-relaxed whitespace-pre-line keep-all">
-                        {notice.content}
+                        {stripStrayHtmlTags(notice.content)}
                       </p>
                     </article>
                   ))}
