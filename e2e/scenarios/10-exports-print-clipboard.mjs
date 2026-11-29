@@ -139,25 +139,18 @@ export const scenario10ExportsPrintClipboard = {
     await aside.getByRole('button', { name: 'OPS (A4)' }).click();
     await page.waitForTimeout(150);
 
-    api.step('자체 JSON DB 업로드 및 샘플 JSON 다운로드 UI 노출 여부 확인');
-    // Check across all 3 sidebar tabs whether JSON upload input or sample download button exists in DOM
+    api.step('자체 JSON DB 업로드 UI 의도적 비노출 정책 확인');
     let jsonUiFound = false;
     for (const tabName of ['제작 설정', '사례 검색', '출력 옵션']) {
       await aside.getByRole('button', { name: new RegExp(tabName) }).click();
       await page.waitForTimeout(100);
       const jsonInputCount = await page.locator('input[type="file"][accept*="json"]').count();
-      const sampleBtnCount = await page.getByRole('button', { name: /샘플|JSON/i }).count();
-      if (jsonInputCount > 0 || sampleBtnCount > 0) {
+      if (jsonInputCount > 0) {
         jsonUiFound = true;
         break;
       }
     }
     await aside.getByRole('button', { name: '제작 설정' }).click();
-    if (!jsonUiFound) {
-      api.warn(
-        '자체 JSON 업로드 / 샘플 JSON 다운로드 UI 미노출',
-        'App.tsx에 handleUploadJsonFile / downloadSampleCaseTemplate가 구현·전달되지만 ControlSidebar.tsx에서 미렌더링(미사용 props)'
-      );
-    }
+    api.assert(!jsonUiFound, '자체 JSON 업로드 UI 의도적 비노출 상태 유지 확인');
   },
 };

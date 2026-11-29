@@ -157,9 +157,9 @@ export async function measureA4PagesOverflow(page, rootSelector = '.print-only-r
       const pageOverflowPx = Math.max(0, el.scrollHeight - el.clientHeight);
       const pageHorizOverflowPx = Math.max(0, el.scrollWidth - el.clientWidth);
 
-      // Inspect direct flex body (main or overflow-hidden body div) inside the A4 page
+      // Inspect direct flex body (data-ops-body, main, or overflow-hidden body div) inside the A4 page
       const innerOverflowEls = Array.from(
-        el.querySelectorAll('main, .overflow-hidden')
+        el.querySelectorAll('[data-ops-body="true"], main, .overflow-hidden')
       ).filter((child) => {
         // Ignore tiny badges/rounded pills (< 100px tall)
         return child.clientHeight >= 150 && child !== el;

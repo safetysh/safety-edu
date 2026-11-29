@@ -193,6 +193,30 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, [isMobileViewport, mobileTab, mobileOpsPage]);
 
+  // Clear pending toast timer on unmount
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Global Escape dismissal for App-level dialogs (full overview modal & case-switch confirmation)
+  useEffect(() => {
+    if (!fullOverviewModalOpen && !pendingCaseSwitch) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (pendingCaseSwitch) {
+        setPendingCaseSwitch(null);
+      } else if (fullOverviewModalOpen) {
+        setFullOverviewModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [fullOverviewModalOpen, pendingCaseSwitch]);
+
   const initialGen = useMemo(
     () =>
       generateEducationMaterial({
@@ -683,12 +707,23 @@ export default function App() {
       setWorkType(targetWorkType);
       setPinnedCaseId(null);
       setActiveSlide(0);
-      runGeneration({
-        industry: targetIndustry,
-        workType: targetWorkType,
-        pinnedCaseId: null,
-        isRegenerate: false,
-      });
+
+      if (isIndustryShardCached(targetIndustry)) {
+        const latestDb = getCachedCasesSnapshot(liveStateRef.current.customCases);
+        if (latestDb !== liveStateRef.current.casesDb) {
+          liveStateRef.current.casesDb = latestDb;
+          setCasesDb(latestDb);
+        }
+        runGeneration({
+          db: latestDb,
+          industry: targetIndustry,
+          workType: targetWorkType,
+          pinnedCaseId: null,
+          isRegenerate: false,
+        });
+      } else {
+        setIsShardLoading(true);
+      }
       showToast('success', `계절 대표 재해 작업유형(${targetWorkType})을 적용했습니다.`);
     });
   };

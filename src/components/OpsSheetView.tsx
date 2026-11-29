@@ -1453,7 +1453,8 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
       </div>
 
       {/* Main Content Body: STRICT 01 -> 02 -> 03 -> 04 educational flow */}
-      <main
+      <div
+        data-ops-body="true"
         className={`flex-1 px-6 flex flex-col justify-between ${
           allowWebAutoHeight ? '' : 'overflow-hidden'
         } ${ultraDense ? 'py-2 gap-1.5' : dense ? 'py-2.5 gap-2' : 'py-3 gap-2.5'}`}
@@ -1462,7 +1463,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
         {renderSection02AnalysisAndMeasures()}
         {renderSection03CrossProcess()}
         {renderSection04TbmChecklist()}
-      </main>
+      </div>
 
       {/* Bottom Worker Slogan + Optional Fatality Disclaimer + Signature Table + Source Footer */}
       <div className="shrink-0">

@@ -67,12 +67,16 @@ export async function loadRefsLegalDb(signal?: AbortSignal): Promise<RefsLegalDa
   if (inflightLegalDb) return inflightLegalDb;
 
   inflightLegalDb = (async () => {
-    const parsed = await fetchStaticJson<RefsLegalData>('refs_legal.json', signal);
-    if (parsed && parsed.groups) {
-      cachedLegalDb = parsed;
-      return cachedLegalDb;
+    try {
+      const parsed = await fetchStaticJson<RefsLegalData>('refs_legal.json', signal);
+      if (parsed && parsed.groups) {
+        cachedLegalDb = parsed;
+        return cachedLegalDb;
+      }
+      return null;
+    } catch {
+      return null;
     }
-    return null;
   })();
 
   try {
@@ -93,12 +97,16 @@ export async function loadRefsMediaI18n(
   if (inflightMediaI18nDb) return inflightMediaI18nDb;
 
   inflightMediaI18nDb = (async () => {
-    const parsed = await fetchStaticJson<RefsMediaI18nData>('refs_media_i18n.json', signal);
-    if (parsed && parsed.groups) {
-      cachedMediaI18nDb = parsed;
-      return cachedMediaI18nDb;
+    try {
+      const parsed = await fetchStaticJson<RefsMediaI18nData>('refs_media_i18n.json', signal);
+      if (parsed && parsed.groups) {
+        cachedMediaI18nDb = parsed;
+        return cachedMediaI18nDb;
+      }
+      return null;
+    } catch {
+      return null;
     }
-    return null;
   })();
 
   try {

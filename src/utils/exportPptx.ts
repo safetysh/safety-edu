@@ -61,11 +61,14 @@ export async function downloadSafetyPptx(
   const isOfficialKosha = isOfficialKoshaApiCase(c);
   const sourceBrand = getSourceBrandStyle(c);
   const sourceBadgeText = formatSourceHeaderBadge(c);
-  const primaryAccentPptx = !isOfficialKosha
-    ? sourceBrand.pptxHex
-    : c.source_type === 'FATALITY' || c.source_type === 'SIF'
+  const inkSaver = Boolean(siteInfo.inkSaverMode);
+  const primaryAccentPptx = inkSaver
+    ? '0F172A'
+    : !isOfficialKosha
       ? sourceBrand.pptxHex
-      : theme.pptxPrimary;
+      : c.source_type === 'FATALITY' || c.source_type === 'SIF'
+        ? sourceBrand.pptxHex
+        : theme.pptxPrimary;
 
   const siteLabel = siteInfo.siteName.trim() || '________________';
   const dateLabel = siteInfo.educationDate || new Date().toISOString().slice(0, 10);
@@ -105,8 +108,8 @@ export async function downloadSafetyPptx(
       y: 0,
       w: 10,
       h: 0.62,
-      fill: { color: '0F172A' },
-      line: { color: '0F172A', width: 0 },
+      fill: { color: inkSaver ? 'FFFFFF' : '0F172A' },
+      line: { color: inkSaver ? '0F172A' : '0F172A', width: inkSaver ? 1.2 : 0 },
     });
 
     slide.addShape(pptx.ShapeType.rect, {
@@ -126,7 +129,7 @@ export async function downloadSafetyPptx(
       fontFace: FONT,
       fontSize: 15,
       bold: true,
-      color: 'FFFFFF',
+      color: inkSaver ? '0F172A' : 'FFFFFF',
       valign: 'middle',
     });
 
@@ -197,7 +200,15 @@ export async function downloadSafetyPptx(
   // =========================================================================
   {
     const slide = pptx.addSlide();
-    slide.background = { color: '0F172A' };
+    const coverBg = inkSaver ? 'FFFFFF' : '0F172A';
+    const coverPanelBg = inkSaver ? 'F8FAFC' : '1E293B';
+    const coverTitleColor = inkSaver ? '0F172A' : 'FFFFFF';
+    const coverSubColor = inkSaver ? '334155' : 'CBD5E1';
+    const coverMetaLabelColor = inkSaver ? '475569' : '94A3B8';
+    const coverSloganLabelColor = inkSaver ? '0F172A' : 'FACC15';
+    const coverSloganTransColor = inkSaver ? '334155' : 'FDE68A';
+
+    slide.background = { color: coverBg };
 
     slide.addShape(pptx.ShapeType.rect, {
       x: 0,
@@ -213,19 +224,20 @@ export async function downloadSafetyPptx(
       y: 0.22,
       w: 2.45,
       h: 5.405,
-      fill: { color: '1E293B' },
-      line: { color: '1E293B', width: 0 },
+      fill: { color: coverPanelBg },
+      line: { color: inkSaver ? '94A3B8' : '1E293B', width: inkSaver ? 0.8 : 0 },
     });
 
     let currentY = 0.48;
     if (season.id !== 'always') {
+      const seasonColor = inkSaver ? '0F172A' : season.pptxBadge;
       slide.addShape(pptx.ShapeType.rect, {
         x: 0.55,
         y: currentY,
         w: 6.65,
         h: 0.4,
-        fill: { color: season.pptxBadge },
-        line: { color: season.pptxBadge, width: 0 },
+        fill: { color: seasonColor },
+        line: { color: seasonColor, width: 0 },
       });
       slide.addText(`[${season.badgeText}]  ${season.extraRule}`, {
         x: 0.65,
@@ -269,8 +281,8 @@ export async function downloadSafetyPptx(
         y: currentY,
         w: 4.1,
         h: 0.28,
-        fill: { color: 'FEF3C7' },
-        line: { color: 'F59E0B', width: 0.75 },
+        fill: { color: inkSaver ? 'F1F5F9' : 'FEF3C7' },
+        line: { color: inkSaver ? '475569' : 'F59E0B', width: 0.75 },
       });
       slide.addText('유사 공정 기반 위험요인 분석 자료', {
         x: 0.62,
@@ -280,7 +292,7 @@ export async function downloadSafetyPptx(
         fontFace: FONT,
         fontSize: 9.5,
         bold: true,
-        color: '92400E',
+        color: inkSaver ? '0F172A' : '92400E',
         valign: 'middle',
       });
       currentY += 0.36;
@@ -294,7 +306,7 @@ export async function downloadSafetyPptx(
       fontFace: FONT,
       fontSize: season.id !== 'always' ? 21 : 23,
       bold: true,
-      color: 'FFFFFF',
+      color: coverTitleColor,
       valign: 'top',
       breakLine: true,
     });
@@ -308,7 +320,7 @@ export async function downloadSafetyPptx(
         h: 0.34,
         fontFace: FONT,
         fontSize: 10.2,
-        color: 'CBD5E1',
+        color: coverSubColor,
         valign: 'middle',
       }
     );
@@ -318,7 +330,7 @@ export async function downloadSafetyPptx(
       y: 3.68,
       w: 6.65,
       h: translations ? 1.24 : 0.94,
-      fill: { color: '1E293B' },
+      fill: { color: coverPanelBg },
       line: { color: primaryAccentPptx, width: 1.5 },
     });
     slide.addText(
@@ -331,7 +343,7 @@ export async function downloadSafetyPptx(
         fontFace: FONT,
         fontSize: 9.2,
         bold: true,
-        color: 'FACC15',
+        color: coverSloganLabelColor,
       }
     );
     slide.addText(`“${c.worker_slogan}”`, {
@@ -342,7 +354,7 @@ export async function downloadSafetyPptx(
       fontFace: FONT,
       fontSize: 14,
       bold: true,
-      color: 'FFFFFF',
+      color: coverTitleColor,
       valign: 'middle',
     });
     if (translations) {
@@ -354,7 +366,7 @@ export async function downloadSafetyPptx(
         fontFace: FONT,
         fontSize: 10.2,
         bold: true,
-        color: 'FDE68A',
+        color: coverSloganTransColor,
         valign: 'top',
       });
     }
@@ -367,7 +379,7 @@ export async function downloadSafetyPptx(
       fontFace: FONT,
       fontSize: 16,
       bold: true,
-      color: 'F8FAFC',
+      color: coverTitleColor,
       valign: 'top',
     });
 
@@ -396,7 +408,7 @@ export async function downloadSafetyPptx(
         h: 0.2,
         fontFace: FONT,
         fontSize: 9,
-        color: '94A3B8',
+        color: coverMetaLabelColor,
       });
       slide.addText(row.value, {
         x: 7.8,
@@ -406,7 +418,7 @@ export async function downloadSafetyPptx(
         fontFace: FONT,
         fontSize: 11,
         bold: true,
-        color: 'FFFFFF',
+        color: coverTitleColor,
         valign: 'top',
       });
     });
