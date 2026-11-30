@@ -35,6 +35,9 @@ export interface GenerationHistoryState {
 const CARGO_VEHICLE_DISPLAY_RE =
   /트레일러|화물자동차|화물차량|화물차|덤프트럭|덤프|암롤|카고트럭|카고|탑차|윙바디|컨테이너\s*운반/;
 
+const AERIAL_LADDER_TRUCK_RE =
+  /사다리차|고소작업차|스카이차|차량탑재형\s*고소작업대/;
+
 const MOBILE_SCAFFOLD_OR_LADDER_RE =
   /이동식\s*비계|B\/?T\s*비계|B\/?T\s*아시바|말비계|이동식\s*사다리|A형\s*사다리|사다리/i;
 
@@ -43,22 +46,38 @@ const SYSTEM_EXTERNAL_SCAFFOLD_RE =
 
 /**
  * Returns the most accurate display work-type label for headers/exports without mutating sidebar filters.
- * - Prevents cargo/trailer accidents from displaying misleading '지게차 작업' labels.
+ * - Routes vehicle/hydraulic repair cases to '차량·기계 정비·유압 작업'.
+ * - Prevents cargo/trailer accidents from displaying misleading '지게차 작업' labels (unified name).
  * - Separates system/steel/external scaffolds from '이동식 비계·사다리 작업' while strictly protecting
- *   mobile scaffolds & ladders (Priority 1) from reverse misclassification.
+ *   mobile scaffolds & ladders (Priority 1) and aerial ladder trucks from reverse misclassification.
  */
 export function getDisplayWorkTypeForCase(c: AccidentCase, fallbackWorkType: string): string {
   const equip = (c.equipment || '').trim();
-  const eqTitle = `${equip} ${c.title || ''}`;
+  const title = (c.title || '').trim();
+  const eqTitle = `${equip} ${title}`;
   const base = (c.work_type || fallbackWorkType || '').trim();
 
+  // Priority 0: Vehicle / hydraulic repair profile (Single Source of Truth with Page 2)
+  if (c.matched_profile_id === 'vehicle_hydraulic_repair') {
+    return '차량·기계 정비·유압 작업';
+  }
+
+  // Aerial ladder trucks / sky trucks stay on AWP rather than mobile ladder
+  if (AERIAL_LADDER_TRUCK_RE.test(eqTitle)) {
+    return '고소작업대·설비 보수';
+  }
+
   // Priority 1: Mobile scaffold / ladder strictly stays '이동식 비계·사다리 작업' (or its original facility/ladder type)
-  if (MOBILE_SCAFFOLD_OR_LADDER_RE.test(equip) || MOBILE_SCAFFOLD_OR_LADDER_RE.test(c.title || '')) {
+  if (
+    MOBILE_SCAFFOLD_OR_LADDER_RE.test(equip) ||
+    MOBILE_SCAFFOLD_OR_LADDER_RE.test(title) ||
+    (/비계/.test(eqTitle) && /이동식\s*비계|B\/?T\s*비계|B\/?T\s*아시바|말비계/i.test(c.overview_raw || ''))
+  ) {
     return fallbackWorkType || base;
   }
 
   // Priority 2: System / steel / external / hanging scaffolds -> dedicated '시스템·강관·외부 비계 작업'
-  if (SYSTEM_EXTERNAL_SCAFFOLD_RE.test(equip) || /시스템\s*비계|강관\s*비계|외부\s*비계|달비계|비계\s*(?:조립|해체)/.test(c.title || '')) {
+  if (SYSTEM_EXTERNAL_SCAFFOLD_RE.test(equip) || /시스템\s*비계|강관\s*비계|외부\s*비계|달비계|비계\s*(?:조립|해체)/.test(title)) {
     return '시스템·강관·외부 비계 작업';
   }
 
@@ -68,7 +87,7 @@ export function getDisplayWorkTypeForCase(c: AccidentCase, fallbackWorkType: str
     (/지게차|물류창고|물류\s*하역|굴착·가시설/.test(base) ||
       /지게차|물류창고|물류\s*하역|굴착·가시설/.test(fallbackWorkType))
   ) {
-    return '화물차·트레일러 운반·하역 작업';
+    return '화물차·트레일러·운반차량 작업';
   }
   return fallbackWorkType || base;
 }
@@ -1075,7 +1094,7 @@ interface EquipmentPriorityGuide {
   worker_slogan: string;
 }
 
-const EQUIPMENT_PRIORITY_GUIDES: EquipmentPriorityGuide[] = [
+export const EQUIPMENT_PRIORITY_GUIDES: EquipmentPriorityGuide[] = [
   {
     id: 'mobile_scaffold',
     equipRe: /이동식\s*비계|B\/?T\s*비계/i,
@@ -1171,40 +1190,9 @@ const EQUIPMENT_PRIORITY_GUIDES: EquipmentPriorityGuide[] = [
     worker_slogan: '벽이음 임의 해체 금지! 발판 고정·안전고리 상시 체결!',
   },
   {
-    id: 'ladder',
-    equipRe: /사다리/,
-    titleRe: /사다리/,
-    preventive_measures: [
-      '평탄·견고하고 미끄럽지 않은 바닥에 설치하고 바닥면 높이 3.5m 이하 경작업에만 제한 사용',
-      '전도 방지를 위해 견고한 시설물 고정·아웃트리거 설치 또는 2인 1조(보조자 지지) 필수',
-      '이동식 사다리 최상부 발판 및 그 하단 디딤대 올라서기 금지(최대사용하중 준수)',
-      '안전모 필수 착용 및 작업 높이 2m 이상 시 안전모·안전대 동시 착용·체결(제42조 ④항)',
-    ],
-    tbm_checklist: [
-      '사다리 설치 바닥이 평탄·미끄럽지 않으며 작업 높이가 3.5m 이하인지 확인했는가?',
-      '시설물 고정·아웃트리거 설치 또는 2인 1조 보조자 지지 조치가 완료되었는가?',
-      '사다리 최상부 발판 및 바로 아래 디딤대에 올라서지 않도록 교육했는가?',
-      '사다리 변형·파손·미끄럼방지 고무패드·펼침방지 철물 이상 유무를 점검했는가?',
-      '안전모 턱끈 체결 및 높이 2m 이상 작업 시 안전대 동시 착용·체결을 확인했는가?',
-    ],
-    ox_comparison: [
-      {
-        wrong: '“간단한 교체 작업이니 혼자 A형 사다리 맨 꼭대기에 올라가서 처리하자.”',
-        right: '최상부·차상부 디딤대 탑승을 금지하고 2인 1조 지지 또는 아웃트리거 고정 후 작업한다.',
-        note: '2024.06.28 신설 안전보건규칙 제42조 ④항은 3.5m 이하 제한·전도방지·최상부 탑승금지를 의무화합니다.',
-      },
-      {
-        wrong: '“사다리 높이가 2m 남짓이니 안전모만 쓰고 안전대는 생략하자.”',
-        right: '작업 높이 2m 이상 사다리 작업 시 안전모와 안전대를 반드시 함께 착용·체결한다.',
-        note: '2~3m 높이 추락도 머리 충격으로 사망사고가 빈번히 발생합니다.',
-      },
-    ],
-    worker_slogan: '3.5m 이하 경작업만! 2인 1조·아웃트리거 고정! 최상부 탑승 금지!',
-  },
-  {
     id: 'awp',
-    equipRe: /고소작업대|시저형|굴절식|스카이/,
-    titleRe: /고소작업대|시저형|스카이/,
+    equipRe: /고소작업대|고소작업차|사다리차|시저형|굴절식|스카이/,
+    titleRe: /고소작업대|고소작업차|사다리차|시저형|스카이/,
     workTypeRe: /고소작업대/,
     preventive_measures: [
       '작업 전 평탄 지반 확인·아웃트리거 완전 전개 및 과상승방지장치·비상정지장치 정상 점검',
@@ -1232,6 +1220,37 @@ const EQUIPMENT_PRIORITY_GUIDES: EquipmentPriorityGuide[] = [
       },
     ],
     worker_slogan: '과상승방지 정상 작동! 작업대 이탈 금지! 안전고리 전용 고리 체결!',
+  },
+  {
+    id: 'ladder',
+    equipRe: /^(?!.*사다리차).*사다리/,
+    titleRe: /^(?!.*사다리차).*사다리/,
+    preventive_measures: [
+      '평탄·견고하고 미끄럽지 않은 바닥에 설치하고 바닥면 높이 3.5m 이하 경작업에만 제한 사용',
+      '전도 방지를 위해 견고한 시설물 고정·아웃트리거 설치 또는 2인 1조(보조자 지지) 필수',
+      '이동식 사다리 최상부 발판 및 그 하단 디딤대 올라서기 금지(최대사용하중 준수)',
+      '안전모 필수 착용 및 작업 높이 2m 이상 시 안전모·안전대 동시 착용·체결(제42조 ④항)',
+    ],
+    tbm_checklist: [
+      '사다리 설치 바닥이 평탄·미끄럽지 않으며 작업 높이가 3.5m 이하인지 확인했는가?',
+      '시설물 고정·아웃트리거 설치 또는 2인 1조 보조자 지지 조치가 완료되었는가?',
+      '사다리 최상부 발판 및 바로 아래 디딤대에 올라서지 않도록 교육했는가?',
+      '사다리 변형·파손·미끄럼방지 고무패드·펼침방지 철물 이상 유무를 점검했는가?',
+      '안전모 턱끈 체결 및 높이 2m 이상 작업 시 안전대 동시 착용·체결을 확인했는가?',
+    ],
+    ox_comparison: [
+      {
+        wrong: '“간단한 교체 작업이니 혼자 A형 사다리 맨 꼭대기에 올라가서 처리하자.”',
+        right: '최상부·차상부 디딤대 탑승을 금지하고 2인 1조 지지 또는 아웃트리거 고정 후 작업한다.',
+        note: '2024.06.28 신설 안전보건규칙 제42조 ④항은 3.5m 이하 제한·전도방지·최상부 탑승금지를 의무화합니다.',
+      },
+      {
+        wrong: '“사다리 높이가 2m 남짓이니 안전모만 쓰고 안전대는 생략하자.”',
+        right: '작업 높이 2m 이상 사다리 작업 시 안전모와 안전대를 반드시 함께 착용·체결한다.',
+        note: '2~3m 높이 추락도 머리 충격으로 사망사고가 빈번히 발생합니다.',
+      },
+    ],
+    worker_slogan: '3.5m 이하 경작업만! 2인 1조·아웃트리거 고정! 최상부 탑승 금지!',
   },
   {
     id: 'roof_skylight',
@@ -1294,6 +1313,38 @@ const EQUIPMENT_PRIORITY_GUIDES: EquipmentPriorityGuide[] = [
       },
     ],
     worker_slogan: '단부 안전난간·개구부 덮개 완전 고정! 안전고리 체결 후 작업!',
+  },
+  {
+    id: 'vehicle_hydraulic_repair',
+    equipRe: /유압\s*적재함|차량\s*적재함|덤프\s*적재함|유압장치|차량\s*리프트|자동차\s*리프트|안전지주|안전블록|유압\s*(?:실린더|호스|잭|리프트)/,
+    titleRe:
+      /(?:차량공업사|정비소|카센터|차량\s*정비|차량\s*수리|자동차\s*정비|하부\s*(?:수리|정비|점검))|(?:적재함|덤프|덤프트럭|화물차|트럭|차량|건설기계).{0,24}(?:수리|정비|유압|실린더|안전지주|안전블록|안전지지대|하강)|(?:유압\s*(?:적재함|장치|실린더|호스|배관|리프트|잭).{0,20}(?:하강|낙하|끼임|깔림|수리|정비|점검))/,
+    preventive_measures: [
+      '차량·기계 하부 정비·수리 전 반드시 원동기(시동)·주전원 차단, 주차브레이크 체결 및 바퀴 고임목 설치',
+      '상승된 적재함·붐·암·차량 리프트 하부 작업 시 안전지주·안전블록(안전지지대) 2중 체결 후 진입(제176조·제205조)',
+      '유압 실린더·유압 호스·밸브 누유 및 잔압 제거 상태 사전 확인 후 수리·교체 작업 실시',
+      '정비·수리 작업지휘자 지정 및 작업 중 오조작 방지 운전석 시동키 분리·‘수리 중 조작금지’ 표지 부착',
+    ],
+    tbm_checklist: [
+      '정비·수리 전 차량·기계 시동 정지(시동키 분리)·주차브레이크 체결 및 바퀴 고임목 설치를 확인했는가?',
+      '상승된 적재함·리프트·붐 하부 진입 전 안전지주·안전블록(안전지지대)을 견고히 체결했는가?',
+      '유압 호스·실린더 누유·파손 여부와 유압 계통 잔압 제거 상태를 사전 점검했는가?',
+      '운전석 및 조작 레버에 ‘정비 중 조작금지’ 표지판을 부착하고 작업지휘자를 지정했는가?',
+      '안전지지대 미체결 상태의 적재함·차량 하부 신체 진입 금지 원칙을 작업자 전원이 숙지했는가?',
+    ],
+    ox_comparison: [
+      {
+        wrong: '“유압이 적재함을 잘 받치고 있고 잠깐 볼트만 조일 거니 안전지주 없이 아래로 들어가자.”',
+        right: '상승된 적재함·붐·차량 리프트 하부 진입 전 반드시 안전지주·안전블록을 체결한다.',
+        note: '안전보건규칙 제176조·제205조는 수리·점검 시 안전지주·안전블록 사용을 의무화합니다.',
+      },
+      {
+        wrong: '“시동만 켜두고 기어 중립 상태로 두면 바로 테스트하기 편하니 운전석에 키를 꽂아두자.”',
+        right: '정비 전 원동기 정지·시동키 분리 및 ‘수리 중 조작금지’ 표지 부착 후 작업지휘자 통제 하에 작업한다.',
+        note: '유압 밸브 오조작이나 호스 파손 시 상승된 적재함이 순식간에 하강해 끼임·깔림 사망으로 이어집니다.',
+      },
+    ],
+    worker_slogan: '시동 차단·키 분리! 적재함 하부 진입 전 안전지주·안전블록 필수 체결!',
   },
   {
     id: 'forklift',
@@ -1423,8 +1474,10 @@ const EQUIPMENT_PRIORITY_GUIDES: EquipmentPriorityGuide[] = [
   },
   {
     id: 'construction_machinery',
-    equipRe: /롤러|로더|불도저|항타기|천공기|레미콘|펌프카|그레이더/,
-    titleRe: /롤러|로더|불도저|항타기|천공기|레미콘|펌프카|그레이더/,
+    equipRe:
+      /타이어\s*롤러|진동\s*롤러|로드\s*롤러|도로\s*롤러|도로포장용?\s*롤러|로울러|로더|불도저|항타기|천공기|레미콘|펌프카|그레이더|아스팔트\s*피니셔/,
+    titleRe:
+      /타이어\s*롤러|진동\s*롤러|로드\s*롤러|도로\s*롤러|도로포장용?\s*롤러|로울러|로더|불도저|항타기|천공기|레미콘|펌프카|그레이더|아스팔트\s*피니셔/,
     preventive_measures: [
       '차량계 건설기계 작업계획서 작성 및 작업반경 내 근로자 출입 통제·전담 유도자 배치',
       '후진 경보장치·후방카메라·제동장치 정상 작동 확인 및 장비 사각지대 보행·휴식 절대 금지',
@@ -1613,19 +1666,67 @@ const EQUIPMENT_PRIORITY_GUIDES: EquipmentPriorityGuide[] = [
   },
 ];
 
+const ROAD_PAVING_ROLLER_RE =
+  /타이어\s*롤러|진동\s*롤러|로드\s*롤러|도로\s*롤러|도로포장용?\s*롤러|로울러|(?:아스콘|도로|포장|다짐).{0,24}롤러/;
+
 function matchEquipmentPriorityGuide(
   equipment: string,
   title: string,
-  workType: string,
-  hazardType: string
+  _workType: string,
+  hazardType: string,
+  industry?: IndustryType,
+  overview?: string
 ): EquipmentPriorityGuide | null {
   const eq = (equipment || '').trim();
   const ti = (title || '').trim();
-  const wt = (workType || '').trim();
   const hz = (hazardType || '').trim();
+  const ov = (overview || '').trim();
+  const eqTi = `${eq} ${ti}`;
+  const eqTiOv = `${eqTi} ${ov}`;
 
-  // Special disambiguation: confined-space structure (e.g. 정화조 피트) where the actual accident is falling off an edge/opening
-  if (/떨어짐|추락/.test(hz) && /단부|개구부|피트/.test(`${eq} ${ti}`) && !/채광창|지붕|사다리|비계|고소작업대/.test(`${eq} ${ti}`)) {
+  // Priority 0a: Road-paving roller negative guard (Condition 3) -> ALWAYS construction_machinery, NEVER conveyor_rotary
+  const isRoadPavingRoller =
+    ROAD_PAVING_ROLLER_RE.test(eqTi) ||
+    (industry === '건설현장' && /롤러/.test(eqTi) && !/컨베이어/.test(eqTi));
+  if (isRoadPavingRoller) {
+    const cmGuide = EQUIPMENT_PRIORITY_GUIDES.find((g) => g.id === 'construction_machinery');
+    if (cmGuide) return cmGuide;
+  }
+
+  // Priority 0b: Aerial ladder truck / sky truck -> ALWAYS awp, NEVER mobile ladder
+  if (AERIAL_LADDER_TRUCK_RE.test(eqTi)) {
+    const awpGuide = EQUIPMENT_PRIORITY_GUIDES.find((g) => g.id === 'awp');
+    if (awpGuide) return awpGuide;
+  }
+
+  // Priority 0c: Vehicle / hydraulic cargo-bed / lift repair disambiguation
+  // (Exclude non-repair collisions where another heavy machine like an excavator strikes near a cargo bed)
+  const repairGuide = EQUIPMENT_PRIORITY_GUIDES.find((g) => g.id === 'vehicle_hydraulic_repair');
+  const hasRepairOrHydraulicCue =
+    /수리|정비|유압|안전지주|안전블록|안전지지대|하강|차량공업사|정비소|카센터/.test(eqTiOv);
+  if (
+    repairGuide &&
+    hasRepairOrHydraulicCue &&
+    (repairGuide.equipRe.test(eq) ||
+      (repairGuide.titleRe && repairGuide.titleRe.test(ti)) ||
+      (/차량공업사|정비소|카센터/.test(ov) && /수리|정비|유압|적재함|리프트/.test(eqTiOv)) ||
+      (/적재함|덤프|리프트|실린더|유압/.test(eqTi) && /하부\s*(?:수리|정비)|안전지주|안전블록|유압.*하강|적재함.*하강/.test(eqTiOv)))
+  ) {
+    return repairGuide;
+  }
+
+  // Priority 0d: Plain '비계' whose verbatim overview explicitly specifies '이동식 비계'
+  if (
+    /비계/.test(eqTi) &&
+    !/시스템\s*비계|강관\s*비계|외부\s*비계|달비계/.test(eqTi) &&
+    /이동식\s*비계|B\/?T\s*비계|B\/?T\s*아시바|말비계/i.test(ov)
+  ) {
+    const mobileGuide = EQUIPMENT_PRIORITY_GUIDES.find((g) => g.id === 'mobile_scaffold');
+    if (mobileGuide) return mobileGuide;
+  }
+
+  // Priority 0e: Confined-space structure (e.g. 정화조 피트) where the actual accident is falling off an edge/opening
+  if (/떨어짐|추락/.test(hz) && /단부|개구부|피트/.test(eqTi) && !/채광창|지붕|사다리|비계|고소작업대/.test(eqTi)) {
     const edgeGuide = EQUIPMENT_PRIORITY_GUIDES.find((g) => g.id === 'edge_opening');
     if (edgeGuide) return edgeGuide;
   }
@@ -1634,8 +1735,8 @@ function matchEquipmentPriorityGuide(
   if (eq) {
     for (let i = 0; i < EQUIPMENT_PRIORITY_GUIDES.length; i++) {
       const g = EQUIPMENT_PRIORITY_GUIDES[i];
+      if (g.id === 'vehicle_hydraulic_repair' && !hasRepairOrHydraulicCue) continue;
       if (g.equipRe.test(eq)) {
-        // Avoid mapping confined-space guide when hazard is clearly falling from scaffold/ladder/edge
         if (g.id === 'confined_space' && /떨어짐|추락/.test(hz)) continue;
         return g;
       }
@@ -1646,6 +1747,7 @@ function matchEquipmentPriorityGuide(
   if (ti) {
     for (let i = 0; i < EQUIPMENT_PRIORITY_GUIDES.length; i++) {
       const g = EQUIPMENT_PRIORITY_GUIDES[i];
+      if (g.id === 'vehicle_hydraulic_repair' && !hasRepairOrHydraulicCue) continue;
       if (g.titleRe && g.titleRe.test(ti)) {
         if (g.id === 'confined_space' && /떨어짐|추락/.test(hz)) continue;
         return g;
@@ -1653,17 +1755,8 @@ function matchEquipmentPriorityGuide(
     }
   }
 
-  // Priority 3: Work Type (작업유형) match
-  if (wt) {
-    for (let i = 0; i < EQUIPMENT_PRIORITY_GUIDES.length; i++) {
-      const g = EQUIPMENT_PRIORITY_GUIDES[i];
-      if (g.workTypeRe && g.workTypeRe.test(wt)) {
-        if (g.id === 'confined_space' && /떨어짐|추락/.test(hz)) continue;
-        return g;
-      }
-    }
-  }
-
+  // NOTE: Broad workTypeRe Priority 3 fallback intentionally removed so cases without
+  // matching equipment cleanly use purified generic TEMPLATES without equipment contamination.
   return null;
 }
 
@@ -1957,7 +2050,9 @@ export function parseCasesData(
       equipmentVal,
       title,
       workType,
-      hazardType
+      hazardType,
+      industry,
+      overviewVerbatim
     );
 
     const occurredDateVal = pickString(
@@ -2227,6 +2322,7 @@ export function parseCasesData(
         undefined,
       source,
       has_official_measures: hasOfficialMeasures,
+      matched_profile_id: eqPriorityGuide?.id,
     });
   }
 

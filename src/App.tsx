@@ -35,6 +35,7 @@ import {
   SourceFilterTab,
   TimelineStep,
   VariationOption,
+  normalizeWorkTypeForIndustry,
 } from './types/safety';
 import {
   GenerationHistoryState,
@@ -564,7 +565,10 @@ export default function App() {
       const snap = liveStateRef.current;
       const targetDb = overrides.db ?? snap.casesDb;
       const targetIndustry = overrides.industry ?? snap.industry;
-      const targetWorkType = overrides.workType ?? snap.workType;
+      const targetWorkType = normalizeWorkTypeForIndustry(
+        targetIndustry,
+        overrides.workType ?? snap.workType
+      );
       const targetSourceFilter = overrides.sourceFilter ?? snap.sourceFilter;
       const targetPinned =
         overrides.pinnedCaseId !== undefined ? overrides.pinnedCaseId : snap.pinnedCaseId;
@@ -702,9 +706,10 @@ export default function App() {
   };
 
   const handleApplyRecommendedCase = (targetIndustry: IndustryType, targetWorkType: string) => {
-    guardCaseSwitch(`계절 대표 재해(${targetWorkType})`, () => {
+    const safeWorkType = normalizeWorkTypeForIndustry(targetIndustry, targetWorkType);
+    guardCaseSwitch(`계절 대표 재해(${safeWorkType})`, () => {
       setIndustry(targetIndustry);
-      setWorkType(targetWorkType);
+      setWorkType(safeWorkType);
       setPinnedCaseId(null);
       setActiveSlide(0);
 
@@ -717,14 +722,14 @@ export default function App() {
         runGeneration({
           db: latestDb,
           industry: targetIndustry,
-          workType: targetWorkType,
+          workType: safeWorkType,
           pinnedCaseId: null,
           isRegenerate: false,
         });
       } else {
         setIsShardLoading(true);
       }
-      showToast('success', `계절 대표 재해 작업유형(${targetWorkType})을 적용했습니다.`);
+      showToast('success', `계절 대표 재해 작업유형(${safeWorkType})을 적용했습니다.`);
     });
   };
 
@@ -955,20 +960,15 @@ export default function App() {
 
       const firstUploaded = parsedCases[0];
       const nextIndustry = firstUploaded.industry;
-      const validTypes = INDUSTRY_WORK_TYPES[nextIndustry];
-      const matchedWorkType = validTypes.includes(firstUploaded.work_type)
-        ? firstUploaded.work_type
-        : workType;
+      const matchedWorkType = normalizeWorkTypeForIndustry(nextIndustry, firstUploaded.work_type);
 
-      if (validTypes.includes(firstUploaded.work_type)) {
-        setIndustry(nextIndustry);
-        setWorkType(matchedWorkType);
-      }
+      setIndustry(nextIndustry);
+      setWorkType(matchedWorkType);
 
       setPinnedCaseId(firstUploaded.id);
       runGeneration({
         db: nextDb,
-        industry: validTypes.includes(firstUploaded.work_type) ? nextIndustry : industry,
+        industry: nextIndustry,
         workType: matchedWorkType,
         pinnedCaseId: firstUploaded.id,
         isRegenerate: false,

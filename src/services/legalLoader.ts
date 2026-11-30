@@ -363,10 +363,85 @@ export function selectDisplayMediaForLanguage(
   };
 }
 
+const LEGAL_ROAD_PAVING_ROLLER_RE =
+  /타이어\s*롤러|진동\s*롤러|로드\s*롤러|도로\s*롤러|도로포장용?\s*롤러|로울러|(?:아스콘|도로|포장|다짐).{0,24}롤러/;
+
+const LEGAL_AERIAL_TRUCK_RE =
+  /사다리차|고소작업차|스카이차|차량탑재형\s*고소작업대/;
+
 /**
- * 2-Tier Dynamic Legal/Guide/Media Matcher:
+ * Priority 0 Single Source of Truth: maps Page 1's resolved `matched_profile_id`
+ * directly to its canonical Page 2 `refs_legal.json` group key so 1면 and 2면 never Split-Brain.
+ */
+function resolveLegalGroupFromProfileId(
+  profileId: string | undefined,
+  primaryCase: AccidentCase,
+  combinedText: string
+): string | null {
+  if (!profileId) return null;
+  switch (profileId) {
+    case 'mobile_scaffold':
+      return '이동식 비계·사다리 작업';
+    case 'ladder':
+      if (
+        primaryCase.industry === '서비스업' &&
+        /조명|전등|형광등|led|시설관리|건물관리|분전반|전기/i.test(combinedText)
+      ) {
+        return '건물 시설관리·조명 교체';
+      }
+      return '이동식 비계·사다리 작업';
+    case 'hanging_scaffold':
+    case 'system_scaffold':
+      return '시스템·강관·외부 비계 작업';
+    case 'awp':
+      return '고소작업대·설비 보수';
+    case 'roof_skylight':
+    case 'edge_opening':
+      return '철골·지붕 고소 작업';
+    case 'vehicle_hydraulic_repair':
+      return '차량·기계 정비·유압 작업';
+    case 'forklift':
+      return primaryCase.industry === '서비스업'
+        ? '물류창고 상하차·지게차 작업'
+        : '지게차·물류 하역 작업';
+    case 'crane':
+      return '타워크레인·양중 작업';
+    case 'cargo_vehicle':
+      return '화물차·트레일러·운반차량 작업';
+    case 'excavator':
+    case 'construction_machinery':
+    case 'excavation_shoring':
+      return '굴착·가시설 토목 작업';
+    case 'press':
+      return '프레스·절곡·전단기 작업';
+    case 'conveyor_rotary':
+      if (
+        primaryCase.industry === '서비스업' &&
+        /파쇄|압축|폐기물|재활용|선별|수거/.test(combinedText)
+      ) {
+        return '폐기물 파쇄·압축기 작업';
+      }
+      return '컨베이어·회전체 점검/청소';
+    case 'confined_space':
+      if (
+        primaryCase.industry === '제조업' &&
+        /탱크|화학|반응기|신너|유기용제|용접|폭발|화재/.test(combinedText)
+      ) {
+        return '화학물질·밀폐탱크 작업';
+      }
+      return '밀폐공간·양생 작업';
+    case 'electrical':
+      return '건물 시설관리·조명 교체';
+    default:
+      return null;
+  }
+}
+
+/**
+ * 3-Tier Dynamic Legal/Guide/Media Matcher:
+ * - Priority 0: Single Source of Truth from Page 1 `matched_profile_id` (eliminates Page 1 <-> Page 2 Split-Brain)
  * - Priority 1: Active case equipment (`orgtNm` / `equipment`), hazard, title, high-risk work keyword match
- *               (guarantees 100% alignment even when user pins a different work-type case via Case Search)
+ *               with reverse-misclassification & road-paving roller negative guards
  * - Priority 2: Case work_type or currently selected sidebar work_type fallback
  */
 export function resolveLegalReferenceForCase(
@@ -382,11 +457,34 @@ export function resolveLegalReferenceForCase(
   const equipText = `${primaryCase.sif_meta?.orgtNm || ''} ${primaryCase.equipment || ''}`.toLowerCase();
   const titleHazardText = `${primaryCase.title || ''} ${primaryCase.hazard_type || ''} ${primaryCase.high_risk_work || ''}`.toLowerCase();
   const combinedEquipTitle = `${equipText} ${primaryCase.title || ''}`.toLowerCase();
+  const fullContextText = `${combinedEquipTitle} ${titleHazardText}`;
 
-  // Reverse-misclassification guard:
-  // Priority 1: Mobile scaffold (이동식비계/BT비계/말비계) & ladders -> NEVER route to '시스템·강관·외부 비계 작업'
-  // Priority 2: System/steel/external/hanging scaffolds (not mobile/ladder) -> NEVER route to '이동식 비계·사다리 작업'
+  let bestKey: string | null = null;
+  let bestScore = 0;
+  let matchedBy: ResolvedLegalReference['matchedBy'] = 'case_keyword';
+
+  // Priority 0: Single Source of Truth from Page 1 equipment profile
+  const profileHintKey = resolveLegalGroupFromProfileId(
+    primaryCase.matched_profile_id,
+    primaryCase,
+    fullContextText
+  );
+  if (profileHintKey && legalDb.groups[profileHintKey]) {
+    bestKey = profileHintKey;
+    bestScore = 999;
+    matchedBy = 'profile_hint';
+  }
+
+  // Reverse-misclassification & negative guards (applied when Priority 0 did not match)
+  const isAerialTruck = LEGAL_AERIAL_TRUCK_RE.test(combinedEquipTitle);
+  const isRoadPavingRoller =
+    LEGAL_ROAD_PAVING_ROLLER_RE.test(fullContextText) ||
+    (primaryCase.industry === '건설현장' &&
+      /롤러/.test(combinedEquipTitle) &&
+      !/컨베이어/.test(fullContextText));
+
   const isMobileScaffoldOrLadder =
+    !isAerialTruck &&
     /이동식\s*비계|이동식비계|b\/?t\s*비계|b\/?t\s*아시바|말비계|이동식\s*사다리|a형\s*사다리|a형사다리|사다리/i.test(
       combinedEquipTitle
     );
@@ -396,45 +494,50 @@ export function resolveLegalReferenceForCase(
       combinedEquipTitle
     );
 
-  let bestKey: string | null = null;
-  let bestScore = 0;
+  if (!bestKey) {
+    for (let i = 0; i < groupKeys.length; i++) {
+      const key = groupKeys[i];
+      if (isAerialTruck && key === '이동식 비계·사다리 작업') continue;
+      if (isRoadPavingRoller && key === '컨베이어·회전체 점검/청소') continue;
+      if (isMobileScaffoldOrLadder && key === '시스템·강관·외부 비계 작업') continue;
+      if (isSystemOrExternalScaffold && key === '이동식 비계·사다리 작업') continue;
 
-  for (let i = 0; i < groupKeys.length; i++) {
-    const key = groupKeys[i];
-    if (isMobileScaffoldOrLadder && key === '시스템·강관·외부 비계 작업') continue;
-    if (isSystemOrExternalScaffold && key === '이동식 비계·사다리 작업') continue;
+      const g = legalDb.groups[key];
+      let score = 0;
 
-    const g = legalDb.groups[key];
-    let score = 0;
-
-    for (let k = 0; k < g.match_keywords.length; k++) {
-      const kw = g.match_keywords[k].toLowerCase();
-      if (!kw) continue;
-      if (equipText.includes(kw)) {
-        // Equipment / orgtNm match carries highest precision weight
-        score += 36;
-      } else if (titleHazardText.includes(kw)) {
-        score += 18;
+      for (let k = 0; k < g.match_keywords.length; k++) {
+        const kw = g.match_keywords[k].toLowerCase();
+        if (!kw) continue;
+        if (equipText.includes(kw)) {
+          // Equipment / orgtNm match carries highest precision weight
+          score += 36;
+        } else if (titleHazardText.includes(kw)) {
+          score += 18;
+        }
       }
-    }
 
-    if (score > 0 && g.industry === primaryCase.industry) {
-      score += 8;
-    }
-    if (score > 0 && key === primaryCase.work_type) {
-      score += 10;
-    }
+      if (isRoadPavingRoller && key === '굴착·가시설 토목 작업') {
+        score += 48;
+      }
+      if (score > 0 && g.industry === primaryCase.industry) {
+        score += 8;
+      }
+      if (score > 0 && key === primaryCase.work_type) {
+        score += 10;
+      }
 
-    if (score > bestScore) {
-      bestScore = score;
-      bestKey = key;
+      if (score > bestScore) {
+        bestScore = score;
+        bestKey = key;
+      }
     }
   }
 
-  let matchedBy: ResolvedLegalReference['matchedBy'] = 'case_keyword';
-
   if (!bestKey || bestScore < 18) {
-    if (legalDb.groups[primaryCase.work_type]) {
+    if (isRoadPavingRoller && legalDb.groups['굴착·가시설 토목 작업']) {
+      bestKey = '굴착·가시설 토목 작업';
+      matchedBy = 'case_keyword';
+    } else if (legalDb.groups[primaryCase.work_type]) {
       bestKey = primaryCase.work_type;
       matchedBy = 'case_worktype';
     } else if (legalDb.groups[selectedWorkType]) {

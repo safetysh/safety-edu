@@ -40,6 +40,7 @@ import {
   SourceFilterTab,
   SourceType,
   VariationOption,
+  normalizeWorkTypeForIndustry,
 } from '../types/safety';
 import { FOREIGN_LANGUAGE_OPTIONS } from '../data/multilingualDict';
 import { SEASONAL_RISKS, SEASONAL_RISK_LIST } from '../data/seasonalRisks';
@@ -1134,7 +1135,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                   <div className="relative">
                     <select
                       id="work-type-select"
-                      value={workType}
+                      value={normalizeWorkTypeForIndustry(industry, workType)}
                       onChange={(e) => onSelectWorkType(e.target.value)}
                       className="w-full min-h-[44px] lg:min-h-0 appearance-none rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-9 text-base lg:text-[12.5px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                     >

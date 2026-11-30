@@ -100,6 +100,8 @@ export interface AccidentCase {
   is_standard_model?: boolean;
   /** True only when preventive_measures came verbatim from official KOSHA API (e.g. SIF reduction measures); false when auto-matched from equipment/standard templates. */
   has_official_measures?: boolean;
+  /** Canonical equipment priority profile ID resolved in parseCasesData() (Single Source of Truth shared with Page 2 legalLoader). */
+  matched_profile_id?: string;
 }
 
 export interface CaseEditableOverride {
@@ -300,7 +302,7 @@ export interface RefsLegalData {
 export interface ResolvedLegalReference {
   matchedGroupKey: string;
   matchedIndustry: IndustryType;
-  matchedBy: 'case_keyword' | 'case_worktype' | 'selected_worktype';
+  matchedBy: 'profile_hint' | 'case_keyword' | 'case_worktype' | 'selected_worktype';
   syncedAt: string;
   lawPortalUrl: string;
   hierarchyNotice: string;
@@ -393,6 +395,7 @@ export interface MetaSummaryData {
 export const INDUSTRY_WORK_TYPES: Record<IndustryType, string[]> = {
   건설현장: [
     '이동식 비계·사다리 작업',
+    '시스템·강관·외부 비계 작업',
     '굴착·가시설 토목 작업',
     '철골·지붕 고소 작업',
     '타워크레인·양중 작업',
@@ -413,6 +416,52 @@ export const INDUSTRY_WORK_TYPES: Record<IndustryType, string[]> = {
     '배달·이륜차 운행 작업',
   ],
 };
+
+const LEGACY_WORK_TYPE_ALIASES: Record<string, string> = {
+  '화물차·트레일러 운반·하역 작업': '화물차·트레일러·운반차량 작업',
+  '비계·사다리 작업': '이동식 비계·사다리 작업',
+  '시스템 비계 작업': '시스템·강관·외부 비계 작업',
+  '외부 비계 작업': '시스템·강관·외부 비계 작업',
+};
+
+/**
+ * Normalizes any persisted/legacy/uploaded workType string into a valid dropdown option
+ * within `INDUSTRY_WORK_TYPES[industry]` so `<select>` never breaks or yields empty pools.
+ */
+export function normalizeWorkTypeForIndustry(
+  industry: IndustryType,
+  rawWorkType?: string | null
+): string {
+  const validList = INDUSTRY_WORK_TYPES[industry];
+  const trimmed = (rawWorkType || '').trim();
+  if (!trimmed) return validList[0];
+
+  const aliased = LEGACY_WORK_TYPE_ALIASES[trimmed] ?? trimmed;
+  if (validList.includes(aliased)) return aliased;
+
+  if (industry === '건설현장') {
+    if (/시스템|강관|외부|달비계|곤돌라/.test(aliased)) return '시스템·강관·외부 비계 작업';
+    if (/사다리|이동식\s*비계|말비계/.test(aliased)) return '이동식 비계·사다리 작업';
+    if (/굴착|흙막이|토목|롤러|로울러/.test(aliased)) return '굴착·가시설 토목 작업';
+    if (/크레인|양중|호이스트/.test(aliased)) return '타워크레인·양중 작업';
+    if (/밀폐|양생|질식/.test(aliased)) return '밀폐공간·양생 작업';
+    if (/지붕|철골|채광창|개구부|단부/.test(aliased)) return '철골·지붕 고소 작업';
+  } else if (industry === '제조업') {
+    if (/화물차|트레일러|운반차량|지게차|하역|물류/.test(aliased)) return '지게차·물류 하역 작업';
+    if (/프레스|절곡|전단|금형/.test(aliased)) return '프레스·절곡·전단기 작업';
+    if (/컨베이어|회전체|로봇/.test(aliased)) return '컨베이어·회전체 점검/청소';
+    if (/화학|탱크|밀폐|용접|폭발/.test(aliased)) return '화학물질·밀폐탱크 작업';
+    if (/고소작업대|보수|정비|수리/.test(aliased)) return '고소작업대·설비 보수';
+  } else {
+    if (/화물차|트레일러|운반차량|물류|상하차|지게차/.test(aliased)) return '물류창고 상하차·지게차 작업';
+    if (/파쇄|압축|폐기물/.test(aliased)) return '폐기물 파쇄·압축기 작업';
+    if (/주방|조리|화상/.test(aliased)) return '주방·조리실 화상/절단 작업';
+    if (/배달|이륜차|오토바이/.test(aliased)) return '배달·이륜차 운행 작업';
+    if (/정비|수리|유압|시설관리|조명/.test(aliased)) return '건물 시설관리·조명 교체';
+  }
+
+  return validList[0];
+}
 
 export const PERSPECTIVE_LABELS: Record<PerspectiveMode, string> = {
   reconstruction: '사고 재구성형',
