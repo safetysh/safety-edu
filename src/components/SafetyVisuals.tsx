@@ -300,11 +300,20 @@ export const AccidentMechanismDiagram: React.FC<MechanismFlowProps> = ({
 }) => {
   const arrowColor = inkSaver ? '#0F172A' : accentHex || theme.primaryHex;
 
-  // Ultra-compact single-row strip for '5분 TBM 실전형' so TBM checklist takes primary A4 visual weight
+  // Ultra-compact single-row strip for '5분 TBM 실전형' — ZERO line-clamp / ZERO '...' truncation
   if (variant === 'strip') {
+    const maxLen = Math.max(...timeline.map((s) => (s.detail || '').length));
+    const stripTextClass = compact
+      ? maxLen > 45
+        ? 'text-[8.1px] leading-[1.18]'
+        : 'text-[8.5px] leading-[1.2]'
+      : maxLen > 52
+        ? 'text-[8.4px] leading-[1.22]'
+        : 'text-[8.9px] leading-[1.25]';
+
     return (
       <div
-        className="w-full rounded-md border px-2 py-1.5 keep-all"
+        className={`w-full rounded-md border keep-all ${compact ? 'px-1.5 py-1' : 'px-2 py-1.5'}`}
         style={{
           backgroundColor: inkSaver ? '#FFFFFF' : '#F8FAFC',
           borderColor: inkSaver ? '#475569' : '#CBD5E1',
@@ -329,7 +338,7 @@ export const AccidentMechanismDiagram: React.FC<MechanismFlowProps> = ({
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1">
                     <span
-                      className={`text-[8.8px] font-extrabold truncate ${
+                      className={`text-[8.6px] font-extrabold whitespace-nowrap ${
                         isFinal && !inkSaver ? 'text-emerald-800' : 'text-slate-700'
                       }`}
                     >
@@ -341,7 +350,7 @@ export const AccidentMechanismDiagram: React.FC<MechanismFlowProps> = ({
                       </span>
                     )}
                   </div>
-                  <p className="text-[9.1px] font-medium text-slate-900 leading-tight line-clamp-2">
+                  <p className={`font-medium text-slate-900 keep-all ${stripTextClass}`}>
                     {stage.detail}
                   </p>
                 </div>

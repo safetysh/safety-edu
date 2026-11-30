@@ -1992,6 +1992,10 @@ LEGAL_LAW_WHITELIST = [
     {"id": "R-38", "article_no": "제38조", "query": "작업계획서의 작성", "short_label": "안전보건규칙 제38조(작업계획서)"},
     {"id": "R-42", "article_no": "제42조", "query": "추락의 방지", "short_label": "안전보건규칙 제42조(추락의 방지)"},
     {"id": "R-45", "article_no": "제45조", "query": "지붕 위에서의 위험 방지", "short_label": "안전보건규칙 제45조(지붕 위험 방지)"},
+    {"id": "R-56", "article_no": "제56조", "query": "작업발판의 구조", "short_label": "안전보건규칙 제56조(작업발판 구조)"},
+    {"id": "R-57", "article_no": "제57조", "query": "달비계", "short_label": "안전보건규칙 제57조(비계 조립·해체)"},
+    {"id": "R-59", "article_no": "제59조", "query": "강관비계", "short_label": "안전보건규칙 제59조(강관비계 조립)"},
+    {"id": "R-60", "article_no": "제60조", "query": "강관비계의 구조", "short_label": "안전보건규칙 제60조(강관비계 구조)"},
     {"id": "R-68", "article_no": "제68조", "query": "이동식비계", "short_label": "안전보건규칙 제68조(이동식비계)"},
     {"id": "R-87", "article_no": "제87조", "query": "덮개", "short_label": "안전보건규칙 제87조(원동기·회전축 방지)"},
     {"id": "R-92", "article_no": "제92조", "query": "정비 등의 작업 시의 운전정지 등", "short_label": "안전보건규칙 제92조(정비 시 운전정지)"},
@@ -2034,18 +2038,18 @@ CONFLICT_NOTICE_BLOCKLIST = [
     },
 ]
 
-# Work-type & key hazard reference groups (15 core work types)
+# Work-type & key hazard reference groups (17 core work types)
 LEGAL_WORK_GROUPS = [
     {
         "work_type": "이동식 비계·사다리 작업",
         "industry": "건설현장",
-        "match_keywords": ["이동식 비계", "이동식비계", "BT비계", "비계", "말비계", "이동식 사다리", "사다리", "A형사다리", "A형 사다리", "발붙임"],
+        "match_keywords": ["이동식 비계", "이동식비계", "BT비계", "BT아시바", "말비계", "이동식 사다리", "사다리", "A형사다리", "A형 사다리", "발붙임"],
         "law_ids": ["R-42", "R-68", "R-24"],
         "notice_query": "이동식 사다리",
         "media_queries": ["이동식 사다리", "이동식 비계"],
-        "guide_keywords": ["이동식 비계", "이동식비계", "이동식 사다리", "강관비계", "시스템비계", "비계", "작업발판"],
+        "guide_keywords": ["이동식 비계", "이동식비계", "이동식 사다리", "말비계", "작업발판"],
         "guide_exclude_keywords": ["고정식 사다리"],
-        "guide_preferred_prefixes": ["C", "G"],
+        "guide_preferred_prefixes": ["C", "G", "D"],
         "critical_rule": {
             "cutoff_date": "2024-06-28",
             "applies_to_guide_keywords": ["사다리", "비계", "발판", "추락"],
@@ -2220,6 +2224,20 @@ LEGAL_WORK_GROUPS = [
         "guide_exclude_keywords": ["지게차", "공기질"],
         "guide_preferred_prefixes": ["G", "M", "A"],
     },
+    {
+        "work_type": "시스템·강관·외부 비계 작업",
+        "industry": "건설현장",
+        "match_keywords": [
+            "시스템 비계", "시스템비계", "강관비계", "강관 비계", "외부비계", "외부 비계",
+            "쌍줄비계", "틀비계", "달비계", "곤돌라", "비계 조립", "비계 해체", "비계",
+        ],
+        "law_ids": ["R-57", "R-56", "R-59", "R-60"],
+        "notice_query": "강관비계",
+        "media_queries": ["강관비계", "외부비계", "비계 조립 해체", "비계 추락"],
+        "guide_keywords": ["비계 구조", "시스템비계", "강관비계", "외부비계", "작업발판", "비계"],
+        "guide_exclude_keywords": ["이동식비계", "이동식 비계", "사다리"],
+        "guide_preferred_prefixes": ["D", "C", "G"],
+    },
 ]
 
 QR_MEDIA_PRIORITY = {"동영상": 5, "OPS": 4, "포스터": 3, "리플릿": 2, "애니메이션": 1}
@@ -2246,8 +2264,8 @@ _MEDIA_LANG_PATTERNS = [
     ("uz", re.compile(r"우즈베키스탄|우즈베크어?|우즈벡어?|uzbek", re.I)),
 ]
 
-# Multilingual package / non-verbal visual materials (stored as lang='multi' in refs_media_i18n.json)
-_MEDIA_MULTI_RE = re.compile(r"\d+\s*개국어|다국어|논버벌|non-?verbal", re.I)
+# Multilingual package / non-verbal / generic foreign OPL visual materials (stored as lang='multi' in refs_media_i18n.json)
+_MEDIA_MULTI_RE = re.compile(r"\d+\s*개국어|다국어|논버벌|non-?verbal|\(\s*외국어\s*OPL\s*\)|외국어\s*OPL", re.I)
 
 # Other foreign languages/countries excluded from Korean-only & supported 6-language pools
 # (explicitly does NOT match plain '외국인' so Korean supervisor guides like '외국인 근로자 안전교육' stay 'ko')

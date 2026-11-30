@@ -13,6 +13,7 @@ import { SEASONAL_RISKS } from '../data/seasonalRisks';
 import {
   fitFactualOverviewForA4,
   formatCrossProcessSummaryVerbatim,
+  formatDynamicKytQuestion,
   formatSourceHeaderBadge,
   getCaseOverviewVerbatim,
   getDisplaySourceRef,
@@ -325,16 +326,17 @@ export async function downloadSafetyPptx(
       }
     );
 
+    const sloganTrans = translations?.slogan ?? null;
     slide.addShape(pptx.ShapeType.rect, {
       x: 0.55,
       y: 3.68,
       w: 6.65,
-      h: translations ? 1.24 : 0.94,
+      h: sloganTrans ? 1.24 : 0.94,
       fill: { color: coverPanelBg },
       line: { color: primaryAccentPptx, width: 1.5 },
     });
     slide.addText(
-      translations ? `근로자 핵심 안전 구호 (${langLabel} 병기)` : '근로자 핵심 안전 구호',
+      sloganTrans ? `근로자 핵심 안전 구호 (${langLabel} 병기)` : '근로자 핵심 안전 구호',
       {
         x: 0.72,
         y: 3.75,
@@ -357,8 +359,8 @@ export async function downloadSafetyPptx(
       color: coverTitleColor,
       valign: 'middle',
     });
-    if (translations) {
-      slide.addText(translations.slogan, {
+    if (sloganTrans) {
+      slide.addText(sloganTrans, {
         x: 0.72,
         y: 4.44,
         w: 6.3,
@@ -1058,7 +1060,8 @@ export async function downloadSafetyPptx(
         valign: 'middle',
       });
 
-      const hasTransRow = Boolean(translations && translations.measures[idx] && count <= 4);
+      const measureTrans = translations?.measures[idx] ?? null;
+      const hasTransRow = Boolean(measureTrans && count <= 4);
       slide.addText(measure, {
         x: 1.05,
         y: hasTransRow ? yPos + 0.05 : yPos + 0.04,
@@ -1071,8 +1074,8 @@ export async function downloadSafetyPptx(
         valign: 'middle',
       });
 
-      if (hasTransRow && translations) {
-        slide.addText(translations.measures[idx], {
+      if (hasTransRow && measureTrans) {
+        slide.addText(measureTrans, {
           x: 1.05,
           y: yPos + boxH * 0.55,
           w: leftW - 0.7,
@@ -1282,7 +1285,16 @@ export async function downloadSafetyPptx(
       valign: 'middle',
     });
 
-    slide.addText(`Q. ${c.kyt_quiz.question}`, {
+    const liveKytAnswers =
+      c.preventive_measures.length > 0
+        ? c.preventive_measures.slice(0, 3)
+        : c.kyt_quiz.answers.slice(0, 3);
+    const dynamicPptxKytQuestion = formatDynamicKytQuestion(
+      c.kyt_quiz.question,
+      Math.max(1, liveKytAnswers.length)
+    );
+
+    slide.addText(`Q. ${dynamicPptxKytQuestion}`, {
       x: 6.05,
       y: 1.36,
       w: 3.35,
@@ -1294,10 +1306,6 @@ export async function downloadSafetyPptx(
       valign: 'top',
     });
 
-    const liveKytAnswers =
-      c.preventive_measures.length > 0
-        ? c.preventive_measures.slice(0, 3)
-        : c.kyt_quiz.answers.slice(0, 3);
     liveKytAnswers.forEach((ans, idx) => {
       slide.addText(`✔ ${idx + 1}) ${ans}`, {
         x: 6.05,
@@ -1311,6 +1319,7 @@ export async function downloadSafetyPptx(
       });
     });
 
+    const slide5SloganTrans = translations?.slogan ?? null;
     slide.addShape(pptx.ShapeType.rect, {
       x: 5.9,
       y: 3.94,
@@ -1320,7 +1329,7 @@ export async function downloadSafetyPptx(
       line: { color: primaryAccentPptx, width: 1.2 },
     });
     slide.addText(
-      translations ? `작업 전 다 함께 복창 (${langLabel})` : '작업 전 다 함께 외치는 안전구호',
+      slide5SloganTrans ? `작업 전 다 함께 복창 (${langLabel})` : '작업 전 다 함께 외치는 안전구호',
       {
         x: 6.05,
         y: 4.0,
@@ -1336,15 +1345,15 @@ export async function downloadSafetyPptx(
       x: 6.05,
       y: 4.2,
       w: 3.35,
-      h: translations ? 0.4 : 0.72,
+      h: slide5SloganTrans ? 0.4 : 0.72,
       fontFace: FONT,
-      fontSize: translations ? 10 : 11,
+      fontSize: slide5SloganTrans ? 10 : 11,
       bold: true,
       color: 'FFFFFF',
       valign: 'middle',
     });
-    if (translations) {
-      slide.addText(translations.slogan, {
+    if (slide5SloganTrans) {
+      slide.addText(slide5SloganTrans, {
         x: 6.05,
         y: 4.6,
         w: 3.35,

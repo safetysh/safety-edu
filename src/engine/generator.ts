@@ -35,16 +35,36 @@ export interface GenerationHistoryState {
 const CARGO_VEHICLE_DISPLAY_RE =
   /트레일러|화물자동차|화물차량|화물차|덤프트럭|덤프|암롤|카고트럭|카고|탑차|윙바디|컨테이너\s*운반/;
 
+const MOBILE_SCAFFOLD_OR_LADDER_RE =
+  /이동식\s*비계|B\/?T\s*비계|B\/?T\s*아시바|말비계|이동식\s*사다리|A형\s*사다리|사다리/i;
+
+const SYSTEM_EXTERNAL_SCAFFOLD_RE =
+  /시스템\s*비계|강관\s*비계|외부\s*비계|달비계|곤돌라|틀비계|쌍줄\s*비계|비계\s*(?:조립|해체|발판)|비계/;
+
 /**
  * Returns the most accurate display work-type label for headers/exports without mutating sidebar filters.
- * Prevents cargo/trailer accidents from displaying misleading '지게차 작업' labels in Page 1/PPTX headers.
+ * - Prevents cargo/trailer accidents from displaying misleading '지게차 작업' labels.
+ * - Separates system/steel/external scaffolds from '이동식 비계·사다리 작업' while strictly protecting
+ *   mobile scaffolds & ladders (Priority 1) from reverse misclassification.
  */
 export function getDisplayWorkTypeForCase(c: AccidentCase, fallbackWorkType: string): string {
-  const eqTitle = `${c.equipment || ''} ${c.title || ''}`;
+  const equip = (c.equipment || '').trim();
+  const eqTitle = `${equip} ${c.title || ''}`;
   const base = (c.work_type || fallbackWorkType || '').trim();
+
+  // Priority 1: Mobile scaffold / ladder strictly stays '이동식 비계·사다리 작업' (or its original facility/ladder type)
+  if (MOBILE_SCAFFOLD_OR_LADDER_RE.test(equip) || MOBILE_SCAFFOLD_OR_LADDER_RE.test(c.title || '')) {
+    return fallbackWorkType || base;
+  }
+
+  // Priority 2: System / steel / external / hanging scaffolds -> dedicated '시스템·강관·외부 비계 작업'
+  if (SYSTEM_EXTERNAL_SCAFFOLD_RE.test(equip) || /시스템\s*비계|강관\s*비계|외부\s*비계|달비계|비계\s*(?:조립|해체)/.test(c.title || '')) {
+    return '시스템·강관·외부 비계 작업';
+  }
+
   if (
     CARGO_VEHICLE_DISPLAY_RE.test(eqTitle) &&
-    !/지게차|포크리프트|굴착기|포크레인/.test(c.equipment || '') &&
+    !/지게차|포크리프트|굴착기|포크레인/.test(equip) &&
     (/지게차|물류창고|물류\s*하역|굴착·가시설/.test(base) ||
       /지게차|물류창고|물류\s*하역|굴착·가시설/.test(fallbackWorkType))
   ) {

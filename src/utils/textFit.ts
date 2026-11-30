@@ -285,6 +285,22 @@ export function getResetMeasuresLabel(c: AccidentCase): string {
   return hasOfficialKoshaMeasures(c) ? '↺ 공단 원문 복원' : '↺ 표준 가이드 복원';
 }
 
+/**
+ * Dynamically synchronizes the KYT quiz question count (e.g., "3가지는?" -> "4가지는?" / "5가지는?")
+ * to the actual rendered number of preventive measures (with safe >=1 lower bound).
+ */
+export function formatDynamicKytQuestion(rawQuestion: string, measureCount: number): string {
+  const q = (rawQuestion || '').trim();
+  const safeCount = Math.max(1, Number.isFinite(measureCount) ? Math.floor(measureCount) : 1);
+  if (!q) {
+    return `유사 작업 시작 전, 반드시 점검해야 할 핵심 안전조치 ${safeCount}가지는?`;
+  }
+  if (/\d+\s*가지는\??/.test(q)) {
+    return q.replace(/\d+\s*가지는\??/g, `${safeCount}가지는?`);
+  }
+  return q;
+}
+
 export function getDisplaySourceRef(c: AccidentCase): string {
   if (isStandardModelCase(c)) {
     return STANDARD_MODEL_SOURCE_REF;

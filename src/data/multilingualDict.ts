@@ -1,4 +1,4 @@
-import { AccidentCase, ForeignLanguageCode, HazardType, SeasonRiskId } from '../types/safety';
+import { AccidentCase, ForeignLanguageCode, SeasonRiskId } from '../types/safety';
 
 export type ActiveForeignLang = Exclude<ForeignLanguageCode, 'none'>;
 
@@ -19,1038 +19,1769 @@ export const FOREIGN_LANGUAGE_OPTIONS: ForeignLanguageOption[] = [
 ];
 
 export interface CaseTranslationPack {
-  slogan: string;
-  measures: [string, string, string, string];
+  /** 1:1 matched translation for `worker_slogan`, or `null` if unmatched (never shows wrong equipment text). */
+  slogan: string | null;
+  /** 1:1 matched translation per `preventive_measures[i]`, or `null` if edited/added/unique API verbatim text. */
+  measures: Array<string | null>;
+  matchedMeasureCount: number;
+  totalMeasureCount: number;
+  /** True when at least one measure has no verified 1:1 translation (inline-edited, added, or unique KOSHA text). */
+  hasPartialOrSkippedMeasures: boolean;
 }
 
-/**
- * 100% offline static multilingual safety dictionary (Zero Translation API).
- * Provides authentic worker safety slogans & 4 key preventive measures per built-in case,
- * plus hazard-level fallbacks so newly uploaded custom JSON cases also render bilingual text immediately.
- */
-const CASE_TRANSLATIONS: Record<string, Record<ActiveForeignLang, CaseTranslationPack>> = {
-  'CON-001': {
-    en: {
-      slogan: 'Lock wheels! Check guardrails! Always climb down before moving!',
-      measures: [
-        'Climb down completely before moving scaffold; lock all 4 wheel brakes before work.',
-        'Keep guardrails (90-120cm) and toe-boards installed on all 4 sides.',
-        'Deploy outriggers firmly on level ground for scaffolds 2m or higher.',
-        'Fasten helmet chinstrap and harness hook; verify in pairs before ascending.',
-      ],
-    },
-    vi: {
-      slogan: 'Khóa bánh xe! Kiểm tra lan can! Luôn xuống dưới trước khi di chuyển giàn giáo!',
-      measures: [
-        'Phải xuống khỏi giàn giáo trước khi di chuyển và khóa chặt cả 4 phanh bánh xe.',
-        'Luôn lắp đầy đủ lan can an toàn 4 phía và tấm chắn chân.',
-        'Mở rộng chân chống lật (outrigger) cố định chắc chắn khi làm việc từ 2m trở lên.',
-        'Cài quai mũ bảo hộ và móc dây an toàn; kiểm tra chéo theo nhóm 2 người.',
-      ],
-    },
-    zh: {
-      slogan: '锁紧脚轮！检查护栏！移动脚手架前必须先下来！',
-      measures: [
-        '移动脚手架前作业人员必须全部下架，作业前锁死全部4个轮刹。',
-        '作业平台四面必须全程保持安装安全护栏及踢脚板。',
-        '脚手架高度2米及以上时，必须展开防倾倒支撑架并确认水平。',
-        '高空作业系紧安全帽下颌带与安全带，落实两人互检。',
-      ],
-    },
-    th: {
-      slogan: 'ล็อกล้อให้แน่น! ตรวจราวกันตก! ลงจากนั่งร้านทุกครั้งก่อนเคลื่อนย้าย!',
-      measures: [
-        'ลงจากนั่งร้านก่อนเคลื่อนย้ายทุกครั้ง และล็อกเบรกล้อทั้ง 4 ล้อให้แน่นก่อนทำงาน',
-        'ติดตั้งราวกันตกทั้ง 4 ด้านและแผ่นกันของตกให้ครบถ้วนเสมอ',
-        'กางขาค้ำยันกันล้ม (Outrigger) ให้แนบพื้นเสมอกันเมื่อสูงตั้งแต่ 2 เมตรขึ้นไป',
-        'รัดสายรัดคางหมวกนิรภัยและเกี่ยวเข็มขัดนิรภัย ตรวจเช็กคู่กัน 2 คน',
-      ],
-    },
-    km: {
-      slogan: 'ចាក់សោកង់! ពិនិត្យបង្កាន់ដៃ! ត្រូវចុះពីរន្ទាមុនពេលរំកិលជានិច្ច!',
-      measures: [
-        'ត្រូវចុះពីរន្ទាជាមុនសិនមុននឹងរំកិល ហើយចាក់សោហ្វ្រាំងកង់ទាំង ៤ មុនធ្វើការ។',
-        'ត្រូវដំឡើងបង្កាន់ដៃសុវត្ថិភាពទាំង ៤ ជ្រុង និងក្តារទប់ជើងជានិច្ច។',
-        'ត្រូវពង្រីកជើងទ្រការពារដួលឲ្យជាប់នឹងដីសម្រាប់រន្ទាខ្ពស់ចាប់ពី ២ម៉ែត្រឡើង។',
-        'ពាក់មួកសុវត្ថិភាពរឹតខ្សែចង្កា និងខ្សែក្រវាត់សុវត្ថិភាពដោយពិនិត្យគ្នា ២នាក់។',
-      ],
-    },
-    uz: {
-      slogan: 'G‘ildiraklarni qulflang! To‘siqni tekshiring! Siljitishdan oldin pastga tushing!',
-      measures: [
-        'Havozani siljitishdan oldin albatta pastga tushing va ishdan oldin 4 g‘ildirak tormozini qulflang.',
-        'Ish maydonchasining 4 tomonida xavfsizlik to‘siqlari va oyoq taxtalarini to‘liq o‘rnating.',
-        '2 metrdan baland havozalarda ag‘darilishga qarshi tayanchlarni yerga mahkamlang.',
-        'Kaska bog‘ichini taqing, himoya kamarini ulang va 2 kishi o‘zaro tekshiring.',
-      ],
-    },
-  },
-  'CON-002': {
-    en: {
-      slogan: 'No entry into unshored trenches! Check slope cracks after rain first!',
-      measures: [
-        'Install shoring/trench boxes or keep safe slope angle for excavations over 1.5m.',
-        'Keep excavated soil, materials, and heavy equipment well away from trench edges.',
-        'Inspect slopes for cracks, loose soil, or groundwater right after rain or vibration.',
-        'Place escape ladders inside trenches and assign a dedicated top spotter.',
-      ],
-    },
-    vi: {
-      slogan: 'Cấm vào hố đào không có chống vách! Kiểm tra vết nứt đất sau mưa trước!',
-      measures: [
-        'Hố đào sâu từ 1,5m trở lên phải lắp khung chống sạt lở hoặc tạo độ dốc an toàn.',
-        'Để đất đào, vật liệu và máy móc cách xa mép hố đào theo khoảng cách an toàn.',
-        'Sau mưa hoặc rung chấn, quản lý phải kiểm tra vết nứt, rò nước trước khi làm.',
-        'Đặt thang thoát hiểm trong hố đào và bố trí người cảnh giới phía trên.',
-      ],
-    },
-    zh: {
-      slogan: '无支护严禁下坑！雨后先查边坡裂缝与渗水！',
-      measures: [
-        '开挖深度1.5米以上必须先装挡土支护或按规范放坡。',
-        '弃土、材料及重型机械必须远离坑边安全距离堆放与停靠。',
-        '雨后或振动作业后，主管必须先排查边坡裂缝、松土与渗水。',
-        '基坑内设置逃生爬梯并安排坑上专职监护人员。',
-      ],
-    },
-    th: {
-      slogan: 'ห้ามลงบ่อขุดที่ไม่มีค้ำยัน! ตรวจรอยร้าวดินหลังฝนตกก่อนทำงาน!',
-      measures: [
-        'ขุดลึกเกิน 1.5 ม. ต้องติดตั้งค้ำยันกันดินพังหรือทำลาดเอียงตามมาตรฐานก่อนลง',
-        'กองดิน วัสดุ และเครื่องจักรหนักให้ห่างจากขอบบ่อขุดในระยะปลอดภัย',
-        'หลังฝนตกหรือมีแรงสั่นสะเทือน ต้องตรวจรอยแตกและน้ำซึมที่ผนังดินก่อนเสมอ',
-        'ติดตั้งบันไดหนีภัยในบ่อขุดและจัดผู้เฝ้าระวังด้านบนตลอดเวลา',
-      ],
-    },
-    km: {
-      slogan: 'ហាមចូលរណ្តៅជីកគ្មានទម្រការពារ! ពិនិត្យស្នាមប្រេះដីក្រោយភ្លៀងជាមុន!',
-      measures: [
-        'រណ្តៅជម្រៅលើស ១.៥ម ត្រូវដំឡើងទម្រទប់ដី ឬជីកជម្រាលសុវត្ថិភាពជាមុន។',
-        'ត្រូវទុកដីជីក សម្ភារៈ និងគ្រឿងចក្រឲ្យឆ្ងាយពីមាត់រណ្តៅជីក។',
-        'ក្រោយភ្លៀង ត្រូវពិនិត្យស្នាមប្រេះ និងទឹកជ្រាបលើជញ្ជាំងដីមុនចូលធ្វើការ។',
-        'ដាក់ជណ្តើរសម្រាប់គេចខ្លួនក្នុងរណ្តៅ និងមានអ្នកឃ្លាំមើលនៅខាងលើ។',
-      ],
-    },
-    uz: {
-      slogan: 'Mustahkamlanmagan chuqurga kirmang! Yomg‘irdan keyin yoriqlarni tekshiring!',
-      measures: [
-        '1,5 m dan chuqur qazishda tayanch qalqon o‘rnating yoki xavfsiz qiyalik qiling.',
-        'Qazilgan tuproq, material va og‘ir texnikani chuqur chetidan uzoqroqda saqlang.',
-        'Yomg‘ir va tebranishdan so‘ng devorlardagi yoriq va suv sizishini tekshiring.',
-        'Chuqur ichiga chiqish narvoni qo‘ying va tepada doimiy kuzatuvchi tayinlang.',
-      ],
-    },
-  },
-  'CON-003': {
-    en: {
-      slogan: 'Never step on skylights! No roof entry without covers, walkways & harness!',
-      measures: [
-        'Install sturdy covers or dedicated safety nets over all skylights before entry.',
-        'Lay non-slip walkways at least 30cm wide and walk strictly on the boards.',
-        'Install under-roof fall nets or horizontal lifelines and stay clipped in at all times.',
-        'Place edge guardrails or warning markers and always work in pairs.',
-      ],
-    },
-    vi: {
-      slogan: 'Tuyệt đối không giẫm lên tấm lấy sáng! Không có nắp che, ván đi và dây an toàn thì cấm lên mái!',
-      measures: [
-        'Lắp nắp che chắc chắn hoặc lưới chống rơi trên tất cả tấm lấy sáng trước khi lên mái.',
-        'Lắp ván đi chống trượt rộng tối thiểu 30cm và chỉ di chuyển trên ván.',
-        'Lắp lưới chống rơi dưới mái hoặc dây cứu sinh ngang và móc dây an toàn liên tục.',
-        'Lắp lan can mép mái, biển cảnh báo và làm việc theo nhóm 2 người.',
-      ],
-    },
-    zh: {
-      slogan: '严禁踩踏采光瓦！无盖板、走道板、安全带禁止上屋面！',
-      measures: [
-        '上屋面前须在所有采光窗上方铺设坚固盖板或专用防坠网。',
-        '屋面通行路径铺设宽度30cm以上防滑走道板，严禁板外行走。',
-        '屋面下方张挂安全平网，或架设水平生命绳全程系挂安全带。',
-        '屋面临边设置护栏或警示标识，严格执行两人结伴作业。',
-      ],
-    },
-    th: {
-      slogan: 'ห้ามเหยียบแผ่นโปร่งแสงเด็ดขาด! ไม่มีฝาครอบ ทางเดิน และเข็มขัดนิรภัย ห้ามขึ้นหลังคา!',
-      measures: [
-        'ติดตั้งฝาครอบแข็งแรงหรือตาข่ายกันตกคลุมแผ่นโปร่งแสงทุกจุดก่อนขึ้นหลังคา',
-        'วางแผ่นทางเดินกันลื่นกว้างอย่างน้อย 30 ซม. และเดินบนแผ่นทางเดินเท่านั้น',
-        'ขึงตาข่ายกันตกใต้หลังคา หรือติดตั้งเชือกนิรภัยแนวนอนและเกี่ยวเข็มขัดตลอดเวลา',
-        'ติดตั้งราวกันตกขอบหลังคาและทำงานเป็นคู่ 2 คนเสมอ',
-      ],
-    },
-    km: {
-      slogan: 'ហាមជាន់លើដំបូលពន្លឺជាដាច់ខាត! គ្មានគម្រប ក្តារដើរ និងខ្សែក្រវាត់ ហាមឡើងដំបូល!',
-      measures: [
-        'ត្រូវដាក់គម្របរឹងមាំ ឬសំណាញ់ការពារធ្លាក់លើដំបូលពន្លឺទាំងអស់ជាមុន។',
-        'ត្រូវក្រាលក្តារដើរទទឹងយ៉ាងតិច ៣០ស.ម ហើយដើរតែលើក្តារប៉ុណ្ណោះ។',
-        'ដាក់សំណាញ់ការពារក្រោមដំបូល ឬខ្សែជួយជីវិត និងពាក់ខ្សែក្រវាត់សុវត្ថិភាពជានិច្ច។',
-        'ដាក់បង្កាន់ដៃគែមដំបូល និងធ្វើការជាគូ ២នាក់ជានិច្ច។',
-      ],
-    },
-    uz: {
-      slogan: 'Yorug‘lik oynasini aslo bosmang! Qopqoq, yo‘lak va kamarsiz tomga chiqmang!',
-      measures: [
-        'Tomga chiqishdan oldin barcha yorug‘lik oynalariga mustahkam qopqoq yoki to‘r o‘rnating.',
-        'Kamida 30 sm kenglikdagi sirpanmaydigan yurish taxtalarini qo‘ying va faqat ulardan yuring.',
-        'Tom ostiga himoya to‘ri yoki gorizontal arqon torting va kamarni doim ulang.',
-        'Tom chetiga to‘siq qo‘ying va ishni albatta 2 kishi bo‘lib bajaring.',
-      ],
-    },
-  },
-  'CON-004': {
-    en: {
-      slogan: 'No entry without gas test! Ventilation, spotter & air-line mask save lives!',
-      measures: [
-        'Replace charcoal heaters with electric heaters whenever possible to prevent CO gas.',
-        'Measure and record O2 (18-23.5%) and CO (<30ppm) before and during entry.',
-        'Continuously ventilate with blowers; wear supplied-air respirators if air is unsafe.',
-        'Post no-entry signs, station an outside spotter with radio & rescue gear.',
-      ],
-    },
-    vi: {
-      slogan: 'Không đo khí tuyệt đối không vào! Thông gió, người canh và mặt nạ cấp khí cứu mạng bạn!',
-      measures: [
-        'Thay thế bếp than bằng máy sưởi điện để tránh phát sinh khí độc CO.',
-        'Đo nồng độ oxy (18~23,5%) và khí CO (<30ppm) trước và trong khi vào không gian kín.',
-        'Thông gió cưỡng bức liên tục; đeo mặt nạ cấp khí nếu không khí chưa đạt chuẩn.',
-        'Gắn biển cấm vào, bố trí người cảnh giới bên ngoài cùng bộ đàm và thiết bị cứu hộ.',
-      ],
-    },
-    zh: {
-      slogan: '不测气体严禁进入！通风、监护、送气面罩守护生命！',
-      measures: [
-        '尽量以电热风机替代炭炉养护，从源头杜绝一氧化碳产生。',
-        '进出前后必须使用复合气体检测仪测量并记录氧气及CO浓度。',
-        '持续机械强制通风，空气未达标时必须佩戴送风式呼吸器结伴作业。',
-        '入口悬挂禁止入内标识，外部专人监护并备齐对讲机与救援装备。',
-      ],
-    },
-    th: {
-      slogan: 'ไม่ตรวจวัดก๊าซ ห้ามเข้าเด็ดขาด! ระบายอากาศ ผู้เฝ้าระวัง และหน้ากากส่งอากาศช่วยชีวิต!',
-      measures: [
-        'หลีกเลี่ยงเตาถ่านและเปลี่ยนเป็นเครื่องเป่าลมร้อนไฟฟ้าเพื่อป้องกันก๊าซ CO',
-        'ตรวจวัดและบันทึกค่าออกซิเจน (18-23.5%) และก๊าซ CO (<30ppm) ก่อนและระหว่างเข้าทำงาน',
-        'เปิดพัดลมระบายอากาศตลอดเวลา และสวมหน้ากากส่งอากาศหากอากาศยังไม่ปลอดภัย',
-        'ติดป้ายห้ามเข้า จัดผู้เฝ้าระวังด้านนอกพร้อมวิทยุสื่อสารและอุปกรณ์กู้ภัย',
-      ],
-    },
-    km: {
-      slogan: 'គ្មានការវាស់ឧស្ម័ន ហាមចូលជាដាច់ខាត! បញ្ចេញខ្យល់ អ្នកយាម និងម៉ាសខ្យល់ជួយជីវិត!',
-      measures: [
-        'ជៀសវាងការប្រើធ្យូងដុត ហើយប្តូរទៅម៉ាស៊ីនកំដៅអគ្គិសនីដើម្បីការពារឧស្ម័ន CO។',
-        'វាស់កម្រិតអុកស៊ីសែន (18-23.5%) និង CO (<30ppm) មុន និងពេលកំពុងចូល។',
-        'បើកកង្ហារបញ្ចេញខ្យល់ជានិច្ច និងពាក់ម៉ាសផ្គត់ផ្គង់ខ្យល់បើខ្យល់មិនទាន់សុវត្ថិភាព។',
-        'ដាក់ស្លាកហាមចូល មានអ្នកឃ្លាំមើលខាងក្រៅ វិទ្យុទាក់ទង និងឧបករណ៍សង្គ្រោះ។',
-      ],
-    },
-    uz: {
-      slogan: 'Gazni o‘lchamasdan kirmang! Shamollatish, kuzatuvchi va havo niqobi hayotni saqlaydi!',
-      measures: [
-        'Is gazi (CO) chiqmasligi uchun ko‘mir pechi o‘rniga elektr isitkichdan foydalaning.',
-        'Kirishdan oldin va ish vaqtida kislorod (18-23,5%) va CO (<30ppm) miqdorini o‘lchang.',
-        'Majburiy shamollatishni yoqing; havo xavfsiz bo‘lmasa havo beruvchi niqob taqing.',
-        'Kirish joyiga taqiq belgisini iling, tashqarida kuzatuvchi va qutqaruv jihozini tayyorlang.',
-      ],
-    },
-  },
-  'MFG-001': {
-    en: {
-      slogan: 'Never touch a running machine! Power OFF & LOTO is your lifeline!',
-      measures: [
-        'Shut off main power and apply personal Lock & Tag (LOTO) before cleaning or repair.',
-        'Keep full guards with safety interlocks over all pulley and roller pinch points.',
-        'Install and test emergency pull-cord stop switches along the entire conveyor.',
-        'Avoid loose sleeves and cotton gloves near rotating parts; never clean while running.',
-      ],
-    },
-    vi: {
-      slogan: 'Máy chưa dừng tuyệt đối không chạm tay! Ngắt nguồn và khóa LOTO là dây cứu sinh!',
-      measures: [
-        'Ngắt nguồn điện chính, khóa cá nhân (LOTO) và treo biển báo trước khi vệ sinh, sửa chữa.',
-        'Lắp nắp che kín có công tắc liên động tại mọi điểm kẹp của puly và con lăn.',
-        'Lắp đặt và kiểm tra dây kéo dừng khẩn cấp dọc theo toàn bộ băng tải.',
-        'Không mặc áo rộng hay đeo găng tay vải gần bộ phận quay; cấm vệ sinh khi máy đang chạy.',
-      ],
-    },
-    zh: {
-      slogan: '设备未停严禁伸手！断电上锁挂牌(LOTO)是保命线！',
-      measures: [
-        '清扫、检修、除异物前必须切断主电源并执行个人上锁挂牌(LOTO)。',
-        '皮带轮与滚筒咬合点全面安装密闭防护罩及开盖即停联锁装置。',
-        '输送机全线配备并定期点检拉绳式急停开关。',
-        '严禁戴线手套或穿宽松袖口靠近旋转部位，严禁运转中清扫。',
-      ],
-    },
-    th: {
-      slogan: 'เครื่องไม่หยุด ห้ามเอามือแตะเด็ดขาด! ตัดไฟและล็อกกุญแจ (LOTO) คือสายช่วยชีวิต!',
-      measures: [
-        'ตัดไฟหลัก ล็อกกุญแจส่วนตัว (LOTO) และติดป้ายเตือนก่อนทำความสะอาดหรือซ่อมบำรุง',
-        'ติดตั้งฝาครอบนิรภัยพร้อมสวิตช์อินเตอร์ล็อกปิดจุดหนีบของลูกกลิ้งและพูลเลย์ทั้งหมด',
-        'ติดตั้งและทดสอบสายดึงหยุดฉุกเฉินตลอดแนวสายพานลำเลียง',
-        'ห้ามสวมถุงมือผ้าหรือเสื้อหลวมใกล้จุดหมุน และห้ามทำความสะอาดขณะเครื่องทำงาน',
-      ],
-    },
-    km: {
-      slogan: 'ម៉ាស៊ីនមិនឈប់ ហាមប៉ះជាដាច់ខាត! ផ្តាច់ភ្លើង និងចាក់សោ (LOTO) គឺជាខ្សែជីវិត!',
-      measures: [
-        'ផ្តាច់ភ្លើងមេ ចាក់សោផ្ទាល់ខ្លួន (LOTO) និងព្យួរស្លាកព្រមានមុនសម្អាត ឬជួសជុល។',
-        'ដំឡើងគម្របការពារជិត និងប្រព័ន្ធឈប់ស្វ័យប្រវត្តិលើចំណុចកៀបទាំងអស់។',
-        'ដំឡើង និងពិនិត្យខ្សែទាញបញ្ឈប់បន្ទាន់តាមបណ្តោយខ្សែពានទាំងមូល។',
-        'ហាមពាក់ស្រោមដៃក្រណាត់ ឬអាវរលុងជិតផ្នែកវិល និងហាមសម្អាតពេលម៉ាស៊ីនកំពុងដើរ។',
-      ],
-    },
-    uz: {
-      slogan: 'To‘xtamagan mashinaga tegmang! Elektrni o‘chirish va LOTO qulfi hayotingiz garovidir!',
-      measures: [
-        'Tozalash va ta’mirlashdan oldin asosiy elektrni o‘chiring hamda shaxsiy qulf (LOTO) osing.',
-        'Barcha rolik va shkiv qisilish nuqtalariga blokirovkali himoya qopqog‘i o‘rnating.',
-        'Konveyer bo‘ylab favqulodda to‘xtatish troslarini o‘rnating va sinab turing.',
-        'Aylanuvchi qismlar yonida keng yeng va ip qo‘lqop kiymang; ishlab turganda tozalamang.',
-      ],
-    },
-  },
-  'MFG-002': {
-    en: {
-      slogan: 'Pedestrians stay in walkways! Forklifts stop & check before reversing!',
-      measures: [
-        'Physically separate pedestrian lanes and prohibit walking inside forklift zones.',
-        'Inspect backup alarms, BlueSpot warning lights, and rear cameras daily.',
-        'Make a full stop and sound the horn at intersections; use a signaler in blind spots.',
-        'Wear seatbelts at all times, obey speed limits, and keep forks 15-20cm off the floor.',
-      ],
-    },
-    vi: {
-      slogan: 'Người đi bộ đi đúng làn! Xe nâng dừng hẳn và quan sát kỹ trước khi lùi!',
-      measures: [
-        'Phân tách rõ lối đi bộ bằng rào chắn/vạch sơn; cấm đi vào khu vực xe nâng hoạt động.',
-        'Kiểm tra hàng ngày còi lùi, đèn cảnh báo BlueSpot và camera lùi.',
-        'Dừng hẳn và bấm còi tại ngã tư; bố trí người dẫn đường ở khu vực khuất tầm nhìn.',
-        'Luôn thắt dây an toàn, tuân thủ tốc độ giới hạn và giữ càng nâng cách đất 15~20cm.',
-      ],
-    },
-    zh: {
-      slogan: '行人走专道！叉车倒车先停稳确认！',
-      measures: [
-        '用护栏或划线明确区分人行通道，严禁行人进入叉车作业区。',
-        '每日点检倒车蜂鸣器、蓝光警示灯(BlueSpot)及倒车影像是否正常。',
-        '交叉路口必须一停二鸣笛三通过，视线受阻时安排专职引导员。',
-        '驾驶全程系好安全带、严守限速，行驶时货叉保持离地15~20cm。',
-      ],
-    },
-    th: {
-      slogan: 'คนเดินในทางเดินเท้า! รถโฟล์คลิฟท์หยุดและตรวจให้แน่ใจก่อนถอยหลัง!',
-      measures: [
-        'แยกทางเดินเท้ากับทางรถโฟล์คลิฟท์ให้ชัดเจน ห้ามคนเดินเข้าเขตทำงานของรถ',
-        'ตรวจเสียงเตือนถอยหลัง ไฟเตือน BlueSpot และกล้องมองหลังทุกวันก่อนใช้งาน',
-        'หยุดรถและบีบแตรทุกทางแยก และจัดคนให้สัญญาณในจุดอับสายตา',
-        'คาดเข็มขัดนิรภัยทุกครั้ง จำกัดความเร็ว และยกงาสูงจากพื้น 15-20 ซม. ขณะขับ',
-      ],
-    },
-    km: {
-      slogan: 'អ្នកដើរត្រូវដើរតាមផ្លូវថ្មើរជើង! រថយន្តលើកទំនិញត្រូវឈប់ និងពិនិត្យមុនថយក្រោយ!',
-      measures: [
-        'បែងចែកផ្លូវថ្មើរជើងឲ្យច្បាស់ និងហាមដើរចូលតំបន់រថយន្តលើកទំនិញធ្វើការ។',
-        'ពិនិត្យសំឡេងរោទ៍ថយក្រោយ ភ្លើងព្រមាន BlueSpot និងកាមេរ៉ាជារៀងរាល់ថ្ងៃ។',
-        'ឈប់ និងស៊ីផ្លេនៅផ្លូវប្រសព្វ ព្រមទាំងមានអ្នកផ្តល់សញ្ញានៅកន្លែងងងឹតភ្នែក។',
-        'ពាក់ខ្សែក្រវាត់សុវត្ថិភាព គោរពល្បឿនកំណត់ និងរក្សាជើងលើកខ្ពស់ពីដី 15-20ស.ម។',
-      ],
-    },
-    uz: {
-      slogan: 'Piyodalar faqat yo‘lakdan yursin! Yuk ko‘targich orqaga yurishdan oldin to‘xtab tekshirsin!',
-      measures: [
-        'Piyodalar yo‘lagini aniq ajrating va yuk ko‘targich hududiga kirishni taqiqlang.',
-        'Orqaga yurish signali, BlueSpot chirog‘i va orqa kamerani har kuni tekshiring.',
-        'Chorrahada to‘liq to‘xtab signal bering; ko‘rinmaydigan joyda yo‘l ko‘rsatuvchi qo‘ying.',
-        'Xavfsizlik kamarini taqing, tezlikka rioya qiling va vilkani yerdan 15-20 sm baland tuting.',
-      ],
-    },
-  },
-  'MFG-003': {
-    en: {
-      slogan: 'Both feet on the deck! Clip harness to anchor! Never stand on guardrails!',
-      measures: [
-        'Never climb onto guardrails or place ladders/boxes inside the aerial lift basket.',
-        'Attach safety harness to the dedicated basket anchor and fasten helmet chinstrap.',
-        'Inspect anti-entrapment limit bars, emergency lowering, and tilt alarms daily.',
-        'If blocked below, stop work and switch to an articulating boom lift instead of reaching out.',
-      ],
-    },
-    vi: {
-      slogan: 'Hai chân đứng vững trên sàn! Móc dây an toàn vào móc chuyên dụng! Cấm trèo lên lan can!',
-      measures: [
-        'Tuyệt đối không giẫm lên lan can hoặc đặt thêm thang, bục lên sàn xe nâng người.',
-        'Móc dây an toàn vào điểm neo trong giỏ và cài chặt quai mũ bảo hộ ngay khi lên.',
-        'Kiểm tra hàng ngày thanh chống kẹp trần, van hạ khẩn cấp và còi báo nghiêng.',
-        'Khi bị vướng phía dưới, không với người mà chuyển sang xe nâng cần gập phù hợp.',
-      ],
-    },
-    zh: {
-      slogan: '双脚站稳底板！安全带挂专用环！严禁踩踏护栏！',
-      measures: [
-        '高空作业车内严禁踩踏护栏或在平台内垫放梯子、垫块作业。',
-        '登车即刻将安全带系挂在平台专用挂点，并系紧安全帽下颌带。',
-        '每日点检防过升挤压装置、紧急下降阀及倾斜报警功能。',
-        '下部设备阻碍无法靠近时，严禁探身作业，应更换曲臂式作业车。',
-      ],
-    },
-    th: {
-      slogan: 'ยืนสองเท้าบนพื้นกระเช้า! เกี่ยวเข็มขัดกับจุดยึด! ห้ามเหยียบราวกันตกเด็ดขาด!',
-      measures: [
-        'ห้ามเหยียบราวกันตกหรือวางบันไดเสริมบนกระเช้ารถกระเช้าไฟฟ้าโดยเด็ดขาด',
-        'เกี่ยวเข็มขัดนิรภัยเข้ากับจุดยึดภายในกระเช้าและรัดสายรัดคางหมวกนิรภัยทันที',
-        'ตรวจเช็กอุปกรณ์กันหนีบด้านบน ระบบลดระดับฉุกเฉิน และสัญญาณเตือนเอียงทุกวัน',
-        'หากเข้าไม่ถึงจุดซ่อม ห้ามเอื้อมตัวออกนอกราว ให้เปลี่ยนใช้รถกระเช้าแบบบูมพับ',
-      ],
-    },
-    km: {
-      slogan: 'ឈរជើងទាំងពីរលើកម្រាល! ភ្ជាប់ខ្សែក្រវាត់នឹងកង! ហាមជាន់លើបង្កាន់ដៃជាដាច់ខាត!',
-      measures: [
-        'ហាមជាន់លើបង្កាន់ដៃ ឬដាក់ជណ្តើរបន្ថែមលើកម្រាលរថយន្តលើកមនុស្សជាដាច់ខាត។',
-        'ភ្ជាប់ខ្សែក្រវាត់សុវត្ថិភាពទៅកងក្នុងកន្ត្រក និងរឹតខ្សែមួកសុវត្ថិភាពភ្លាម។',
-        'ពិនិត្យឧបករណ៍ការពារកៀបលើ ប្រព័ន្ធបន្ទាបបន្ទាន់ និងសញ្ញាព្រមានផ្អៀងរាល់ថ្ងៃ។',
-        'បើមិនដល់កន្លែងជួសជុល ហាមលូកខ្លួនចេញ ត្រូវប្តូរទៅរថយន្តលើកដៃបត់វិញ។',
-      ],
-    },
-    uz: {
-      slogan: 'Ikki oyoq polda tursin! Kamarni maxsus ilgakka ulang! To‘siqqa aslo chiqmang!',
-      measures: [
-        'Hech qachon platforma to‘sig‘iga chiqmang va ichiga narvon yoki quti qo‘ymang.',
-        'Kamar ilgagini savat ichidagi maxsus halqaga ulang va kaska bog‘ichini mahkamlang.',
-        'Haddan ziyod ko‘tarilishdan himoya, favqulodda tushirish va qiyalik signalini har kuni tekshiring.',
-        'Pastda to‘siq bo‘lsa, cho‘zilib ishlamang — bukiluvchi strelali ko‘targichga almashtiring.',
-      ],
-    },
-  },
-  'SVC-001': {
-    en: {
-      slogan: 'Never stand on top ladder steps! Work in pairs, wear helmet & cut power first!',
-      measures: [
-        'Use ladders for access only; for light work up to 3.5m use outriggers and 2-person support.',
-        'Never stand on the top step or the step directly below it; switch to a work platform.',
-        'Switch OFF and lock the breaker, then verify zero voltage with a tester before work.',
-        'Always wear a helmet with fastened chinstrap and clear slippery floors first.',
-      ],
-    },
-    vi: {
-      slogan: 'Cấm đứng bậc trên cùng của thang! Làm 2 người, đội mũ bảo hộ và ngắt điện trước!',
-      measures: [
-        'Ưu tiên dùng giàn làm việc; nếu bắt buộc dùng thang (≤3,5m) phải có chân chống và 2 người giữ.',
-        'Tuyệt đối không đứng lên bậc trên cùng và bậc kế tiếp của thang chữ A.',
-        'Ngắt aptomat tại tủ điện, khóa lại và dùng bút thử điện kiểm tra không còn điện.',
-        'Luôn đội mũ bảo hộ cài quai và lau sạch sàn trơn trước khi đặt thang.',
-      ],
-    },
-    zh: {
-      slogan: '严禁站立人字梯顶层！两人配合、戴安全帽、先断电验电！',
-      measures: [
-        '作业优先选用移动工作台；确需使用梯子(≤3.5m)须加装防倒支腿并两人配合。',
-        '严禁站立在人字梯最顶层及次顶层踏板上作业。',
-        '更换灯具前必须断开配电箱断路器、上锁并用验电笔确认无电。',
-        '即使2米以下也须系紧安全帽下颌带，并清除地面水渍防滑。',
-      ],
-    },
-    th: {
-      slogan: 'ห้ามเหยียบขั้นบนสุดของบันได! ทำคู่ 2 คน สวมหมวกนิรภัย และตัดไฟก่อนเสมอ!',
-      measures: [
-        'ใช้บันไดเพื่อขึ้นลงเท่านั้น หากจำเป็นต้องทำงานเบา (≤3.5 ม.) ต้องมีขาค้ำและคนจับด้านล่าง',
-        'ห้ามยืนบนขั้นบนสุดและขั้นรองลงมาของบันไดทรง A ให้เปลี่ยนใช้นั่งร้านแทน',
-        'ปิดและล็อกเบรกเกอร์ที่ตู้ไฟ พร้อมใช้ไขควงวัดไฟตรวจว่าไม่มีไฟก่อนทุกครั้ง',
-        'สวมหมวกนิรภัยรัดสายคางและเช็ดพื้นลื่นให้แห้งก่อนตั้งบันได',
-      ],
-    },
-    km: {
-      slogan: 'ហាមឈរលើកាំខាងលើបំផុតនៃជណ្តើរ! ធ្វើការ ២នាក់ ពាក់មួកសុវត្ថិភាព និងផ្តាច់ភ្លើងមុន!',
-      measures: [
-        'ប្រើជណ្តើរសម្រាប់ឡើងចុះប៉ុណ្ណោះ បើចាំបាច់ត្រូវមានជើងទ្រ និងមនុស្ស ២នាក់ទប់ខាងក្រោម។',
-        'ហាមឈរលើកាំលើបំផុត និងកាំទីពីរពីលើនៃជណ្តើរអក្សរ A ជាដាច់ខាត។',
-        'ផ្តាច់ឌីសង់ទ័រនៅទូភ្លើង ចាក់សោ និងប្រើឧបករណ៍វាស់ភ្លើងបញ្ជាក់ថាគ្មានចរន្ត។',
-        'ពាក់មួកសុវត្ថិភាពរឹតខ្សែចង្កា និងសម្អាតកម្រាលរអិលមុនដាក់ជណ្តើរ។',
-      ],
-    },
-    uz: {
-      slogan: 'Narvonning eng ustki pog‘onasiga chiqmang! 2 kishi ishlang, kaska kiying va tokni o‘chiring!',
-      measures: [
-        'Imkon qadar ish platformasidan foydalaning; narvonda (≤3,5 m) 2 kishi va tayanch bilan ishlang.',
-        'A-shaklli narvonning eng yuqori va undan pastki pog‘onasiga aslo chiqmang.',
-        'Chiroq almashtirishdan oldin avtomatni o‘chiring va indikator bilan tok yo‘qligini tekshiring.',
-        'Kaska bog‘ichini taqing va sirpanchiq polni oldindan tozalang.',
-      ],
-    },
-  },
-  'SVC-002': {
-    en: {
-      slogan: 'Standby is NOT stopped! No hopper access without power OFF & LOTO!',
-      measures: [
-        'Shut off main power, apply LOTO lock, and release hydraulic pressure before clearing jams.',
-        'Keep hopper door safety interlocks working at all times; never bypass sensors.',
-        'Install guardrails & E-stops around hoppers; never put hands or feet inside.',
-        'Use long dedicated hooks from outside the hazard zone and work in pairs.',
-      ],
-    },
-    vi: {
-      slogan: 'Chế độ chờ không phải là đã dừng! Cấm lại gần miệng nạp nếu chưa ngắt điện và khóa LOTO!',
-      measures: [
-        'Ngắt nguồn điện chính, khóa LOTO và xả áp thủy lực trước khi xử lý kẹt rác.',
-        'Duy trì công tắc liên động cửa nạp hoạt động bình thường; cấm vô hiệu hóa cảm biến.',
-        'Lắp lan can, nút dừng khẩn cấp quanh phễu nạp; tuyệt đối không đưa tay chân vào trong.',
-        'Đứng ngoài vùng nguy hiểm dùng móc dài chuyên dụng và làm việc theo nhóm 2 người.',
-      ],
-    },
-    zh: {
-      slogan: '待机不等于停机！未断电上锁严禁接近投料口！',
-      measures: [
-        '处理卡料或清扫前必须切断主电源、执行LOTO上锁并释放液压余压。',
-        '确保投料口检修门安全联锁完好，严禁屏蔽或短接传感器。',
-        '投料口周边设护栏与急停按钮，严禁将手脚伸入料斗内部。',
-        '站在外部安全区使用专用长钩处理卡料，并严格两人监护作业。',
-      ],
-    },
-    th: {
-      slogan: 'โหมดสแตนด์บายไม่ใช่เครื่องหยุด! ห้ามเข้าใกล้ช่องป้อนหากยังไม่ตัดไฟและล็อก LOTO!',
-      measures: [
-        'ตัดไฟหลัก ล็อกกุญแจ LOTO และปล่อยแรงดันไฮดรอลิกก่อนแก้ไขของติดขัดทุกครั้ง',
-        'ดูแลสวิตช์อินเตอร์ล็อกฝาช่องป้อนให้ใช้งานได้เสมอ ห้ามปิดหรือดัดแปลงเซ็นเซอร์',
-        'ติดตั้งราวกันตกและปุ่มหยุดฉุกเฉิน ห้ามยื่นมือหรือเท้าเข้าในช่องป้อนเด็ดขาด',
-        'ใช้ตะขอด้ามยาวจากภายนอกเขตอันตราย และทำงานเป็นคู่ 2 คน',
-      ],
-    },
-    km: {
-      slogan: 'ស្ថានភាពរង់ចាំមិនមែនឈប់ទេ! ហាមចូលជិតមាត់ចាក់សំរាមបើមិនទាន់ផ្តាច់ភ្លើង និង LOTO!',
-      measures: [
-        'ផ្តាច់ភ្លើងមេ ចាក់សោ LOTO និងបញ្ចេញសម្ពាធប្រេងមុនដោះសំរាមជាប់។',
-        'រក្សាប្រព័ន្ធឈប់ស្វ័យប្រវត្តិទ្វារមាត់ចាក់ឲ្យដំណើរការជានិច្ច ហាមបិទសេនស័រ។',
-        'ដំឡើងបង្កាន់ដៃ និងប៊ូតុងបញ្ឈប់បន្ទាន់ ហាមលូកដៃ ឬជើងចូលក្នុងមាត់ចាក់។',
-        'ប្រើទំពក់ដងវែងពីខាងក្រៅតំបន់គ្រោះថ្នាក់ និងធ្វើការជាគូ ២នាក់។',
-      ],
-    },
-    uz: {
-      slogan: 'Kutish rejimi to‘xtash emas! Elektrni o‘chirib LOTO qulflamasdan bunker yaqiniga bormang!',
-      measures: [
-        'Tiqilib qolgan chiqindini olishdan oldin tokni o‘chiring, LOTO qulflang va bosimni tushiring.',
-        'Qopqoq blokirovkasini doim soz holda saqlang; sensorlarni aslo o‘chirmang.',
-        'Bunker atrofida to‘siq va favqulodda to‘xtatish tugmasi bo‘lsin; qo‘l-oyoq tiqmang.',
-        'Xavfsiz tashqi hududdan uzun maxsus ilgak bilan va 2 kishi bo‘lib ishlang.',
-      ],
-    },
-  },
-  'SVC-003': {
-    en: {
-      slogan: 'Never stand behind a truck! Engine OFF & wheel chocks before loading!',
-      measures: [
-        'Never stand behind reversing trucks or under docks; guide from a visible side zone.',
-        'Start loading only after full stop, engine OFF, wheel chocks placed, and dock locked.',
-        'Separate forklift paths from checking areas and wear high-visibility vests.',
-        'Prevent accidental truck departure by collecting keys or designating driver wait areas.',
-      ],
-    },
-    vi: {
-      slogan: 'Đừng đứng sau xe tải! Tắt máy và chèn bánh trước khi bốc xếp!',
-      measures: [
-        'Cấm đứng sau xe tải đang lùi hoặc dưới gầm dock; dẫn đường từ bên hông dễ thấy.',
-        'Chỉ cho xe nâng vào sau khi xe tải dừng hẳn, tắt máy, chèn bánh và khóa cầu dẫn.',
-        'Tách biệt làn xe nâng với khu kiểm hàng và mặc áo phản quang khi làm việc.',
-        'Thu chìa khóa hoặc bố trí phòng chờ tài xế để tránh xe tải tự ý khởi hành.',
-      ],
-    },
-    zh: {
-      slogan: '严禁站在车后！熄火垫好止轮木后再开始装卸！',
-      measures: [
-        '货车倒车靠台时严禁站在车后及月台下方，引导员须在侧面安全区指挥。',
-        '确认停稳、熄火、垫好止轮木并锁定登车桥后，方可允许叉车进出装卸。',
-        '明确区分叉车通道与理货区，全员穿戴高可视反光背心。',
-        '实行司机候车室或钥匙暂管制度，防止装卸中货车误启动。',
-      ],
-    },
-    th: {
-      slogan: 'ห้ามยืนหลังรถบรรทุก! ดับเครื่องและหนุนล้อให้เรียบร้อยก่อนขนถ่าย!',
-      measures: [
-        'ห้ามยืนหลังรถบรรทุกขณะถอยเข้าชานชาลา ให้ยืนให้สัญญาณจากด้านข้างที่คนขับมองเห็น',
-        'เริ่มขนถ่ายได้เมื่อรถหยุดสนิท ดับเครื่อง วางหมอนหนุนล้อ และล็อกสะพานปรับระดับแล้ว',
-        'แยกทางเดินรถโฟล์คลิฟท์ออกจากจุดตรวจสินค้า และสวมเสื้อสะท้อนแสงทุกคน',
-        'เก็บกุญแจรถหรือจัดห้องพักคนขับเพื่อป้องกันรถบรรทุกออกตัวโดยไม่ตั้งใจ',
-      ],
-    },
-    km: {
-      slogan: 'ហាមឈរពីក្រោយឡានដឹកទំនិញ! ពន្លត់ម៉ាស៊ីន និងដាក់កំណល់កង់មុនលើកទំនិញ!',
-      measures: [
-        'ហាមឈរពីក្រោយឡានពេលថយក្រោយ ត្រូវឈរផ្តល់សញ្ញាពីចំហៀងដែលអ្នកបើកមើលឃើញ។',
-        'ចាប់ផ្តើមលើកទំនិញតែពេលឡានឈប់ស្ងៀម ពន្លត់ម៉ាស៊ីន ដាក់កំណល់កង់ និងចាក់សោស្ពាន។',
-        'បែងចែកផ្លូវរថយន្តលើកទំនិញពីកន្លែងពិនិត្យទំនិញ និងពាក់អាវចំណាំងផ្លាត។',
-        'រក្សាសោឡាន ឬកំណត់កន្លែងរង់ចាំសម្រាប់អ្នកបើក ដើម្បីការពារឡានចេញដំណើរដោយចៃដន្យ។',
-      ],
-    },
-    uz: {
-      slogan: 'Yuk mashinasi orqasida turmang! Dvigatelni o‘chirib g‘ildirak tagiga tirgak qo‘ying!',
-      measures: [
-        'Orqaga yurayotgan yuk mashinasi orqasida turmang; haydovchiga ko‘rinadigan yon tomondan boshqaring.',
-        'To‘liq to‘xtab, dvigatel o‘chirilgach va g‘ildirak tirgagi qo‘yilgach yuklashni boshlang.',
-        'Yuk ko‘targich yo‘lini tekshiruv zonasidan ajrating va nur qaytaruvchi nimcha kiying.',
-        'Yuklash paytida mashina yurib ketmasligi uchun kalitni oling yoki haydovchini kutish xonasiga qo‘ying.',
-      ],
-    },
-  },
+type Lang6Tuple = readonly [
+  en: string,
+  vi: string,
+  zh: string,
+  th: string,
+  km: string,
+  uz: string,
+];
+
+const LANG_INDEX: Record<ActiveForeignLang, number> = {
+  en: 0,
+  vi: 1,
+  zh: 2,
+  th: 3,
+  km: 4,
+  uz: 5,
 };
 
 /**
- * Equipment-specific 6-language translation packs (Zero API) so cargo vehicles,
- * excavators, construction machinery, cranes, ladders, and forklifts never cross-contaminate
- * in bilingual mode.
+ * Normalizes Korean measure/slogan text for tolerant 1:1 key lookup:
+ * ignores whitespace, middle-dots, slashes, commas, dashes, quotes, and terminal periods,
+ * while preserving all Korean/alphanumeric/numeric tokens verbatim so any substantive
+ * supervisor edit cleanly returns `null` instead of displaying a stale/wrong translation.
  */
-const EQUIPMENT_FALLBACK_TRANSLATIONS: Record<
-  'cargo_vehicle' | 'excavator' | 'construction_machinery' | 'crane' | 'forklift' | 'ladder',
-  Record<ActiveForeignLang, CaseTranslationPack>
-> = {
-  cargo_vehicle: {
-    en: {
-      slogan: 'Stay out of blind spots! Use a spotter & wheel chocks every time!',
-      measures: [
-        'Physically separate truck/trailer lanes from walkways and block blind-spot entry.',
-        'Assign a dedicated spotter for reversing and right turns with unified hand signals.',
-        'Check backup cameras, reverse alarms, blind-spot mirrors, and brakes daily; obey speed limits.',
-        'Turn engine OFF, set parking brake, place wheel chocks, and verify cargo lashing before unloading.',
-      ],
-    },
-    vi: {
-      slogan: 'Cấm vào điểm mù khi lùi/rẽ phải! Luôn có người dẫn đường và chèn bánh!',
-      measures: [
-        'Tách biệt rõ đường xe tải/xe đầu kéo với lối đi bộ; cấm vào vùng điểm mù khi lùi và rẽ phải.',
-        'Bố trí người dẫn đường chuyên trách khi lùi/rẽ phải và thống nhất tín hiệu với tài xế.',
-        'Kiểm tra hàng ngày camera lùi, còi lùi, gương điểm mù, phanh và tuân thủ tốc độ quy định.',
-        'Khi dừng/bốc xếp phải tắt máy, kéo phanh tay, chèn bánh xe và kiểm tra dây chằng hàng.',
-      ],
-    },
-    zh: {
-      slogan: '严禁进入倒车与右转盲区！专人指挥、熄火垫好止轮木！',
-      measures: [
-        '物理隔离货车/挂车行驶装卸区与人行通道，严禁人员进入倒车及右转盲区。',
-        '倒车、右转及交叉路口必须配备专职指挥员，并与驾驶员统一指挥信号。',
-        '每日检查倒车影像、倒车警报、盲区镜及制动装置，严格遵守厂区限速慢行。',
-        '停车及货厢作业时必须熄火、拉紧手刹、垫好止轮木并确认货物捆扎牢固。',
-      ],
-    },
-    th: {
-      slogan: 'ห้ามเข้าจุดอับสายตาขณะถอย/เลี้ยวขวา! ต้องมีผู้ให้สัญญาณและหนุนล้อทุกครั้ง!',
-      measures: [
-        'แยกทางเดินรถบรรทุก/รถพ่วงออกจากทางเดินเท้าอย่างชัดเจน และห้ามเข้าจุดอับสายตาขณะถอยหรือเลี้ยว',
-        'จัดผู้ให้สัญญาณเฉพาะจุดขณะถอยหลังและเลี้ยวขวา พร้อมใช้สัญญาณมาตรฐานเดียวกัน',
-        'ตรวจกล้องถอยหลัง สัญญาณเสียงถอย กระจกจุดอับ และระบบเบรกทุกวัน พร้อมขับช้าตามกำหนด',
-        'เมื่อจอดหรือขนถ่ายต้องดับเครื่อง ดึงเบรกมือ วางหมอนหนุนล้อ และตรวจการรัดสินค้าให้แน่น',
-      ],
-    },
-    km: {
-      slogan: 'ហាមចូលតំបន់មើលមិនឃើញពេលថយ/បត់ស្តាំ! ត្រូវមានអ្នកផ្តល់សញ្ញា និងដាក់កំណល់កង់!',
-      measures: [
-        'បែងចែកផ្លូវឡានដឹកទំនិញ/រ៉ឺម៉កពីផ្លូវថ្មើរជើង និងហាមចូលតំបន់មើលមិនឃើញពេលថយ ឬបត់ស្តាំ។',
-        'ចាត់តាំងអ្នកផ្តល់សញ្ញាជំនាញពេលថយក្រោយ/បត់ស្តាំ និងប្រើសញ្ញាស្តង់ដារតែមួយជាមួយអ្នកបើកបរ។',
-        'ពិនិត្យកាមេរ៉ាថយ សំឡេងរោទិ៍ថយ កញ្ចក់មើលចំណុចងងឹត និងហ្វ្រាំងប្រចាំថ្ងៃ ព្រមទាំងបើកបរយឺតៗ។',
-        'ពេលឈប់ ឬលើកដាក់ទំនិញ ត្រូវពន្លត់ម៉ាស៊ីន ទាញហ្វ្រាំងដៃ ដាក់កំណល់កង់ និងពិនិត្យការចងទំនិញ។',
-      ],
-    },
-    uz: {
-      slogan: 'Orqaga yurish va o‘ngga burilish ko‘rinmas zonasiga kirmang! Yo‘naltiruvchi va tirgak shart!',
-      measures: [
-        'Yuk mashinasi/treyler yo‘lini piyodalar yo‘lidan ajrating va burilish/orqaga yurish ko‘rinmas zonasini yoping.',
-        'Orqaga yurish va o‘ngga burilishda maxsus yo‘naltiruvchi tayinlang va yagona signaldan foydalaning.',
-        'Orqa kamera, signal, ko‘rinmas zona oynasi va tormozni har kuni tekshiring; tezlikni oshirmang.',
-        'To‘xtash va yuklashda dvigatelni o‘chiring, qo‘l tormozini torting, g‘ildirak tirgagi va yuk bog‘ichini tekshiring.',
-      ],
-    },
-  },
-  excavator: {
-    en: {
-      slogan: 'Stay outside excavator swing radius! Lock quick-coupler safety pin!',
-      measures: [
-        'Prepare an excavator work plan, block entry inside swing radius, and assign a spotter.',
-        'Verify quick-coupler safety pin lock; never use the bucket for unauthorized lifting or riding.',
-        'Check ground stability before travel; keep safe distance from slopes and trench edges.',
-        'Lower bucket to ground, engage safety lever, and turn engine OFF before leaving the cab.',
-      ],
-    },
-    vi: {
-      slogan: 'Cấm vào bán kính quay máy xúc! Khóa chốt an toàn khớp nối nhanh!',
-      measures: [
-        'Lập kế hoạch làm việc máy xúc, cấm người vào bán kính quay và bố trí người cảnh giới.',
-        'Kiểm tra khóa chốt an toàn khớp nối nhanh; cấm dùng gầu để cẩu hàng sai mục đích hoặc chở người.',
-        'Kiểm tra độ vững nền đất trước khi di chuyển; giữ khoảng cách an toàn với mép hố đào và taluy.',
-        'Hạ gầu xuống đất, khóa cần an toàn và tắt máy hoàn toàn trước khi rời cabin.',
-      ],
-    },
-    zh: {
-      slogan: '严禁进入挖掘机回转半径！务必锁紧快换接头安全销！',
-      measures: [
-        '编制挖掘机作业方案，严禁人员进入回转作业半径并配备专职指挥员。',
-        '确认快换接头安全销锁止牢固，严禁使用铲斗违规吊物或载人。',
-        '行驶作业前核查地面承载力，与边坡及基坑边缘保持安全距离。',
-        '离机前必须将铲斗落地、锁定安全操作杆并彻底熄火。',
-      ],
-    },
-    th: {
-      slogan: 'ห้ามเข้าในรัศมีสวิงรถขุด! ล็อกสลักนิรภัยข้อต่อเร็วให้แน่นทุกครั้ง!',
-      measures: [
-        'จัดทำแผนงานรถขุด ห้ามคนเข้าในรัศมีสวิง และจัดผู้ให้สัญญาณเฝ้าระวังตลอดเวลา',
-        'ตรวจการล็อกสลักนิรภัยข้อต่อเร็ว ห้ามใช้บุ้งกี๋ยกของผิดประเภทหรือโดยสาร',
-        'ตรวจความแข็งแรงของพื้นดินก่อนเคลื่อนที่ และรักษาระยะห่างจากขอบบ่อและทางลาด',
-        'วางบุ้งกี๋ลงพื้น ล็อกคันโยกนิรภัย และดับเครื่องยนต์ทุกครั้งก่อนลงจากรถ',
-      ],
-    },
-    km: {
-      slogan: 'ហាមចូលក្នុងរង្វង់បង្វិលអេស្កាវ៉ាទ័រ! ត្រូវចាក់សោម្ជុលសុវត្ថិភាពឧបករណ៍ភ្ជាប់រហ័ស!',
-      measures: [
-        'រៀបចំផែនការការងារអេស្កាវ៉ាទ័រ ហាមចូលក្នុងរង្វង់បង្វិល និងមានអ្នកផ្តល់សញ្ញាប្រចាំការ។',
-        'ពិនិត្យការចាក់សោម្ជុលសុវត្ថិភាពឧបករណ៍ភ្ជាប់រហ័ស ហាមប្រើប៉ែលលើកសម្ភារៈខុសគោលដៅ ឬដឹកមនុស្ស។',
-        'ពិនិត្យភាពរឹងមាំនៃដីមុនផ្លាស់ទី និងរក្សាចម្ងាយសុវត្ថិភាពពីគែមរណ្តៅ និងជម្រាល។',
-        'ទម្លាក់ប៉ែលដល់ដី ចាក់សោដងសុវត្ថិភាព និងពន្លត់ម៉ាស៊ីនមុនចុះពីកាប៊ីន។',
-      ],
-    },
-    uz: {
-      slogan: 'Ekskavator aylanish zonasiga kirmang! Tez ulagich xavfsizlik shtiftini qulflang!',
-      measures: [
-        'Ekskavator ish rejasini tuzing, aylanish radiusiga kirishni taqiqlang va yo‘naltiruvchi qo‘ying.',
-        'Tez ulagich xavfsizlik shtiftini tekshiring; kovshni yuk ko‘tarish yoki odam tashishga ishlatmang.',
-        'Harakatdan oldin yer mustahkamligini tekshiring; chuqur cheti va qiyalikdan masofa saqlang.',
-        'Kabinadan tushishdan oldin kovshni yerga tushiring, xavfsizlik richagini qulflang va dvigatelni o‘chiring.',
-      ],
-    },
-  },
-  construction_machinery: {
-    en: {
-      slogan: 'Block machinery work zones! Use a spotter & shut engine OFF before inspection!',
-      measures: [
-        'Prepare a machinery work plan, prohibit worker entry in operating zones, and assign a spotter.',
-        'Verify ground compaction, outrigger deployment, parking brakes, and wheel chocks on slopes.',
-        'Inspect backup alarms, cameras, beacons, and hydraulic hoses daily before operation.',
-        'Stop engine, engage parking brake, and relieve pressure before any maintenance or leaving cab.',
-      ],
-    },
-    vi: {
-      slogan: 'Cấm vào vùng máy thi công hoạt động! Có người cảnh giới và tắt máy khi kiểm tra!',
-      measures: [
-        'Lập kế hoạch vận hành máy thi công, cấm người vào vùng hoạt động và bố trí người cảnh giới.',
-        'Kiểm tra độ chắc nền đất, chân chống lật, phanh đỗ và chèn bánh khi làm việc trên dốc.',
-        'Kiểm tra hàng ngày còi lùi, camera, đèn cảnh báo và hệ thống thủy lực trước khi vận hành.',
-        'Tắt máy, kéo phanh đỗ và xả áp suất trước khi bảo dưỡng hoặc rời khỏi buồng lái.',
-      ],
-    },
-    zh: {
-      slogan: '严禁进入施工机械作业区！专人指挥、停机熄火后再检修！',
-      measures: [
-        '编制施工机械作业计划，严禁人员进入作业半径并配备专职指挥员。',
-        '作业前确认地基承载力、支腿展开状态及坡道驻车制动与止轮木。',
-        '每日开工前检查倒车警报、影像、警示灯及液压制动系统。',
-        '检修或离机前必须停机熄火、拉紧驻车制动并释放残余压力。',
-      ],
-    },
-    th: {
-      slogan: 'ห้ามเข้าเขตการทำงานเครื่องจักรกลหนัก! มีผู้ให้สัญญาณและดับเครื่องก่อนตรวจซ่อม!',
-      measures: [
-        'จัดทำแผนงานเครื่องจักร ห้ามคนงานเข้าในรัศมีทำงาน และจัดผู้ให้สัญญาณเฉพาะ',
-        'ตรวจความแน่นของพื้นดิน ขาค้ำยัน เบรกจอด และหมอนหนุนล้อบนทางลาดชัน',
-        'ตรวจสัญญาณเสียงถอย กล้อง ไฟเตือน และระบบไฮดรอลิก/เบรกทุกวันก่อนใช้งาน',
-        'ดับเครื่องยนต์ ดึงเบรกจอด และระบายแรงดันก่อนซ่อมบำรุงหรือลงจากรถทุกครั้ง',
-      ],
-    },
-    km: {
-      slogan: 'ហាមចូលតំបន់គ្រឿងចក្រសំណង់! មានអ្នកផ្តល់សញ្ញា និងពន្លត់ម៉ាស៊ីនមុនពិនិត្យ!',
-      measures: [
-        'រៀបចំផែនការការងារគ្រឿងចក្រ ហាមចូលក្នុងតំបន់ប្រតិបត្តិការ និងមានអ្នកផ្តល់សញ្ញា។',
-        'ពិនិត្យភាពរឹងមាំនៃដី ជើងទ្រ ហ្វ្រាំងចត និងកំណល់កង់លើផ្លូវចំណោត។',
-        'ពិនិត្យសំឡេងរោទិ៍ថយ កាមេរ៉ា ភ្លើងសញ្ញា និងប្រព័ន្ធធារាសាស្ត្រប្រចាំថ្ងៃមុនប្រើប្រាស់។',
-        'ពន្លត់ម៉ាស៊ីន ទាញហ្វ្រាំងចត និងបញ្ចេញសម្ពាធមុនជួសជុល ឬចុះពីកាប៊ីន។',
-      ],
-    },
-    uz: {
-      slogan: 'Qurilish texnikasi ish zonasiga kirmang! Yo‘naltiruvchi qo‘ying va tekshiruvda dvigatelni o‘chiring!',
-      measures: [
-        'Texnika ish rejasini tuzing, ish zonasiga kirishni taqiqlang va yo‘naltiruvchi tayinlang.',
-        'Yer mustahkamligi, tayanchlar, qo‘l tormozi va nishab joylarda g‘ildirak tirgaklarini tekshiring.',
-        'Orqa signal, kamera, chiroq va gidravlika/tormoz tizimini har kuni ishdan oldin tekshiring.',
-        'Ta’mirlash yoki tushishdan oldin dvigatelni o‘chiring, tormozni torting va bosimni tushiring.',
-      ],
-    },
-  },
-  crane: {
-    en: {
-      slogan: 'Never stand under suspended loads! Inspect slings & follow the signaler!',
-      measures: [
-        'Prohibit all entry beneath suspended loads and barricade the crane swing radius.',
-        'Inspect wire ropes, nylon slings, hooks, latches, and shackles before every lift.',
-        'Check rated load capacity, outrigger pads, and wind speed before lifting.',
-        'Assign a dedicated signaler with standardized hand/radio signals and lift smoothly.',
-      ],
-    },
-    vi: {
-      slogan: 'Tuyệt đối không đứng dưới vật đang cẩu! Kiểm tra dây cáp và tuân theo người ra hiệu!',
-      measures: [
-        'Cấm tuyệt đối người đi vào dưới vật đang nâng và rào chắn bán kính quay của cần cẩu.',
-        'Kiểm tra dây cáp, dây cẩu, móc cẩu, khóa an toàn và ma ní trước mỗi lần nâng.',
-        'Kiểm tra tải trọng định mức, chân chống lật và tốc độ gió trước khi cẩu.',
-        'Bố trí người ra hiệu chuyên trách với tín hiệu thống nhất và nâng hạ êm ái.',
-      ],
-    },
-    zh: {
-      slogan: '吊物下方严禁站人！吊装前查索具、听专人指挥！',
-      measures: [
-        '严禁任何人员进入吊物下方及起重机回转半径，现场设置警戒隔离。',
-        '每次吊装前检查钢丝绳、吊带、吊钩防脱装置及卸扣有无磨损缺陷。',
-        '作业前核定额定起重量、支腿垫板稳固性及风速条件，严禁超载斜吊。',
-        '配备专职指挥员统一手势与对讲信号，试吊确认平衡后再平稳起吊。',
-      ],
-    },
-    th: {
-      slogan: 'ห้ามยืนใต้ของที่ยกเด็ดขาด! ตรวจสลิงและปฏิบัติตามผู้ให้สัญญาณ!',
-      measures: [
-        'ห้ามเข้าใต้สิ่งของที่กำลังยกและกั้นเขตรัศมีการหมุนของเครนอย่างชัดเจน',
-        'ตรวจเช็กลวดสลิง สายพานยก ตะขอ ตัวล็อกกันหลุด และห่วงสเก็นก่อนยกทุกครั้ง',
-        'ตรวจสอบพิกัดน้ำหนักยก ขาค้ำยัน และความเร็วลมก่อนเริ่มยกของ',
-        'จัดผู้ให้สัญญาณเฉพาะด้วยสัญญาณมือ/วิทยุที่เป็นมาตรฐานและยกอย่างนุ่มนวล',
-      ],
-    },
-    km: {
-      slogan: 'ហាមឈរក្រោមបន្ទុកកំពុងលើកជាដាច់ខាត! ពិនិត្យខ្សែកាប និងស្តាប់អ្នកផ្តល់សញ្ញា!',
-      measures: [
-        'ហាមចូលក្រោមវត្ថុដែលកំពុងលើក និងដាក់របាំងការពារតំបន់បង្វិលរបស់ដងស្ទូច។',
-        'ពិនិត្យខ្សែកាប ខ្សែស្ទូច ទំពក់ សោការពាររបូត និងសោភ្ជាប់មុនលើករាល់ដង។',
-        'ពិនិត្យទម្ងន់កំណត់ ជើងទ្រ និងល្បឿនខ្យល់មុនពេលលើកបន្ទុក។',
-        'មានអ្នកផ្តល់សញ្ញាជំនាញប្រើសញ្ញាដៃ ឬវិទ្យុឯកភាពគ្នា ហើយលើកដោយថ្នមៗ។',
-      ],
-    },
-    uz: {
-      slogan: 'Ko‘tarilgan yuk ostida aslo turmang! Troslarni tekshiring va signalchiga bo‘ysuning!',
-      measures: [
-        'Osilgan yuk ostiga kirishni qat’iyan taqiqlang va kran aylanish hududini to‘sing.',
-        'Har bir ko‘tarishdan oldin tros, strop, ilgak qulfi va bog‘lamalarni tekshiring.',
-        'Ishdan oldin ruxsat etilgan yuk og‘irligi, tayanchlar va shamol tezligini tekshiring.',
-        'Maxsus signalchi tayinlang, yagona ishora/ratsiya bilan yukni sekin ko‘taring.',
-      ],
-    },
-  },
-  forklift: CASE_TRANSLATIONS['MFG-002'],
-  ladder: CASE_TRANSLATIONS['SVC-001'],
-};
+export function normalizeKoKey(text: string): string {
+  return (text || '')
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[\s·ㆍ/,\-—–+'"‘’“”`.,!?]+/g, '')
+    .trim();
+}
 
-const FIRE_EXPLOSION_FALLBACK: Record<ActiveForeignLang, CaseTranslationPack> = {
-  en: {
-    slogan: 'Clear flammables! Check gas & ventilate! Fire watch & extinguisher ready!',
-    measures: [
-      'Remove all flammable materials and cover sparks with fireproof blankets before hot work.',
-      'Measure combustible gas/vapor levels and maintain continuous forced ventilation.',
-      'Obtain a hot-work permit and station a dedicated fire watcher with extinguishers nearby.',
-      'Ground static electricity and forbid smoking or open flames near hazardous materials.',
-    ],
-  },
-  vi: {
-    slogan: 'Dọn sạch vật dễ cháy! Đo khí và thông gió! Sẵn sàng bình chữa cháy và người canh lửa!',
-    measures: [
-      'Di dời vật liệu dễ cháy và che chắn tia lửa bằng tấm chống cháy trước khi hàn cắt.',
-      'Đo nồng độ khí/hơi dễ cháy nổ và duy trì thông gió cưỡng bức liên tục.',
-      'Xin giấy phép làm việc sinh nhiệt, bố trí người canh lửa và bình chữa cháy tại chỗ.',
-      'Tiếp địa chống tĩnh điện và nghiêm cấm hút thuốc, nguồn lửa gần hóa chất dễ cháy.',
-    ],
-  },
-  zh: {
-    slogan: '清除易燃物！先测气体并通风！配齐灭火器与专职看火人！',
-    measures: [
-      '动火作业前彻底清理周边易燃物，并铺设防火毯隔离焊渣火花。',
-      '作业前及作业中持续检测可燃气体浓度并保持强制通风。',
-      '严格办理动火审批，现场配备专职看火人员及足量灭火器材。',
-      '落实防静电接地，严禁在危化品区域吸烟或使用明火。',
-    ],
-  },
-  th: {
-    slogan: 'เคลียร์วัตถุไวไฟ! ตรวจวัดก๊าซและระบายอากาศ! เตรียมถังดับเพลิงและผู้เฝ้าระวังไฟ!',
-    measures: [
-      'เคลื่อนย้ายวัสดุไวไฟและใช้ผ้ากันไฟคลุมป้องกันสะเก็ดไฟก่อนงานเชื่อมตัดทุกครั้ง',
-      'ตรวจวัดค่าก๊าซ/ไอระเหยไวไฟและเปิดระบบระบายอากาศอย่างต่อเนื่อง',
-      'ขอใบอนุญาตทำงานที่มีประกายไฟ พร้อมจัดผู้เฝ้าระวังไฟและถังดับเพลิงใกล้จุดงาน',
-      'ต่อสายดินป้องกันไฟฟ้าสถิต และห้ามสูบบุหรี่หรือจุดประกายไฟใกล้สารไวไฟ',
-    ],
-  },
-  km: {
-    slogan: 'សម្អាតវត្ថុងាយឆេះ! វាស់ឧស្ម័ន និងបញ្ចេញខ្យល់! ត្រៀមបំពង់ពន្លត់អគ្គិភ័យ និងអ្នកយាមភ្លើង!',
-    measures: [
-      'យកសម្ភារៈងាយឆេះចេញ និងគ្របផ្កាភ្លើងដោយភួយការពារភ្លើងមុនផ្សារ ឬកាត់។',
-      'វាស់កម្រិតឧស្ម័នងាយឆេះ និងបើកកង្ហារបញ្ចេញខ្យល់ជានិច្ច។',
-      'សុំលិខិតអនុញ្ញាតការងារមានភ្លើង មានអ្នកឃ្លាំមើលភ្លើង និងបំពង់ពន្លត់អគ្គិភ័យក្បែរនោះ។',
-      'តភ្ជាប់ខ្សែដីការពារអគ្គិសនីឋិតិវន្ត និងហាមជក់បារី ឬប្រើភ្លើងក្បែរសារធាតុងាយឆេះ។',
-    ],
-  },
-  uz: {
-    slogan: 'Yonuvchan moddalarni oling! Gazni o‘lchang va shamollating! O‘t o‘chirgich tayyor tursin!',
-    measures: [
-      'Payvandlash va kesishdan oldin yonuvchan materiallarni olib tashlang va yong‘inga chidamli mato yoping.',
-      'Yonuvchan gaz va bug‘ miqdorini o‘lchang hamda uzluksiz shamollatishni ta’minlang.',
-      'Olovli ishlar ruxsatnomasini oling, kuzatuvchi va o‘t o‘chirgichni ish joyida shay tuting.',
-      'Statik elektrga qarshi yerga ulang, xavfli moddalar yonida chekish va olovni taqiqlang.',
-    ],
-  },
-};
-
-const ELECTRIC_SHOCK_FALLBACK: Record<ActiveForeignLang, CaseTranslationPack> = {
-  en: {
-    slogan: 'Power OFF & LOTO! Test voltage first! Wear insulated PPE!',
-    measures: [
-      'Shut off main power, apply LOTO locks/tags, and discharge residual voltage before work.',
-      'Always verify zero voltage with a voltage detector before touching any conductor.',
-      'Wear insulated gloves, helmet, and boots, and install insulating covers on live parts.',
-      'Check GFCI/ELCB breakers and equipment grounding, especially in wet conditions.',
-    ],
-  },
-  vi: {
-    slogan: 'Ngắt nguồn và khóa LOTO! Thử điện trước khi chạm! Đeo bảo hộ cách điện!',
-    measures: [
-      'Ngắt nguồn điện chính, khóa LOTO, treo biển cảnh báo và xả điện dư trước khi làm.',
-      'Luôn dùng bút/máy thử điện kiểm tra chắc chắn không còn điện trước khi chạm vào.',
-      'Mang găng tay, mũ, ủng cách điện và lắp tấm che cách điện cho phần mang điện.',
-      'Kiểm tra aptomat chống giật (ELCB) và tiếp địa thiết bị, đặc biệt nơi ẩm ướt.',
-    ],
-  },
-  zh: {
-    slogan: '停电上锁挂牌(LOTO)！先验电后作业！穿戴绝缘防护用具！',
-    measures: [
-      '电气作业前必须切断电源、上锁挂牌(LOTO)并完成放电接地。',
-      '接触导体前务必使用验电器确认无电压，严禁带电冒险作业。',
-      '规范佩戴绝缘手套、绝缘安全帽及绝缘鞋，邻近带电体加装绝缘遮蔽。',
-      '核查漏电保护器与设备接地完好，潮湿环境严禁违规接线。',
-    ],
-  },
-  th: {
-    slogan: 'ตัดไฟและล็อก LOTO! ตรวจวัดไฟก่อนสัมผัส! สวมอุปกรณ์ป้องกันฉนวนไฟฟ้า!',
-    measures: [
-      'ตัดแหล่งจ่ายไฟหลัก ล็อกกุญแจ LOTO ติดป้ายเตือน และคายประจุไฟฟ้าก่อนทำงาน',
-      'ใช้เครื่องตรวจวัดแรงดันไฟยืนยันว่าไม่มีกระแสไฟทุกครั้งก่อนสัมผัสตัวนำ',
-      'สวมถุงมือ หมวก และรองเท้าฉนวนไฟฟ้า พร้อมติดตั้งแผ่นกั้นฉนวนส่วนที่มีไฟ',
-      'ตรวจเบรกเกอร์กันดูด (ELCB/GFCI) และสายดิน โดยเฉพาะในพื้นที่เปียกชื้น',
-    ],
-  },
-  km: {
-    slogan: 'ផ្តាច់ភ្លើង និងចាក់សោ LOTO! តេស្តភ្លើងជាមុន! ពាក់ឧបករណ៍ការពារអ៊ីសូឡង់!',
-    measures: [
-      'ផ្តាច់ភ្លើងមេ ចាក់សោ LOTO ដាក់ស្លាកហាមបើក និងបញ្ចេញចរន្តសេសសល់មុនធ្វើការ។',
-      'ត្រូវប្រើឧបករណ៍តេស្តភ្លើងពិនិត្យឲ្យច្បាស់ថាគ្មានភ្លើងមុននឹងប៉ះខ្សែភ្លើង។',
-      'ពាក់ស្រោមដៃ មួក ស្បែកជើងអ៊ីសូឡង់ និងដាក់គម្របការពារផ្នែកមានចរន្តភ្លើង។',
-      'ពិនិត្យឌីសង់ទ័រការពារឆក់ និងខ្សែដីជានិច្ច ជាពិសេសនៅកន្លែងសើម។',
-    ],
-  },
-  uz: {
-    slogan: 'Elektrni o‘chiring va LOTO qulflang! Kuchlanishni tekshiring! Izolyatsion vosita kiying!',
-    measures: [
-      'Ishdan oldin asosiy elektrni o‘chiring, LOTO qulf/belgi qo‘ying va qoldiq zaryadni tushiring.',
-      'Sim yoki uskunaga tegishdan oldin indikator bilan kuchlanish yo‘qligini tekshiring.',
-      'Izolyatsion qo‘lqop, kaska va etik kiying, kuchlanishli qismlarni himoya qoplamasi bilan yoping.',
-      'UZO (oqimdan himoya) avtomati va yerga ulanishni, ayniqsa nam joylarda tekshiring.',
-    ],
-  },
-};
-
-const GENERAL_SAFETY_FALLBACK: Record<ActiveForeignLang, CaseTranslationPack> = {
-  en: {
-    slogan: 'Check hazards before work! Wear full PPE! Stop work immediately if unsafe!',
-    measures: [
-      'Conduct a 5-minute pre-work TBM risk check and follow the approved work plan.',
-      'Install safety guards, warning barriers, and restrict unauthorized access to hazard zones.',
-      'Wear all required personal protective equipment (helmet, boots, harness, goggles) properly.',
-      'Work in pairs for high-risk tasks and stop work immediately if any danger appears.',
-    ],
-  },
-  vi: {
-    slogan: 'Kiểm tra rủi ro trước khi làm! Đeo đủ bảo hộ! Dừng việc ngay khi mất an toàn!',
-    measures: [
-      'Thực hiện kiểm tra rủi ro TBM 5 phút trước khi làm và tuân thủ đúng quy trình an toàn.',
-      'Lắp đặt thiết bị che chắn, rào cảnh báo và kiểm soát người vào khu vực nguy hiểm.',
-      'Trang bị và đeo đúng cách đầy đủ phương tiện bảo vệ cá nhân theo tính chất công việc.',
-      'Làm việc theo nhóm 2 người ở công việc nguy hiểm và dừng việc ngay khi có dấu hiệu bất thường.',
-    ],
-  },
-  zh: {
-    slogan: '作业前查隐患！规范佩戴护具！发现危险立即停工！',
-    measures: [
-      '开工前落实5分钟TBM风险排查，严格按照安全作业规程施工。',
-      '完善安全防护装置与警戒隔离，严禁无关人员进入危险区域。',
-      '按作业要求规范佩戴安全帽、安全鞋等全套个人防护用品。',
-      '高风险作业坚持双人互保，遇异常征兆立即停止作业并报告。',
-    ],
-  },
-  th: {
-    slogan: 'ตรวจจุดเสี่ยงก่อนทำงาน! สวมอุปกรณ์ป้องกันครบ! พบอันตรายหยุดงานทันที!',
-    measures: [
-      'ทำ TBM ตรวจประเมินความเสี่ยง 5 นาทีก่อนเริ่มงาน และปฏิบัติตามขั้นตอนปลอดภัยอย่างเคร่งครัด',
-      'ติดตั้งการ์ดป้องกัน แผงกั้นเตือน และควบคุมไม่ให้ผู้ไม่เกี่ยวข้องเข้าเขตอันตราย',
-      'สวมใส่อุปกรณ์ป้องกันส่วนบุคคล (PPE) ที่จำเป็นให้ถูกต้องครบถ้วนตลอดการทำงาน',
-      'ทำงานเป็นคู่ในงานเสี่ยงสูง และหยุดงานแจ้งหัวหน้าทันทีเมื่อพบสิ่งผิดปกติ',
-    ],
-  },
-  km: {
-    slogan: 'ពិនិត្យហានិភ័យមុនធ្វើការ! ពាក់ឧបករណ៍ការពារគ្រប់! ឈប់ធ្វើការភ្លាមបើមានគ្រោះថ្នាក់!',
-    measures: [
-      'ធ្វើការត្រួតពិនិត្យហានិភ័យ TBM ៥នាទីមុនធ្វើការ និងអនុវត្តតាមផែនការសុវត្ថិភាព។',
-      'ដំឡើងរបាំងការពារ ស្លាកព្រមាន និងហាមអ្នកមិនពាក់ព័ន្ធចូលតំបន់គ្រោះថ្នាក់។',
-      'ពាក់ឧបករណ៍ការពារផ្ទាល់ខ្លួន (PPE) ឲ្យបានត្រឹមត្រូវគ្រប់គ្រាន់តាមប្រភេទការងារ។',
-      'ធ្វើការជាគូ ២នាក់សម្រាប់ការងារគ្រោះថ្នាក់ ហើយឈប់ធ្វើការភ្លាមបើឃើញសញ្ញាមិនប្រក្រតី។',
-    ],
-  },
-  uz: {
-    slogan: 'Ishdan oldin xavfni tekshiring! Himoya vositasini taqing! Xavf bo‘lsa ishni darhol to‘xtating!',
-    measures: [
-      'Ish boshlashdan oldin 5 daqiqalik TBM xavf tekshiruvini o‘tkazing va xavfsiz ish rejasiga amal qiling.',
-      'Himoya to‘siqlari va ogohlantirish belgilarini o‘rnating, xavfli hududga begonalarni kiritmang.',
-      'Ish turiga mos shaxsiy himoya vositalarini (kaska, poyabzal, kamar) to‘liq va to‘g‘ri kiying.',
-      'Yuqori xavfli ishlarni 2 kishi bajaring va xavf belgilari paydo bo‘lsa ishni darhol to‘xtating.',
-    ],
-  },
-};
-
-/**
- * Fallback translations by HazardType for cases without an exact built-in ID or equipment match.
- * Covers all major hazard families (fall, caught, struck, confined, collapse, fire_explosion,
- * electric_shock, and general) so fire/drowning/other hazards never misroute to scaffold-fall rules.
- */
-const HAZARD_FALLBACK_TRANSLATIONS: Record<
-  'fall' | 'caught' | 'struck' | 'confined' | 'collapse' | 'fire_explosion' | 'electric_shock' | 'general',
-  Record<ActiveForeignLang, CaseTranslationPack>
-> = {
-  fall: CASE_TRANSLATIONS['CON-001'],
-  caught: CASE_TRANSLATIONS['MFG-001'],
-  struck: EQUIPMENT_FALLBACK_TRANSLATIONS.cargo_vehicle,
-  confined: CASE_TRANSLATIONS['CON-004'],
-  collapse: CASE_TRANSLATIONS['CON-002'],
-  fire_explosion: FIRE_EXPLOSION_FALLBACK,
-  electric_shock: ELECTRIC_SHOCK_FALLBACK,
-  general: GENERAL_SAFETY_FALLBACK,
-};
-
-function resolveEquipmentFallbackKey(
-  c: AccidentCase
-): keyof typeof EQUIPMENT_FALLBACK_TRANSLATIONS | null {
-  const equip = (c.equipment || '').trim();
-  const title = (c.title || '').trim();
-  const check = (re: RegExp) => re.test(equip) || re.test(title);
-
-  if (check(/지게차|포크리프트/)) return 'forklift';
-  if (check(/트레일러|화물자동차|화물차량|화물차|덤프트럭|덤프|암롤|카고트럭|카고|탑차|윙바디|운반차량/)) {
-    return 'cargo_vehicle';
+function buildLookupMap(entries: ReadonlyArray<readonly [string, Lang6Tuple]>): Map<string, Lang6Tuple> {
+  const map = new Map<string, Lang6Tuple>();
+  for (let i = 0; i < entries.length; i++) {
+    const [ko, tuple] = entries[i];
+    const key = normalizeKoKey(ko);
+    if (key && !map.has(key)) {
+      map.set(key, tuple);
+    }
   }
-  if (check(/굴착기|포크레인|백호/)) return 'excavator';
-  if (check(/롤러|로더|불도저|항타기|레미콘|콘크리트\s*펌프카|펌프카|아스팔트\s*피니셔|건설기계/)) {
-    return 'construction_machinery';
-  }
-  if (check(/타워크레인|크레인|호이스트|양중|줄걸이|인양물/)) return 'crane';
-  if (check(/사다리/)) return 'ladder';
-  return null;
+  return map;
 }
 
-function resolveHazardFallbackKey(
-  hazard: HazardType
-): 'fall' | 'caught' | 'struck' | 'confined' | 'collapse' | 'fire_explosion' | 'electric_shock' | 'general' {
-  const h = (hazard || '').trim();
-  if (/화재|폭발|화상|인화/.test(h)) return 'fire_explosion';
-  if (/감전|전기|누전/.test(h)) return 'electric_shock';
-  if (/질식|중독|산소|밀폐|가스|화학/.test(h)) return 'confined';
-  if (/끼임|협착|말림|절단/.test(h)) return 'caught';
-  if (/붕괴|무너짐|매몰/.test(h)) return 'collapse';
-  if (/부딪힘|충돌|맞음|낙하|깔림|뒤집힘|전도/.test(h)) return 'struck';
-  if (/떨어짐|추락|고소/.test(h)) return 'fall';
-  return 'general';
-}
+/**
+ * 100% offline 1:1 Korean-sentence -> 6-language safety measure dictionary (Zero Translation API).
+ * Covers all 17 EQUIPMENT_PRIORITY_GUIDES (68 measures) + 10 built-in seedCases (40 measures).
+ */
+const MEASURE_ENTRIES: ReadonlyArray<readonly [string, Lang6Tuple]> = [
+  // =========================================================================
+  // 1. mobile_scaffold (이동식 비계)
+  // =========================================================================
+  [
+    '이동식 비계 바퀴 브레이크·쐐기 완전 잠금 및 아웃트리거(전도방지 지지대) 설치·구조물 고정',
+    [
+      'Fully lock all wheel brakes/chocks on mobile scaffolds, deploy outriggers, and tie to structure.',
+      'Khóa chặt phanh/chèn bánh giàn giáo di động, mở chân chống lật (outrigger) và cố định vào kết cấu.',
+      '完全锁死移动脚手架轮刹/止轮楔，展开防倾倒支撑架(Outrigger)并与结构固定。',
+      'ล็อกเบรก/ลิ่มล้อนั่งร้านเลื่อนให้แน่น กางขาค้ำยันกันล้ม (Outrigger) และยึดกับโครงสร้าง',
+      'ចាក់សោហ្វ្រាំង/កំណល់កង់រន្ទាចល័តឲ្យជាប់ ពង្រីកជើងទ្រការពារដួល និងភ្ជាប់នឹងសំណង់។',
+      'Ko‘chma havoza g‘ildirak tormozini to‘liq qulflang, tayanchlarni (outrigger) oching va tuzilmaga mahkamlang.',
+    ],
+  ],
+  [
+    '비계 최상부 작업발판 수평 고정 및 상부·중간 안전난간·발끝막이판 빠짐없이 설치',
+    [
+      'Secure the top work platform level and install top/mid guardrails and toe-boards on all sides.',
+      'Cố định phẳng sàn thao tác trên cùng và lắp đủ lan can trên/giữa cùng tấm chắn chân.',
+      '水平固定脚手架顶层作业平台，满设上中层安全护栏及踢脚板。',
+      'ยึดแผ่นพื้นทำงานชั้นบนให้ได้ระดับ ติดตั้งราวกันตกบน-กลาง และแผ่นกันของตกให้ครบถ้วน',
+      'ភ្ជាប់ក្តារជាន់ការងារជាន់លើឲ្យស្មើ និងដំឡើងបង្កាន់ដៃលើ-កណ្តាល និងក្តារទប់ជើងឲ្យគ្រប់។',
+      'Yuqori ish platformasini tekis mahkamlang, yuqori/o‘rta to‘siqlar va oyoq taxtalarini to‘liq o‘rnating.',
+    ],
+  ],
+  [
+    '작업발판 위 받침대·사다리 추가 사용 및 안전난간 딛고 작업 절대 금지',
+    [
+      'Never place stools or ladders on scaffold platforms and never stand on guardrails.',
+      'Tuyệt đối không đặt thêm thang/bục lên sàn giàn giáo và cấm đứng lên lan can để làm việc.',
+      '严禁在脚手架作业平台上架设垫块、梯子或踩踏安全护栏作业。',
+      'ห้ามวางบันไดหรือแท่นเสริมบนพื้นนั่งร้าน และห้ามเหยียบราวกันตกทำงานเด็ดขาด',
+      'ហាមដាក់ជណ្តើរ ឬជើងទ្របន្ថែមលើក្តាររន្ទា និងហាមជាន់លើបង្កាន់ដៃធ្វើការជាដាច់ខាត។',
+      'Ish platformasi ustiga narvon/taglik qo‘ymang va xavfsizlik to‘sig‘iga aslo chiqib ishlamang.',
+    ],
+  ],
+  [
+    '승강용 전용 사다리 이용, 작업자 탑승 상태 이동 금지 및 최대적재하중(250kg) 준수',
+    [
+      'Use dedicated access ladders, never move scaffold with workers aboard, and keep load within 250kg.',
+      'Dùng thang leo chuyên dụng, cấm di chuyển khi có người trên giàn và tuân thủ tải trọng tối đa 250kg.',
+      '使用专用上下爬梯，严禁带人移动脚手架，严格遵守最大荷载(250kg)。',
+      'ใช้บันไดขึ้นลงเฉพาะ ห้ามเคลื่อนย้ายขณะมีคนอยู่ด้านบน และจำกัดน้ำหนักบรรทุกไม่เกิน 250kg',
+      'ប្រើជណ្តើរឡើងចុះជំនាញ ហាមរំកិលពេលមានមនុស្សនៅលើ និងគោរពទម្ងន់អតិបរមា 250kg។',
+      'Maxsus narvondan foydalaning, ustida odam borida siljitmang va 250kg yuk me’yoriga rioya qiling.',
+    ],
+  ],
+
+  // =========================================================================
+  // 2. hanging_scaffold (달비계)
+  // =========================================================================
+  [
+    '작업용 로프와 별도로 독립 고정점에 결속된 수직 구명줄(안전대 부착설비) 필수 설치',
+    [
+      'Install a separate vertical lifeline anchored independently from the working rope.',
+      'Lắp dây cứu sinh dọc buộc vào điểm neo độc lập, tách riêng khỏi dây làm việc chính.',
+      '必须独立于作业绳另设固定点，单独架设垂直生命绳(安全带挂设装置)。',
+      'ติดตั้งเชือกนิรภัยแนวดิ่งผูกกับจุดยึดอิสระ แยกต่างหากจากเชือกทำงานหลักเสมอ',
+      'ត្រូវដំឡើងខ្សែជួយជីវិតបញ្ឈរដោយចងនឹងចំណុចភ្ជាប់ដាច់ដោយឡែកពីខ្សែការងារ។',
+      'Ish arqonidan alohida mustaqil tayanchga bog‘langan vertikal qutqaruv arqonini majburiy o‘rnating.',
+    ],
+  ],
+  [
+    '로프 마모·절단 상태 점검 및 건물 모서리·돌출부 접촉 구간 마모방지 보호대 설치',
+    [
+      'Inspect ropes for wear/cuts and install edge protectors where ropes contact corners or ledges.',
+      'Kiểm tra độ mòn/đứt của dây và lắp đệm chống mài mòn tại các góc cạnh, gờ tường.',
+      '检查绳索磨损断股情况，并在建筑棱角、突出部接触处安装防磨护套。',
+      'ตรวจสภาพเชือกสึกหรอ/ฉีกขาด และติดตั้งแผ่นกันบาดตามขอบมุมหรือส่วนยื่นของอาคาร',
+      'ពិនិត្យការសឹក ឬដាច់ខ្សែ និងដាក់ទ្រនាប់ការពារនៅគែមជ្រុងអគារដែលខ្សែប៉ះ។',
+      'Arqon yeyilishini tekshiring va bino qirralari tegadigan joylarga himoya qoplamasi o‘rnating.',
+    ],
+  ],
+  [
+    '작업자 안전대 추락방지대(로프그랩) 수직 구명줄 체결 및 안전모 턱끈 고정 철저',
+    [
+      'Clip the safety harness rope-grab onto the vertical lifeline and fasten the helmet chinstrap.',
+      'Móc khóa chống rơi (rope grab) của dây an toàn vào dây cứu sinh dọc và cài chặt quai mũ.',
+      '将安全带防坠器(抓绳器)可靠连接于垂直生命绳，并系紧安全帽下颌带。',
+      'เกี่ยวตัวล็อกกันตก (Rope Grab) เข้ากับเชือกนิรภัยแนวดิ่ง และรัดสายรัดคางหมวกนิรภัยให้แน่น',
+      'ភ្ជាប់ឧបករណ៍ទប់ធ្លាក់ (Rope Grab) នឹងខ្សែជួយជីវិតបញ្ឈរ និងរឹតខ្សែចង្កាមួកសុវត្ថិភាព។',
+      'Kamar qulfini (rope grab) vertikal qutqaruv arqoniga ulang va kaska bog‘ichini mahkamlang.',
+    ],
+  ],
+  [
+    '작업 하부 통행 금지 구역 설정 및 강풍·강우 등 악천후 시 즉시 작업 중지',
+    [
+      'Barricade the area below against entry and stop work immediately in strong winds or rain.',
+      'Lập vùng cấm qua lại phía dưới và dừng làm việc ngay khi có gió mạnh, mưa lớn.',
+      '下方设置禁止通行隔离区，遇强风、暴雨等恶劣天气立即停止作业。',
+      'กั้นเขตห้ามผ่านด้านล่าง และหยุดงานทันทีเมื่อมีลมแรง ฝนตก หรือสภาพอากาศเลวร้าย',
+      'ដាក់របាំងហាមឆ្លងកាត់ខាងក្រោម និងបញ្ឈប់ការងារភ្លាមពេលមានខ្យល់ខ្លាំង ឬភ្លៀង។',
+      'Pastki hududda kirishni taqiqlang va kuchli shamol yoki yomg‘irda ishni darhol to‘xtating.',
+    ],
+  ],
+
+  // =========================================================================
+  // 3. system_scaffold (시스템·강관·외부 비계)
+  // =========================================================================
+  [
+    '비계 조립·해체 작업계획서 작성 및 관리감독자 지휘 하에 순서 준수(임의 선해체 금지)',
+    [
+      'Prepare a scaffold assembly/dismantling plan and follow sequence under supervisor direction (no early removal).',
+      'Lập kế hoạch lắp dựng/tháo dỡ giàn giáo và tuân thủ trình tự dưới sự chỉ huy của quản lý (cấm tháo trước tùy ý).',
+      '编制脚手架搭设/拆除方案，在主管指挥下按序作业（严禁违规提前拆除）。',
+      'จัดทำแผนประกอบ/รื้อถอนนั่งร้าน ปฏิบัติตามลำดับภายใต้การควบคุมของหัวหน้างาน (ห้ามรื้อก่อนกำหนด)',
+      'រៀបចំផែនការដំឡើង/រុះរើរន្ទា និងអនុវត្តតាមលំដាប់ក្រោមការដឹកនាំរបស់អ្នកគ្រប់គ្រង (ហាមរុះមុនតាមចិត្ត)។',
+      'Havoza o‘rnatish/yechish rejasini tuzing va rahbar boshchiligida tartibga rioya qiling (o‘zboshimchalik bilan yechmang).',
+    ],
+  ],
+  [
+    '작업발판 틈새 3cm 이하 밀착 고정 및 상부·중간 안전난간·발끝막이판 설치 확인',
+    [
+      'Fix work platforms tightly with gaps ≤3cm and verify top/mid guardrails and toe-boards.',
+      'Cố định khít sàn thao tác (khe hở ≤3cm) và kiểm tra lắp đủ lan can trên/giữa, tấm chắn chân.',
+      '紧固作业脚手板（缝隙≤3cm），确认上中层安全护栏及踢脚板安装齐全。',
+      'ยึดแผ่นพื้นทำงานให้ชิดกัน (ช่องว่าง ≤3cm) พร้อมตรวจราวกันตกบน-กลางและแผ่นกันของตก',
+      'ភ្ជាប់ក្តារជាន់ឲ្យជិតគ្នា (ចន្លោះ ≤3cm) និងពិនិត្យបង្កាន់ដៃលើ-កណ្តាល និងក្តារទប់ជើង។',
+      'Ish taxtalarini ≤3cm oraliq bilan mahkamlang va yuqori/o‘rta to‘siq hamda oyoq taxtasini tekshiring.',
+    ],
+  ],
+  [
+    '벽이음(벽체 연결철물) 규정 간격 유지 및 해체 작업 전 임의 제거 절대 금지',
+    [
+      'Maintain wall ties at required intervals and never remove them prematurely before dismantling.',
+      'Duy trì thanh neo tường đúng khoảng cách quy định; tuyệt đối không tháo trước khi đến lượt tháo dỡ.',
+      '按规范间距保持连墙件设置，拆除作业前严禁擅自提前拆除。',
+      'ติดตั้งตัวยึดผนัง (Wall Tie) ตามระยะมาตรฐาน และห้ามถอดออกก่อนถึงลำดับรื้อถอนเด็ดขาด',
+      'រក្សាដែកភ្ជាប់ជញ្ជាំងតាមចម្ងាយកំណត់ និងហាមដោះចេញមុនពេលរុះរើជាដាច់ខាត។',
+      'Devor bog‘lagichlarini me’yoriy oraliqda saqlang va yechishdan oldin aslo olib tashlamang.',
+    ],
+  ],
+  [
+    '안전대 부착설비 확보, 안전고리 2중 걸이 상시 체결 및 하부 출입통제 구역 설정',
+    [
+      'Provide harness anchor lines, keep dual lanyards clipped at all times, and barricade the area below.',
+      'Lắp điểm neo dây an toàn, móc liên tục 2 móc (chuyển móc luân phiên) và rào chắn cấm vào bên dưới.',
+      '配齐安全带挂设设施，全程双钩交替系挂，并在下方设置禁止入内隔离区。',
+      'จัดจุดยึดเข็มขัดนิรภัย เกี่ยวตะขอคู่สลับกันตลอดเวลา และกั้นเขตห้ามเข้าด้านล่าง',
+      'រៀបចំចំណុចភ្ជាប់ខ្សែក្រវាត់ ភ្ជាប់ទំពក់២ជាប់ជានិច្ច និងដាក់របាំងហាមចូលខាងក្រោម។',
+      'Kamar tayanchini ta’minlang, qo‘sh ilgakni doim ulang va pastki hududga kirishni yoping.',
+    ],
+  ],
+
+  // =========================================================================
+  // 4. ladder (이동식 사다리)
+  // =========================================================================
+  [
+    '평탄·견고하고 미끄럽지 않은 바닥에 설치하고 바닥면 높이 3.5m 이하 경작업에만 제한 사용',
+    [
+      'Set on a flat, firm, non-slip floor and limit strictly to light work at height ≤3.5m.',
+      'Đặt trên nền phẳng, chắc, chống trượt và chỉ giới hạn cho công việc nhẹ ở độ cao ≤3,5m.',
+      '安放在平整坚实防滑地面上，仅限地面高度3.5m以下的轻型作业使用。',
+      'ตั้งบนพื้นเรียบ แข็งแรง ไม่ลื่น และจำกัดเฉพาะงานเบาที่ความสูงไม่เกิน 3.5m เท่านั้น',
+      'ដាក់លើកម្រាលរាបស្មើ រឹងមាំ មិនរអិល និងប្រើសម្រាប់តែការងារស្រាលកម្ពស់ ≤3.5m ប៉ុណ្ណោះ។',
+      'Tekis, mustahkam, sirpanmaydigan polga qo‘ying va faqat 3,5m gacha yengil ishlar bilan cheklang.',
+    ],
+  ],
+  [
+    '전도 방지를 위해 견고한 시설물 고정·아웃트리거 설치 또는 2인 1조(보조자 지지) 필수',
+    [
+      'Prevent tipping by securing to a solid structure, using outriggers, or working in 2-person teams.',
+      'Chống đổ bằng cách buộc vào kết cấu chắc chắn, lắp chân chống (outrigger) hoặc làm 2 người (1 người giữ).',
+      '为防倾倒须固定于坚固构件、加装防倒支腿(Outrigger)或严格落实2人1组扶持。',
+      'ป้องกันบันไดล้มโดยยึดกับโครงสร้างแข็งแรง ติดตั้งขาค้ำยัน หรือทำงานเป็นคู่ 2 คน (มีคนจับด้านล่าง)',
+      'ការពារដួលដោយចងភ្ជាប់នឹងសំណង់រឹងមាំ ដាក់ជើងទ្រ ឬធ្វើការ 2នាក់ (ម្នាក់ទប់ខាងក្រោម)។',
+      'Ag‘darilishni oldini olish uchun mustahkam tuzilmaga bog‘lang, tayanch o‘rnating yoki 2 kishi ishlang.',
+    ],
+  ],
+  [
+    '이동식 사다리 최상부 발판 및 그 하단 디딤대 올라서기 금지(최대사용하중 준수)',
+    [
+      'Never stand on the top step or the step directly below it; obey maximum load capacity.',
+      'Tuyệt đối không đứng lên bậc trên cùng và bậc ngay dưới nó (tuân thủ tải trọng tối đa).',
+      '严禁站立在移动梯最顶层踏板及其下一级踏板上作业（遵守最大使用荷载）。',
+      'ห้ามยืนบนขั้นบนสุดและขั้นถัดลงมาของบันไดเคลื่อนที่ (ปฏิบัติตามน้ำหนักใช้งานสูงสุด)',
+      'ហាមឈរលើកាំលើបំផុត និងកាំទីពីរពីលើនៃជណ្តើរចល័ត (គោរពទម្ងន់ផ្ទុកអតិបរមា)។',
+      'Narvonning eng yuqori va undan bir pog‘ona pastki qismiga aslo chiqmang (yuk me’yoriga rioya qiling).',
+    ],
+  ],
+  [
+    '안전모 필수 착용 및 작업 높이 2m 이상 시 안전모·안전대 동시 착용·체결(제42조 ④항)',
+    [
+      'Wear a safety helmet at all times; at heights ≥2m wear and clip both helmet and safety harness (Art. 42(4)).',
+      'Luôn đội mũ bảo hộ; khi làm việc ở độ cao ≥2m phải đội mũ và đeo/móc cả dây an toàn (Điều 42(4)).',
+      '必须佩戴安全帽；作业高度2m及以上时必须同时佩戴安全帽并系挂安全带（第42条第4款）。',
+      'สวมหมวกนิรภัยทุกครั้ง และเมื่อทำงานสูงตั้งแต่ 2m ขึ้นไปต้องสวมทั้งหมวกและเกี่ยวเข็มขัดนิรภัย (มาตรา 42(4))',
+      'ពាក់មួកសុវត្ថិភាពជានិច្ច ហើយពេលកម្ពស់ ≥2m ត្រូវពាក់មួក និងភ្ជាប់ខ្សែក្រវាត់សុវត្ថិភាព (មាត្រា 42(4))។',
+      'Kaskani doim kiying; 2m va undan balandda kaska hamda xavfsizlik kamarini birga taqib ulang (42(4)-modda).',
+    ],
+  ],
+
+  // =========================================================================
+  // 5. awp (고소작업대)
+  // =========================================================================
+  [
+    '작업 전 평탄 지반 확인·아웃트리거 완전 전개 및 과상승방지장치·비상정지장치 정상 점검',
+    [
+      'Check level ground, fully deploy outriggers, and inspect anti-entrapment & E-stop devices before work.',
+      'Kiểm tra nền phẳng, mở hết chân chống lật và kiểm tra thiết bị chống nâng quá mức, nút dừng khẩn cấp.',
+      '作业前确认地面平整、支腿完全展开，并检查防过升装置与急停开关正常。',
+      'ตรวจพื้นเรียบ กางขาค้ำยันให้สุด และตรวจอุปกรณ์กันหนีบด้านบนกับปุ่มหยุดฉุกเฉินก่อนทำงาน',
+      'ពិនិត្យដីរាបស្មើ ពង្រីកជើងទ្រឲ្យអស់ និងពិនិត្យឧបករណ៍ការពារកៀបលើ និងប៊ូតុងបញ្ឈប់បន្ទាន់។',
+      'Tekis yerni tekshiring, tayanchlarni to‘liq oching va haddan ziyod ko‘tarilish/E-stop tizimini sinang.',
+    ],
+  ],
+  [
+    '작업대 붐대 상승 상태에서 탑승자 작업대 이탈 금지(불가피 시 안전대 부착설비 체결)',
+    [
+      'Never exit the elevated basket (if unavoidable, clip harness to an independent anchor first).',
+      'Cấm rời khỏi giỏ khi cần nâng đang lên cao (nếu bất khả kháng phải móc dây an toàn vào điểm neo riêng).',
+      '严禁在臂架升起状态下离开作业平台（确有必要时须先系挂独立安全带挂点）。',
+      'ห้ามออกจากกระเช้าขณะบูมยกสูง (หากจำเป็นต้องเกี่ยวเข็มขัดเข้ากับจุดยึดนิรภัยก่อน)',
+      'ហាមចេញពីកន្ត្រកពេលដៃលើកឡើងខ្ពស់ (បើចាំបាច់ត្រូវភ្ជាប់ខ្សែក្រវាត់នឹងចំណុចភ្ជាប់ជាមុន)។',
+      'Ko‘tarilgan savatdan chiqmang (zarur bo‘lsa avval mustaqil tayanchga kamarni ulang).',
+    ],
+  ],
+  [
+    '상부 구조물·전로(전선) 근접 구간 작업감시자 배치 및 끼임·감전 위험 사전 확인',
+    [
+      'Assign a spotter near overhead structures/power lines and check crushing & electrocution hazards first.',
+      'Bố trí người cảnh giới gần kết cấu trên cao/đường dây điện; kiểm tra trước nguy cơ kẹp và điện giật.',
+      '靠近上部结构或电线区域时安排监护人，提前排查挤压与触电风险。',
+      'จัดผู้เฝ้าระวังใกล้โครงสร้างด้านบนหรือสายไฟ และตรวจความเสี่ยงการหนีบกับไฟฟ้าดูดล่วงหน้า',
+      'មានអ្នកឃ្លាំមើលជិតសំណង់ខាងលើ ឬខ្សែភ្លើង និងពិនិត្យហានិភ័យកៀប និងឆក់ភ្លើងជាមុន។',
+      'Yuqori konstruksiya va elektr simlari yonida kuzatuvchi qo‘ying, qisilish va tok xavfini oldindan tekshiring.',
+    ],
+  ],
+  [
+    '정격하중 초과 적재·조작스위치 임의 고정 금지 및 탑승자 전원 안전모·안전대 착용',
+    [
+      'Do not exceed rated load or jam control switches; all riders must wear helmets and clipped harnesses.',
+      'Không chở quá tải trọng định mức, cấm cố định công tắc tùy ý; mọi người phải đội mũ và móc dây an toàn.',
+      '严禁超载及擅自固定操作开关，平台内全员佩戴安全帽并系挂安全带。',
+      'ห้ามบรรทุกเกินพิกัด ห้ามล็อกสวิตช์ควบคุมค้างไว้ และทุกคนบนกระเช้าต้องสวมหมวกกับเข็มขัดนิรภัย',
+      'ហាមផ្ទុកលើសទម្ងន់កំណត់ ហាមចងកុងតាក់ជាប់ និងអ្នកជិះទាំងអស់ត្រូវពាក់មួក និងខ្សែក្រវាត់។',
+      'Me’yoriy yukdan oshirmang, boshqaruv tugmasini mahkamlamang; barcha xodimlar kaska va kamar taqsin.',
+    ],
+  ],
+
+  // =========================================================================
+  // 6. roof_skylight (지붕·채광창)
+  // =========================================================================
+  [
+    '지붕 채광창(선라이트)·슬레이트 상부 견고한 덮개 설치 및 폭 30cm 이상 안전발판 확보',
+    [
+      'Install sturdy covers over roof skylights/slate and lay safety walkways at least 30cm wide.',
+      'Lắp nắp che chắc chắn trên tấm lấy sáng/mái fibro và đặt ván đi an toàn rộng tối thiểu 30cm.',
+      '在屋面采光窗、石棉瓦上方铺设坚固盖板，并确保宽度30cm以上安全走道板。',
+      'ติดตั้งฝาครอบแข็งแรงคลุมแผ่นโปร่งแสง/กระเบื้องหลังคา และวางแผ่นทางเดินกว้างอย่างน้อย 30cm',
+      'ដាក់គម្របរឹងមាំលើដំបូលពន្លឺ/ស័ង្កសី និងក្រាលក្តារដើរសុវត្ថិភាពទទឹងយ៉ាងតិច 30cm។',
+      'Tom yorug‘lik oynasi va shifer ustiga mustahkam qopqoq hamda kamida 30cm kenglikda taxta yotqizing.',
+    ],
+  ],
+  [
+    '지붕 단부 안전난간 설치 또는 하부 추락방호망 설치 후 안전대 부착설비(구명줄) 체결',
+    [
+      'Install roof-edge guardrails or under-roof fall nets, and clip harness to horizontal lifelines.',
+      'Lắp lan can mép mái hoặc lưới chống rơi phía dưới và móc dây an toàn vào dây cứu sinh.',
+      '屋面临边安装安全护栏或下方挂设防坠网，并系挂安全带生命绳。',
+      'ติดตั้งราวกันตกขอบหลังคาหรือตาข่ายกันตกด้านล่าง พร้อมเกี่ยวเข็มขัดเข้ากับเชือกนิรภัย',
+      'ដំឡើងបង្កាន់ដៃគែមដំបូល ឬសំណាញ់ការពារក្រោម និងភ្ជាប់ខ្សែក្រវាត់នឹងខ្សែជួយជីវិត។',
+      'Tom chetiga to‘siq yoki ostiga himoya to‘ri o‘rnating va kamarni qutqaruv arqoniga ulang.',
+    ],
+  ],
+  [
+    '취약 지붕재 직접 밟기 엄금 및 지정된 보행용 안전발판·통로로만 이동 준수',
+    [
+      'Never step directly on fragile roofing panels; walk strictly on designated walkway boards.',
+      'Tuyệt đối không giẫm trực tiếp lên tấm mái dễ vỡ; chỉ đi trên ván đi và lối đi quy định.',
+      '严禁直接踩踏脆弱屋面板，仅限沿指定安全走道板通行。',
+      'ห้ามเหยียบแผ่นหลังคาที่เปราะบางโดยตรง ให้เดินเฉพาะบนแผ่นทางเดินที่กำหนดเท่านั้น',
+      'ហាមជាន់ផ្ទាល់លើដំបូលងាយបែក ត្រូវដើរតែលើក្តារដើរ និងផ្លូវកំណត់ប៉ុណ្ណោះ។',
+      'Mo‘rt tom qoplamasini aslo bosmang; faqat belgilangan xavfsiz yurish taxtalaridan yuring.',
+    ],
+  ],
+  [
+    '우천·강풍·결로 등 미끄럼 위험 기상 시 지붕 작업 즉시 중지 및 2인 1조 작업',
+    [
+      'Stop roof work immediately during rain, high winds, or condensation; always work in 2-person teams.',
+      'Dừng làm việc trên mái ngay khi mưa, gió mạnh, đọng sương trơn trượt và làm theo nhóm 2 người.',
+      '遇降雨、强风、结露等湿滑天气立即停止屋面作业，严格执行2人1组作业。',
+      'หยุดงานบนหลังคาทันทีเมื่อมีฝน ลมแรง หรือน้ำค้างลื่น และทำงานเป็นคู่ 2 คนเสมอ',
+      'បញ្ឈប់ការងារលើដំបូលភ្លាមពេលភ្លៀង ខ្យល់ខ្លាំង ឬរអិល និងធ្វើការជាគូ 2នាក់ជានិច្ច។',
+      'Yomg‘ir, shamol yoki shudringda tom ishini darhol to‘xtating va doim 2 kishi bo‘lib ishlang.',
+    ],
+  ],
+
+  // =========================================================================
+  // 7. edge_opening (개구부·단부)
+  // =========================================================================
+  [
+    '개구부·피트·작업발판 단부에 견고한 안전난간 또는 이탈방지 고정 덮개(위험표지) 우선 설치',
+    [
+      'Install sturdy guardrails or fixed anti-slip covers with warning signs at all openings, pits, and edges.',
+      'Lắp trước lan can chắc chắn hoặc nắp đậy cố định chống trượt (có biển cảnh báo) tại lỗ mở, hố và mép sàn.',
+      '在孔洞、基坑及平台临边优先安装坚固护栏或防移位固定盖板（附警示标识）。',
+      'ติดตั้งราวกันตกแข็งแรงหรือฝาปิดยึดแน่นพร้อมป้ายเตือนที่ช่องเปิด บ่อ และขอบพื้นก่อนเสมอ',
+      'ដំឡើងបង្កាន់ដៃរឹងមាំ ឬគម្របភ្ជាប់ជាប់មានស្លាកព្រមាននៅមាត់រន្ធ រណ្តៅ និងគែមជាន់ជាមុន។',
+      'Teshik, chuqur va chetlarga avvalo mustahkam to‘siq yoki ogohlantiruvchi belgili mahkam qopqoq o‘rnating.',
+    ],
+  ],
+  [
+    '덮개·안전난간 일시 해체 시 관리감독자 승인 하에 안전대 부착설비 확보 및 안전고리 체결',
+    [
+      'If covers/guardrails must be temporarily removed, get supervisor approval and clip harness to an anchor.',
+      'Khi tạm tháo nắp/lan can phải có quản lý phê duyệt, lắp điểm neo và móc dây an toàn liên tục.',
+      '临时拆除盖板或护栏须经主管批准，落实安全带挂点并全程系挂安全钩。',
+      'หากต้องถอดฝาปิด/ราวชั่วคราว ต้องได้รับอนุมัติจากหัวหน้างานและเกี่ยวเข็มขัดนิรภัยตลอดเวลา',
+      'បើត្រូវដោះគម្រប/បង្កាន់ដៃបណ្តោះអាសន្ន ត្រូវមានការអនុញ្ញាតពីអ្នកគ្រប់គ្រង និងភ្ជាប់ខ្សែក្រវាត់។',
+      'Qopqoq/to‘siq vaqtincha yechilsa, rahbar ruxsati bilan kamarni tayanchga ulab ishlang.',
+    ],
+  ],
+  [
+    '작업 종료 및 중단 시 해체한 개구부 덮개·안전난간 즉시 원상복구 확인',
+    [
+      'Immediately restore all removed opening covers and guardrails whenever work pauses or finishes.',
+      'Khôi phục ngay nắp che lỗ mở và lan can ngay khi kết thúc hoặc tạm dừng công việc.',
+      '作业结束或暂停时，立即将拆除的孔洞盖板与护栏恢复原状并确认。',
+      'ติดตั้งฝาปิดช่องเปิดและราวกันตกกลับคืนสภาพเดิมทันทีเมื่อหยุดพักหรือเสร็จงาน',
+      'ត្រូវដាក់គម្របរន្ធ និងបង្កាន់ដៃត្រឡប់ដូចដើមភ្លាមៗពេលឈប់សម្រាក ឬបញ្ចប់ការងារ។',
+      'Ish to‘xtatilganda yoki tugaganda yechilgan qopqoq va to‘siqlarni darhol joyiga qaytaring.',
+    ],
+  ],
+  [
+    '어두운 피트·통로 적정 조도 확보, 단부 접근 경계표시 및 안전모 턱끈 착용 철저',
+    [
+      'Ensure adequate lighting in dark pits/passages, mark edge boundaries, and fasten helmet chinstraps.',
+      'Đảm bảo đủ ánh sáng tại hố/lối đi tối, đặt cảnh báo mép hở và cài chặt quai mũ bảo hộ.',
+      '确保昏暗基坑及通道照明充足，设置临边警戒标识并系紧安全帽下颌带。',
+      'จัดแสงสว่างให้เพียงพอในบ่อ/ทางเดินมืด ทำเครื่องหมายเตือนขอบอันตราย และรัดสายคางหมวกนิรภัย',
+      'ធានាពន្លឺគ្រប់គ្រាន់ក្នុងរណ្តៅ/ផ្លូវងងឹត ដាក់សញ្ញាព្រមានគែម និងរឹតខ្សែចង្កាមួកសុវត្ថិភាព។',
+      'Qorong‘i chuqur/yo‘laklarni yetarli yoriting, chet belgisini qo‘ying va kaska bog‘ichini taqing.',
+    ],
+  ],
+
+  // =========================================================================
+  // 8. forklift (지게차)
+  // =========================================================================
+  [
+    '지게차 작업구역과 보행자 통로 물리적 분리, 작업반경 출입 통제 및 유도자 배치',
+    [
+      'Physically separate forklift zones from walkways, block entry in work radius, and assign a spotter.',
+      'Tách biệt vật lý khu vực xe nâng với lối đi bộ, cấm vào bán kính hoạt động và bố trí người dẫn đường.',
+      '物理隔离叉车作业区与人行通道，管控作业半径出入并配备专职引导员。',
+      'แยกเขตรถโฟล์คลิฟท์ออกจากทางเดินเท้าอย่างชัดเจน กั้นเขตห้ามเข้าและจัดผู้ให้สัญญาณ',
+      'បែងចែកតំបន់រថយន្តលើកទំនិញពីផ្លូវថ្មើរជើង ហាមចូលរង្វង់ការងារ និងមានអ្នកផ្តល់សញ្ញា។',
+      'Yuk ko‘targich zonasini piyodalar yo‘lidan ajrating, ish radiusini yoping va yo‘naltiruvchi qo‘ying.',
+    ],
+  ],
+  [
+    '지게차 포크 위 근로자 탑승·작업 및 상승된 포크·화물 하부 출입 절대 금지',
+    [
+      'Never ride or work on forklift forks and never enter under raised forks or loads.',
+      'Tuyệt đối không đứng/làm việc trên càng xe nâng và cấm đi vào dưới càng hoặc hàng đang nâng.',
+      '严禁人员站立在叉车货叉上作业，严禁进入升起的货叉及货物下方。',
+      'ห้ามยืนทำงานบนงารถโฟล์คลิฟท์ และห้ามเข้าใต้งาหรือสินค้าที่ยกสูงอยู่โดยเด็ดขาด',
+      'ហាមជិះ ឬធ្វើការលើជើងលើក និងហាមចូលក្រោមជើងលើក ឬទំនិញដែលកំពុងលើកខ្ពស់។',
+      'Yuk ko‘targich vilkasiga chiqib ishlamang va ko‘tarilgan vilka yoki yuk ostiga aslo kirmang.',
+    ],
+  ],
+  [
+    '운전자 좌석 안전띠 필수 착용, 제한속도 준수 및 후진 경보음·후방감지기 정상 작동 확인',
+    [
+      'Always wear the driver seatbelt, obey speed limits, and verify reverse alarms & rear sensors daily.',
+      'Tài xế luôn thắt dây an toàn, tuân thủ tốc độ giới hạn và kiểm tra còi lùi, cảm biến lùi hoạt động tốt.',
+      '驾驶员全程系好安全带、严守限速，并确认倒车警报及后方感应器正常。',
+      'คนขับต้องคาดเข็มขัดนิรภัย จำกัดความเร็ว และตรวจเสียงเตือนถอยหลังกับเซ็นเซอร์หลังให้พร้อมใช้',
+      'អ្នកបើកត្រូវពាក់ខ្សែក្រវាត់ គោរពល្បឿនកំណត់ និងពិនិត្យសំឡេងរោទិ៍ និងសេនស័រថយក្រោយ។',
+      'Haydovchi kamar taqsin, tezlikka rioya qilsin hamda orqa signal va datchiklarni tekshirsin.',
+    ],
+  ],
+  [
+    '적재 화물 편하중·과적 방지, 시야 가림 시 후진 주행 또는 유도자 신호에 따라 서행',
+    [
+      'Prevent uneven/overloading; drive in reverse or creep under spotter signals when forward view is blocked.',
+      'Tránh lệch tải/quá tải; khi hàng che khuất tầm nhìn phải chạy lùi hoặc đi chậm theo tín hiệu người dẫn đường.',
+      '严防偏载超载，视线受阻时必须倒车行驶或在引导员指挥下低速慢行。',
+      'ป้องกันการบรรทุกเอียง/เกินพิกัด หากสินค้าบังสายตาให้ขับถอยหลังหรือขับช้าตามสัญญาณผู้ควบคุม',
+      'ការពារការផ្ទុកផ្អៀង ឬលើសទម្ងន់ បើបាំងភ្នែកត្រូវបើកថយក្រោយ ឬបើកយឺតតាមសញ្ញាអ្នកដឹកនាំ។',
+      'Yukni qiyshiq/ortiqcha yuklamang; oldi ko‘rinmasa orqaga yuring yoki yo‘naltiruvchi signaliga amal qiling.',
+    ],
+  ],
+
+  // =========================================================================
+  // 9. crane (크레인·양중)
+  // =========================================================================
+  [
+    '인양 전 와이어로프·섬유로프·슬링벨트·샤클 손상·파단 위험 및 정격하중·안전계수 점검',
+    [
+      'Inspect wire/fiber ropes, sling belts, and shackles for wear/damage and verify rated load & safety factor before lifting.',
+      'Kiểm tra hư hỏng/đứt gãy của cáp thép, dây vải, dây cẩu, ma ní và tải trọng định mức trước khi cẩu.',
+      '吊装前检查钢丝绳、纤维绳、吊装带、卸扣的磨损断股风险及额定载荷与安全系数。',
+      'ตรวจสภาพสลิง เชือกใยสังเคราะห์ สลิงผ้า และสะเก็นว่าชำรุดหรือไม่ พร้อมตรวจพิกัดน้ำหนักก่อนยก',
+      'ពិនិត្យខ្សែកាប ខ្សែក្រណាត់ ខ្សែស្ទូច និងក្រវិលរកការខូចខាត ព្រមទាំងពិនិត្យទម្ងន់កំណត់មុនស្ទូច។',
+      'Ko‘tarishdan oldin tros, tolali arqon, strop va shakl yeyilishini hamda me’yoriy yukini tekshiring.',
+    ],
+  ],
+  [
+    '인양물 하부 출입금지 구역 설정, 신호수 배치 및 운전자·신호수 간 표준 신호체계 통일',
+    [
+      'Set a no-entry zone under lifted loads, assign a signaler, and unify hand/radio signals with the operator.',
+      'Lập khu vực cấm vào dưới vật cẩu, bố trí người ra tín hiệu và thống nhất tín hiệu chuẩn với tài xế cẩu.',
+      '吊物下方设置禁入隔离区，配备专职信号工并与起重机司机统一标准指挥信号。',
+      'กั้นเขตห้ามเข้าใต้ของที่ยก จัดผู้ให้สัญญาณ และใช้สัญญาณมาตรฐานเดียวกันกับคนขับเครน',
+      'ដាក់តំបន់ហាមចូលក្រោមសម្ភារៈស្ទូច មានអ្នកផ្តល់សញ្ញា និងប្រើសញ្ញាស្តង់ដារជាមួយអ្នកបើកក្រេន។',
+      'Ko‘tarilgan yuk ostini yoping, signalchi tayinlang va kran haydovchisi bilan yagona signaldan foydalaning.',
+    ],
+  ],
+  [
+    '훅 해지장치(이탈방지) 정상 작동 확인 및 중량물 2점 이상 균형 줄걸이·모서리 보호대 설치',
+    [
+      'Verify hook safety latch operation, rig heavy loads balanced at 2+ points, and install edge guards.',
+      'Kiểm tra chốt khóa an toàn móc cẩu (chống tuột), móc cân bằng từ 2 điểm trở lên và lắp đệm bảo vệ góc cạnh.',
+      '确认吊钩防脱装置（海绵/舌片）正常有效，重物采用2点以上平衡吊挂并加装护角。',
+      'ตรวจสลักกันหลุดที่ตะขอเครนให้ใช้งานได้ เกี่ยวสลิงสมดุลอย่างน้อย 2 จุด และใส่แผ่นรองกันบาดมุม',
+      'ពិនិត្យគន្លឹះការពាររបូតទំពក់ស្ទូច ចងសម្ភារៈធ្ងន់ឲ្យស្មើចាប់ពី 2ចំណុចឡើង និងដាក់ទ្រនាប់ការពារជ្រុង។',
+      'Ilmoq qulfi (chiqib ketishdan himoya) sozligini tekshiring, yukni kamida 2 nuqtadan teng bog‘lang va qirra himoyasini qo‘ying.',
+    ],
+  ],
+  [
+    '인양 중 급정지·급선회 금지 및 인양물 손으로 직접 잡기 금지(보조 유도 로프 사용)',
+    [
+      'Avoid sudden stops or swings during lifting; never guide loads by hand (use tag lines instead).',
+      'Cấm dừng đột ngột/quay gắt khi đang cẩu và tuyệt đối không dùng tay giữ trực tiếp vật cẩu (dùng dây dẫn hướng).',
+      '吊装中严禁急停急转，严禁徒手扶稳吊物（必须使用辅助牵引绳）。',
+      'ห้ามหยุดหรือหมุนเครนกะทันหันขณะยก และห้ามใช้มือจับของที่ยกโดยตรง (ให้ใช้เชือกประคองแทน)',
+      'ហាមឈប់ ឬបង្វិលភ្លាមៗពេលកំពុងស្ទូច និងហាមប្រើដៃទប់ផ្ទាល់ (ត្រូវប្រើខ្សែទាញជំនួយ)។',
+      'Ko‘tarishda keskin to‘xtash/burilishni taqiqlang va yukni qo‘l bilan ushlamang (yo‘naltiruvchi arqon ishlating).',
+    ],
+  ],
+
+  // =========================================================================
+  // 10. cargo_vehicle (화물차·트레일러)
+  // =========================================================================
+  [
+    '화물차·트레일러 운행·상하차 구역과 보행자 통로 물리적 분리 및 우회전·후진 사각지대 출입 통제',
+    [
+      'Physically separate truck/trailer lanes from walkways and block right-turn/reversing blind-spot entry.',
+      'Tách biệt rõ đường xe tải/xe đầu kéo với lối đi bộ; cấm vào vùng điểm mù khi lùi và rẽ phải.',
+      '物理隔离货车/挂车行驶装卸区与人行通道，严禁人员进入倒车及右转盲区。',
+      'แยกทางเดินรถบรรทุก/รถพ่วงออกจากทางเดินเท้าอย่างชัดเจน และห้ามเข้าจุดอับสายตาขณะถอยหรือเลี้ยวขวา',
+      'បែងចែកផ្លូវឡានដឹកទំនិញ/រ៉ឺម៉កពីផ្លូវថ្មើរជើង និងហាមចូលតំបន់មើលមិនឃើញពេលថយ ឬបត់ស្តាំ។',
+      'Yuk mashinasi/treyler yo‘lini piyodalar yo‘lidan ajrating va o‘ngga burilish/orqaga yurish ko‘rinmas zonasini yoping.',
+    ],
+  ],
+  [
+    '후진·우회전·교차 구간 전담 유도자(신호수) 배치 및 운전자·유도자 간 표준 신호체계 통일',
+    [
+      'Assign a dedicated spotter for reversing, right turns, and intersections with unified hand signals.',
+      'Bố trí người dẫn đường chuyên trách khi lùi/rẽ phải/giao lộ và thống nhất tín hiệu với tài xế.',
+      '倒车、右转及交叉路口必须配备专职指挥员，并与驾驶员统一指挥信号。',
+      'จัดผู้ให้สัญญาณเฉพาะจุดขณะถอยหลัง เลี้ยวขวา และทางแยก พร้อมใช้สัญญาณมาตรฐานเดียวกัน',
+      'ចាត់តាំងអ្នកផ្តល់សញ្ញាជំនាញពេលថយក្រោយ បត់ស្តាំ និងផ្លូវប្រសព្វ ដោយប្រើសញ្ញាស្តង់ដារតែមួយ។',
+      'Orqaga yurish, o‘ngga burilish va chorrahalarda maxsus yo‘naltiruvchi tayinlang va yagona signaldan foydalaning.',
+    ],
+  ],
+  [
+    '후방카메라·후진 경보장치·사각지대 반사경·제동장치 일일 점검 및 구내 제한속도 서행 준수',
+    [
+      'Check backup cameras, reverse alarms, blind-spot mirrors, and brakes daily; obey site speed limits.',
+      'Kiểm tra hàng ngày camera lùi, còi lùi, gương điểm mù, phanh và tuân thủ tốc độ quy định trong bãi.',
+      '每日检查倒车影像、倒车警报、盲区镜及制动装置，严格遵守厂区限速慢行。',
+      'ตรวจกล้องถอยหลัง สัญญาณเสียงถอย กระจกจุดอับ และระบบเบรกทุกวัน พร้อมขับช้าตามกำหนด',
+      'ពិនិត្យកាមេរ៉ាថយ សំឡេងរោទិ៍ថយ កញ្ចក់មើលចំណុចងងឹត និងហ្វ្រាំងប្រចាំថ្ងៃ ព្រមទាំងបើកបរយឺតៗ។',
+      'Orqa kamera, signal, ko‘rinmas zona oynasi va tormozni har kuni tekshiring; tezlikni oshirmang.',
+    ],
+  ],
+  [
+    '정차·적재함 작업 시 시동 정지·주차브레이크 체결·바퀴 고임목 설치 및 적재 화물 결속 상태 확인',
+    [
+      'Turn engine OFF, set parking brake, place wheel chocks, and verify cargo lashing before bed/unloading work.',
+      'Khi dừng/làm việc trên thùng xe phải tắt máy, kéo phanh tay, chèn bánh xe và kiểm tra dây chằng hàng.',
+      '停车及货厢作业时必须熄火、拉紧手刹、垫好止轮木并确认货物捆扎牢固。',
+      'เมื่อจอดหรือทำงานบนกระบะต้องดับเครื่อง ดึงเบรกมือ วางหมอนหนุนล้อ และตรวจการรัดสินค้าให้แน่น',
+      'ពេលឈប់ ឬធ្វើការលើទ្រុងឡាន ត្រូវពន្លត់ម៉ាស៊ីន ទាញហ្វ្រាំងដៃ ដាក់កំណល់កង់ និងពិនិត្យការចងទំនិញ។',
+      'To‘xtash va kuzov ishlarida dvigatelni o‘chiring, qo‘l tormozini torting, tirgak va yuk bog‘ichini tekshiring.',
+    ],
+  ],
+
+  // =========================================================================
+  // 11. excavator (굴착기)
+  // =========================================================================
+  [
+    '굴착기 작업계획서 작성 및 선회·작업반경 내 근로자 출입 통제·전담 유도자 배치',
+    [
+      'Prepare an excavator work plan, block entry inside the swing/work radius, and assign a dedicated spotter.',
+      'Lập kế hoạch làm việc máy xúc, cấm người vào bán kính quay và bố trí người cảnh giới chuyên trách.',
+      '编制挖掘机作业方案，严禁人员进入回转作业半径并配备专职指挥员。',
+      'จัดทำแผนงานรถขุด ห้ามคนเข้าในรัศมีสวิง และจัดผู้ให้สัญญาณเฝ้าระวังเฉพาะจุด',
+      'រៀបចំផែនការការងារអេស្កាវ៉ាទ័រ ហាមចូលក្នុងរង្វង់បង្វិល និងមានអ្នកផ្តល់សញ្ញាប្រចាំការ។',
+      'Ekskavator ish rejasini tuzing, aylanish radiusiga kirishni taqiqlang va maxsus yo‘naltiruvchi qo‘ying.',
+    ],
+  ],
+  [
+    '굴착기 퀵커플러 안전핀 체결 확인 및 버킷·붐대 용도 외 사용(자재 인양·근로자 탑승) 금지',
+    [
+      'Verify quick-coupler safety pin lock; never use the bucket/boom for unauthorized lifting or worker riding.',
+      'Kiểm tra khóa chốt an toàn khớp nối nhanh; cấm dùng gầu/cần để cẩu vật liệu sai mục đích hoặc chở người.',
+      '确认快换接头安全销锁止牢固，严禁使用铲斗/大臂违规吊物或载人。',
+      'ตรวจการล็อกสลักนิรภัยข้อต่อเร็ว ห้ามใช้บุ้งกี๋/บูมยกของผิดประเภทหรือให้คนโดยสาร',
+      'ពិនិត្យការចាក់សោម្ជុលសុវត្ថិភាពឧបករណ៍ភ្ជាប់រហ័ស ហាមប្រើប៉ែលលើកសម្ភារៈខុសគោលដៅ ឬដឹកមនុស្ស។',
+      'Tez ulagich xavfsizlik shtiftini tekshiring; kovsh/strelani yuk ko‘tarish yoki odam tashishga ishlatmang.',
+    ],
+  ],
+  [
+    '후방카메라·후진 경보장치·회전 경고등 정상 작동 확인 및 사각지대 보행·휴식 절대 금지',
+    [
+      'Verify rear camera, backup alarm, and rotating beacon daily; never walk or rest in blind spots.',
+      'Kiểm tra camera lùi, còi lùi, đèn quay cảnh báo hoạt động tốt; cấm đi lại hoặc nghỉ ngơi ở điểm mù.',
+      '确认倒车影像、倒车警报及警示灯正常，严禁在盲区行走或休息。',
+      'ตรวจกล้องหลัง เสียงเตือนถอย และไฟหมุนเตือนให้พร้อมใช้ ห้ามเดินหรือพักผ่อนในจุดอับสายตา',
+      'ពិនិត្យកាមេរ៉ាថយ សំឡេងរោទិ៍ និងភ្លើងវិលព្រមាន ហើយហាមដើរ ឬសម្រាកក្នុងតំបន់មើលមិនឃើញ។',
+      'Orqa kamera, signal va chiroqni tekshiring; ko‘rinmas zonada yurish va dam olishni taqiqlang.',
+    ],
+  ],
+  [
+    '경사지·연약지반 전도 방지 지반 보강 및 주정차 시 버킷 지면 안착·시동 정지·안전레버 잠금',
+    [
+      'Reinforce soft/sloped ground against tipping; lower bucket to ground, shut engine OFF, and lock safety lever when parked.',
+      'Gia cố nền yếu/dốc chống lật; khi đỗ phải hạ gầu xuống đất, tắt máy và khóa cần an toàn.',
+      '加固坡地及软弱地基防倾覆；停机时必须铲斗落地、熄火并锁定安全操作杆。',
+      'เสริมความแข็งแรงพื้นลาด/ดินอ่อนกันพลิกคว่ำ เมื่อจอดต้องวางบุ้งกี๋ลงพื้น ดับเครื่อง และล็อกคันโยกนิรภัย',
+      'ពង្រឹងដីជម្រាល/ដីទន់ការពារក្រឡាប់ ពេលចតត្រូវទម្លាក់ប៉ែលដល់ដី ពន្លត់ម៉ាស៊ីន និងចាក់សោដងសុវត្ថិភាព។',
+      'Nishab/yumshoq yerni mustahkamlang; to‘xtaganda kovshni yerga tushiring, dvigatelni o‘chirib xavfsizlik richagini qulflang.',
+    ],
+  ],
+
+  // =========================================================================
+  // 12. construction_machinery (일반 건설기계)
+  // =========================================================================
+  [
+    '차량계 건설기계 작업계획서 작성 및 작업반경 내 근로자 출입 통제·전담 유도자 배치',
+    [
+      'Prepare a construction machinery work plan, block entry inside the work radius, and assign a spotter.',
+      'Lập kế hoạch vận hành máy thi công, cấm người vào bán kính hoạt động và bố trí người cảnh giới.',
+      '编制施工机械作业计划，严禁人员进入作业半径并配备专职指挥员。',
+      'จัดทำแผนงานเครื่องจักรกลก่อสร้าง ห้ามคนเข้าในรัศมีทำงาน และจัดผู้ให้สัญญาณเฉพาะจุด',
+      'រៀបចំផែនការការងារគ្រឿងចក្រសំណង់ ហាមចូលក្នុងរង្វង់ការងារ និងមានអ្នកផ្តល់សញ្ញាប្រចាំការ។',
+      'Qurilish texnikasi ish rejasini tuzing, ish radiusiga kirishni taqiqlang va yo‘naltiruvchi qo‘ying.',
+    ],
+  ],
+  [
+    '후진 경보장치·후방카메라·제동장치 정상 작동 확인 및 장비 사각지대 보행·휴식 절대 금지',
+    [
+      'Verify reverse alarms, rear cameras, and brakes daily; never walk or rest in machinery blind spots.',
+      'Kiểm tra còi lùi, camera lùi, phanh hoạt động tốt và cấm đi lại hoặc nghỉ ngơi ở điểm mù của máy.',
+      '每日检查倒车警报、倒车影像及制动系统，严禁在机械盲区行走或休息。',
+      'ตรวจเสียงเตือนถอย กล้องหลัง และระบบเบรกทุกวัน ห้ามเดินหรือพักผ่อนในจุดอับสายตาของเครื่องจักร',
+      'ពិនិត្យសំឡេងរោទិ៍ថយ កាមេរ៉ា និងហ្វ្រាំងប្រចាំថ្ងៃ ហើយហាមដើរ ឬសម្រាកក្នុងតំបន់មើលមិនឃើញ។',
+      'Orqa signal, kamera va tormozni tekshiring; texnika ko‘rinmas zonasida yurish va dam olishni taqiqlang.',
+    ],
+  ],
+  [
+    '경사지·연약지반 전도 방지 지반 보강·아웃트리거 전개 및 장비 주용도 외 사용 금지',
+    [
+      'Reinforce soft/sloped ground, deploy outriggers, and never use machinery outside its intended purpose.',
+      'Gia cố nền dốc/yếu chống lật, mở chân chống (outrigger) và cấm dùng máy sai mục đích chính.',
+      '加固软弱/坡地地基、展开支腿防倾覆，严禁将机械用于主用途以外作业。',
+      'เสริมความแข็งแรงพื้นดิน กางขาค้ำยันกันพลิกคว่ำ และห้ามใช้เครื่องจักรผิดวัตถุประสงค์หลัก',
+      'ពង្រឹងដីជម្រាល/ដីទន់ ពង្រីកជើងទ្រការពារក្រឡាប់ និងហាមប្រើគ្រឿងចក្រខុសគោលដៅ។',
+      'Yumshoq/nishab yerni mustahkamlang, tayanchlarni oching va texnikani boshqa maqsadda ishlatmang.',
+    ],
+  ],
+  [
+    '운전자 이탈·주정차 시 원동기 정지·주차브레이크 체결 및 바퀴 고임목 설치 철저',
+    [
+      'Stop engine, engage parking brake, and place wheel chocks whenever parking or leaving the operator seat.',
+      'Khi rời ghế lái hoặc đỗ máy phải tắt động cơ, kéo phanh đỗ và đặt chèn bánh xe đầy đủ.',
+      '离机或停放时必须熄火、拉紧驻车制动并垫好止轮木。',
+      'เมื่อจอดหรือลงจากที่นั่งคนขับต้องดับเครื่อง ดึงเบรกจอด และวางหมอนหนุนล้อทุกครั้ง',
+      'ពេលចត ឬចុះពីកៅអីបើកបរ ត្រូវពន្លត់ម៉ាស៊ីន ទាញហ្វ្រាំងចត និងដាក់កំណល់កង់ឲ្យបានត្រឹមត្រូវ។',
+      'To‘xtaganda yoki o‘rindiqdan tushganda dvigatelni o‘chiring, qo‘l tormozini torting va tirgak qo‘ying.',
+    ],
+  ],
+
+  // =========================================================================
+  // 13. press (프레스·절곡·전단기)
+  // =========================================================================
+  [
+    '광전자식·양수조작식 방호장치 상시 정상 작동 유지 및 임의 해제·우회 엄격 금지',
+    [
+      'Keep light-curtain and two-hand safety devices active at all times; never disable or bypass them.',
+      'Duy trì thiết bị bảo vệ quang điện/hai tay luôn hoạt động bình thường; cấm tháo bỏ hoặc vô hiệu hóa.',
+      '确保光电式及双手操作安全装置全程有效，严禁擅自解除或短接。',
+      'ดูแลม่านแสงนิรภัยและสวิตช์กดสองมือให้ทำงานเสมอ ห้ามปลดหรือบายพาสโดยเด็ดขาด',
+      'រក្សាឧបករណ៍ការពារពន្លឺ និងបញ្ជាដៃពីរឲ្យដំណើរការជានិច្ច ហាមបិទ ឬផ្តាច់ចោល។',
+      'Fotoelektr va ikki qo‘lli himoya qurilmalarini doim ishchi holatda tuting; aslo o‘chirmang.',
+    ],
+  ],
+  [
+    '금형 점검·청소·교체 시 주전원 차단(LOTO) 후 안전블록(Safety Block) 반드시 삽입',
+    [
+      'Shut OFF main power (LOTO) and always insert a Safety Block before inspecting, cleaning, or changing dies.',
+      'Ngắt nguồn điện chính (LOTO) và luôn chèn khối an toàn (Safety Block) khi kiểm tra, vệ sinh, thay khuôn.',
+      '检修、清扫或更换模具时必须切断主电源(LOTO)并插入安全垫块(Safety Block)。',
+      'ตัดไฟหลัก (LOTO) และใส่แท่งนิรภัย (Safety Block) ทุกครั้งก่อนตรวจ ทำความสะอาด หรือเปลี่ยนแม่พิมพ์',
+      'ផ្តាច់ភ្លើងមេ (LOTO) និងដាក់ដុំសុវត្ថិភាព (Safety Block) ជានិច្ចមុនពិនិត្យ សម្អាត ឬប្តូរពុម្ព។',
+      'Qolipni tekshirish, tozalash yoki almashtirishda elektrni o‘chiring (LOTO) va Safety Block qo‘ying.',
+    ],
+  ],
+  [
+    '금형 내부 이물질 제거 시 맨손 진입 절대 금지 및 전용 긴 집게·에어건 사용',
+    [
+      'Never reach inside dies with bare hands; use long tongs or air guns to clear scrap/debris.',
+      'Tuyệt đối không thò tay trần vào trong khuôn; dùng kẹp dài chuyên dụng hoặc súng xì hơi để lấy phế liệu.',
+      '清除模具内异物严禁徒手伸入，必须使用专用长钳或风枪。',
+      'ห้ามยื่นมือเปล่าเข้าในแม่พิมพ์เด็ดขาด ให้ใช้คีมด้ามยาวหรือปืนลมเฉพาะทางเขี่ยเศษออก',
+      'ហាមលូកដៃទទេចូលក្នុងពុម្ពជាដាច់ខាត ត្រូវប្រើដង្កៀបវែង ឬកាំភ្លើងខ្យល់ជំនាញ។',
+      'Qolip ichidan chiqindi olishda aslo yalang qo‘l tiqmang; uzun qisqich yoki havo to‘pponchasidan foydalaning.',
+    ],
+  ],
+  [
+    '풋스위치(발판) 오조작 방지 견고한 덮개 설치 및 양수조작 모드 우선 적용',
+    [
+      'Install a sturdy guard cover over foot pedals to prevent accidental press and prioritize two-hand mode.',
+      'Lắp nắp che chắc chắn cho bàn đạp chân để tránh đạp nhầm và ưu tiên chế độ vận hành hai tay.',
+      '脚踏开关加装坚固防误踩护罩，优先采用双手操作模式。',
+      'ติดตั้งฝาครอบกันเหยียบพลาดที่สวิตช์เท้า และเลือกใช้โหมดกดสองมือเป็นหลัก',
+      'ដាក់គម្របរឹងមាំលើឈ្នាន់ជើងការពារជាន់ច្រឡំ និងផ្តល់អាទិភាពដល់ការបញ្ជាដៃពីរ។',
+      'Oyoq pedalini tasodifiy bosishdan himoya qopqog‘i bilan yoping va ikki qo‘lli rejimni ustun qo‘ying.',
+    ],
+  ],
+
+  // =========================================================================
+  // 14. conveyor_rotary (컨베이어·회전체)
+  // =========================================================================
+  [
+    '정비·청소·이물질 제거·점검 전 반드시 설비 운전 정지 및 주전원 차단·LOTO 잠금 부착',
+    [
+      'Stop the machine, shut OFF main power, and apply LOTO locks before maintenance, cleaning, or unjamming.',
+      'Dừng máy, ngắt nguồn điện chính và khóa LOTO trước khi bảo dưỡng, vệ sinh, gỡ kẹt hoặc kiểm tra.',
+      '检修、清扫、除异物及点检前必须停机并切断主电源、执行LOTO上锁挂牌。',
+      'หยุดเครื่อง ตัดไฟหลัก และล็อกกุญแจ LOTO ทุกครั้งก่อนซ่อมบำรุง ทำความสะอาด หรือเอาของติดออก',
+      'ត្រូវបញ្ឈប់ម៉ាស៊ីន ផ្តាច់ភ្លើងមេ និងចាក់សោ LOTO មុនជួសជុល សម្អាត ឬដោះសម្ភារៈជាប់។',
+      'Ta’mirlash, tozalash va tekshiruvdan oldin uskunani to‘xtating, elektrni o‘chiring va LOTO qulfini osing.',
+    ],
+  ],
+  [
+    '회전축·벨트·물림점 덮개·울 및 덮개 개방 시 자동정지 연동장치(인터록) 정상 유지',
+    [
+      'Keep covers/enclosures and open-cover auto-stop interlocks working on all rotating shafts, belts, and nip points.',
+      'Duy trì nắp che/rào chắn và công tắc liên động tự dừng khi mở nắp tại trục quay, dây đai, điểm kẹp.',
+      '保持旋转轴、皮带及咬合点防护罩/围栏及开盖自动停机联锁装置完好有效。',
+      'ดูแลฝาครอบและสวิตช์อินเตอร์ล็อกหยุดอัตโนมัติเมื่อเปิดฝาที่เพลาหมุน สายพาน และจุดหนีบให้พร้อมเสมอ',
+      'រក្សាគម្របការពារ និងប្រព័ន្ធឈប់ស្វ័យប្រវត្តិពេលបើកគម្របលើដងវិល ខ្សែពាន និងចំណុចកៀប។',
+      'Aylanuvchi val, kamar va qisilish joylarida qopqoq hamda ochilganda to‘xtatuvchi blokirovkani soz tuting.',
+    ],
+  ],
+  [
+    '비상정지 스위치(풀코드 등) 위치·작동 확인 및 설비 가동 중 신체 접근·손 진입 엄금',
+    [
+      'Check E-stop/pull-cord locations & function daily; never put hands or body near running machinery.',
+      'Kiểm tra vị trí, hoạt động của nút dừng khẩn cấp/dây kéo; cấm tiếp cận hay đưa tay vào khi máy đang chạy.',
+      '确认急停开关（拉绳等）位置及功能正常，严禁设备运转中靠近或伸手进入。',
+      'ตรวจตำแหน่งและการทำงานของสวิตช์หยุดฉุกเฉิน/สายดึง และห้ามนำมือหรือร่างกายเข้าใกล้ขณะเครื่องเดิน',
+      'ពិនិត្យទីតាំង និងដំណើរការប៊ូតុងបញ្ឈប់បន្ទាន់ និងហាមដាក់ដៃ ឬខ្លួនជិតពេលម៉ាស៊ីនកំពុងដើរ។',
+      'Favqulodda to‘xtatish tugmasi/trosini tekshiring; mashina ishlayotganda qo‘l yoki tana yaqinlashtirmang.',
+    ],
+  ],
+  [
+    '회전체 말림 위험 면장갑·느슨한 작업복 착용 금지 및 전용 수공구 사용 철저',
+    [
+      'Do not wear cotton gloves or loose clothing near rotating parts; always use dedicated hand tools.',
+      'Cấm đeo găng tay vải, mặc quần áo rộng dễ bị cuốn vào bộ phận quay và luôn dùng dụng cụ chuyên dụng.',
+      '严禁佩戴易卷入旋转体的线手套及宽松工作服，严格使用专用手工工具。',
+      'ห้ามสวมถุงมือผ้าหรือเสื้อหลวมที่เสี่ยงถูกดึงเข้าจุดหมุน และใช้เครื่องมือเฉพาะทางทุกครั้ง',
+      'ហាមពាក់ស្រោមដៃក្រណាត់ ឬអាវរលុងជិតផ្នែកវិល ហើយត្រូវប្រើឧបករណ៍ដៃជំនាញជានិច្ច។',
+      'Aylanuvchi qismlar yonida ip qo‘lqop va keng kiyim kiymang; faqat maxsus qo‘l asboblaridan foydalaning.',
+    ],
+  ],
+
+  // =========================================================================
+  // 15. excavation_shoring (굴착·가시설·거푸집)
+  // =========================================================================
+  [
+    '굴착 깊이 1.5m 이상 시 지질에 맞는 굴착면 기울기 준수 또는 흙막이 지보공 우선 설치',
+    [
+      'For excavations ≥1.5m deep, maintain proper slope angle for the soil or install shoring first.',
+      'Khi đào sâu ≥1,5m phải tạo độ dốc phù hợp địa chất hoặc lắp hệ chống sạt lở đất trước.',
+      '开挖深度1.5m及以上时，必须按土质保持安全放坡或优先架设挡土支护。',
+      'เมื่อขุดลึกตั้งแต่ 1.5m ขึ้นไป ต้องทำลาดเอียงตามสภาพดินหรือติดตั้งค้ำยันกันดินพังก่อนเสมอ',
+      'ពេលជីកជម្រៅ ≥1.5m ត្រូវរក្សាជម្រាលសុវត្ថិភាពតាមប្រភេទដី ឬដំឡើងទម្រទប់ដីជាមុន។',
+      '1,5m va undan chuqur qazishda tuproqqa mos qiyalik qiling yoki avval tayanch qalqon o‘rnating.',
+    ],
+  ],
+  [
+    '작업 시작 전 및 우천·해빙 후 굴착면 균열·용수·지반 이완 상태 관리감독자 사전 점검',
+    [
+      'Have a supervisor inspect slopes for cracks, groundwater, or loose soil before work and after rain/thaw.',
+      'Quản lý kiểm tra trước vết nứt, nước ngầm, đất sụt lở tại vách đào trước khi làm và sau mưa/tan băng.',
+      '开工前及雨后、解冻后，由主管预先检查边坡裂缝、渗水及土体松动情况。',
+      'ให้หัวหน้างานตรวจรอยร้าว น้ำซึม และดินหลวมที่ผนังบ่อขุดก่อนเริ่มงานและหลังฝนตก/ดินละลาย',
+      'អ្នកគ្រប់គ្រងត្រូវពិនិត្យស្នាមប្រេះ ទឹកជ្រាប និងដីរលុងមុនចាប់ផ្តើមការងារ និងក្រោយភ្លៀង។',
+      'Ishdan oldin va yomg‘ir/erishdan so‘ng rahbar devordagi yoriq, suv sizishi va bo‘sh tuproqni tekshirsin.',
+    ],
+  ],
+  [
+    '굴착면 상부 가장자리 토사·장비·중량물 적재 금지 및 가시설 부재 임의 해체 엄금',
+    [
+      'Never stack soil, equipment, or heavy loads near trench edges, and never remove shoring members arbitrarily.',
+      'Cấm chất đất, máy móc, vật nặng sát mép hố đào và tuyệt đối không tự ý tháo thanh chống tạm.',
+      '严禁在基坑上沿堆放土方、设备或重物，严禁擅自拆除临时支护构件。',
+      'ห้ามกองดิน เครื่องจักร หรือของหนักใกล้ขอบบ่อขุด และห้ามถอดชิ้นส่วนค้ำยันเองโดยพลการ',
+      'ហាមគរដី គ្រឿងចក្រ ឬវត្ថុធ្ងន់ជិតមាត់រណ្តៅ និងហាមដោះគ្រឿងទម្របណ្តោះអាសន្នតាមចិត្ត។',
+      'Chuqur chetiga tuproq, texnika va og‘ir yuk qo‘ymang; tayanch qismlarini o‘zboshimchalik bilan yechmang.',
+    ],
+  ],
+  [
+    '거푸집·동바리 조립도 준수·수평연결재 고정 및 콘크리트 타설 시 편심하중 방지',
+    [
+      'Follow formwork/shoring assembly drawings, fix horizontal braces, and prevent eccentric loads during pouring.',
+      'Tuân thủ bản vẽ lắp cốp pha/cây chống, cố định thanh giằng ngang và tránh đổ bê tông lệch tải.',
+      '严格按模板及支撑搭设图施工，固定水平拉杆，浇筑混凝土时严防偏心荷载。',
+      'ปฏิบัติตามแบบประกอบแบบหล่อ/ค้ำยัน ยึดคานค้ำแนวนอน และป้องกันน้ำหนักเอียงขณะเทคอนกรีต',
+      'អនុវត្តតាមប្លង់ដំឡើងពុម្ព/ជន្ទល់ ភ្ជាប់ដែកទប់ផ្តេក និងការពារទម្ងន់ផ្អៀងពេលចាក់បេតុង។',
+      'Qolip/tayanch chizmasiga rioya qiling, gorizontal bog‘ichlarni mahkamlang va beton quyishda qiyshiq yukdan saqlaning.',
+    ],
+  ],
+
+  // =========================================================================
+  // 16. confined_space (밀폐공간)
+  // =========================================================================
+  [
+    '밀폐공간(탱크·맨홀·정화조·양생장) 출입 전 지정 측정자가 산소(18~23.5%)·유해가스 농도 측정',
+    [
+      'Have a designated tester measure O2 (18-23.5%) and toxic gases before entering tanks, manholes, or curing spaces.',
+      'Người đo được chỉ định phải đo nồng độ oxy (18~23,5%) và khí độc trước khi vào bồn, hố ga, khu dưỡng hộ.',
+      '进入密闭空间（储罐、窨井、化粪池、养护区）前由专人测量氧气(18~23.5%)及有害气体浓度。',
+      'ให้ผู้ตรวจที่กำหนดวัดค่าออกซิเจน (18-23.5%) และก๊าซพิษก่อนเข้าถัง บ่อพัก หรือเขตบ่มคอนกรีตทุกครั้ง',
+      'អ្នកវាស់កំណត់ត្រូវវាស់អុកស៊ីសែន (18-23.5%) និងឧស្ម័នពុលមុនចូលធុង អណ្តូងលូ ឬកន្លែងបិទជិត។',
+      'Yopiq joyga (bak, quduq) kirishdan oldin mas’ul xodim O2 (18-23,5%) va zaharli gazlarni o‘lchasin.',
+    ],
+  ],
+  [
+    '작업 전·작업 중 강제 급·배기 환기장치 지속 가동 및 적정공기 유지 상태 실시간 모니터링',
+    [
+      'Run forced supply/exhaust ventilation continuously before & during work and monitor safe air in real time.',
+      'Vận hành liên tục quạt cấp/hút gió cưỡng bức trước và trong khi làm, giám sát chất lượng không khí liên tục.',
+      '作业前及作业中持续开启强制送排风设备，实时监测合格空气状态。',
+      'เปิดพัดลมดูด-เป่าอากาศต่อเนื่องก่อนและระหว่างทำงาน พร้อมเฝ้าติดตามคุณภาพอากาศตลอดเวลา',
+      'បើកកង្ហារបញ្ចូល-បញ្ចេញខ្យល់ជាប់ជានិច្ចមុន និងពេលធ្វើការ ព្រមទាំងតាមដានខ្យល់ជាប្រចាំ។',
+      'Ishdan oldin va davomida majburiy shamollatishni uzluksiz ishlating hamda havoni real vaqtda nazorat qiling.',
+    ],
+  ],
+  [
+    '유해가스 잔류·환기 곤란 시 공기호흡기·송기마스크 필수 착용(방독마스크 대체 금지)',
+    [
+      'Wear SCBA or supplied-air respirators if toxic gas remains or ventilation is limited (never use cartridge masks).',
+      'Đeo bình khí thở/mặt nạ cấp khí khi còn khí độc hoặc khó thông gió (cấm dùng mặt nạ lọc bụi/phòng độc thay thế).',
+      '残留有害气体或通风困难时必须佩戴空气呼吸器/送气面罩（严禁用防毒面具替代）。',
+      'สวมเครื่องช่วยหายใจแบบถังอากาศหรือหน้ากากส่งอากาศเมื่อมีก๊าซตกค้าง (ห้ามใช้หน้ากากกรองแทน)',
+      'ពាក់ម៉ាសផ្គត់ផ្គង់ខ្យល់ ឬធុងអុកស៊ីសែនពេលមានឧស្ម័នពុល (ហាមប្រើម៉ាសចម្រោះជំនួស)។',
+      'Zaharli gaz qolsa yoki shamollatish qiyin bo‘lsa havo apparati/niqobini taqing (filtrli niqob taqiqlanadi).',
+    ],
+  ],
+  [
+    '외부 감시인 상시 배치, 출입 인원 점검 및 이상 발생 시 보호구 없이 단독 구조 진입 엄금',
+    [
+      'Station an outside watchperson, track headcount, and never enter alone without breathing gear to rescue.',
+      'Bố trí người canh bên ngoài, kiểm đếm người ra vào và cấm tự ý vào cứu hộ khi không có thiết bị thở.',
+      '外部专人全程监护并清点出入人数，遇险时严禁无呼吸防护独自施救。',
+      'จัดผู้เฝ้าระวังภายนอก เช็กจำนวนคนเข้าออก และห้ามเข้าไปช่วยคนเดียวโดยไม่มีชุดช่วยหายใจเด็ดขาด',
+      'មានអ្នកឃ្លាំមើលខាងក្រៅ រាប់ចំនួនអ្នកចេញចូល និងហាមចូលជួយដោយគ្មានឧបករណ៍ដកដង្ហើមជាដាច់ខាត។',
+      'Tashqarida kuzatuvchi qo‘ying, kiruvchilarni sanang va nafas himoyasisiz qutqarishga yolg‘iz kirmang.',
+    ],
+  ],
+
+  // =========================================================================
+  // 17. electrical (전기·감전)
+  // =========================================================================
+  [
+    '전기설비 점검·보수 전 전원 차단, 개폐기 잠금장치(LOTO)·통전금지 표지판 및 검전기 무전압 확인',
+    [
+      'Cut power, lock out switches (LOTO) with warning tags, and verify zero voltage with a tester before electrical work.',
+      'Ngắt nguồn điện, khóa cầu dao (LOTO), treo biển cấm đóng điện và dùng bút thử điện kiểm tra không còn điện.',
+      '电气检修前切断电源、对开关执行LOTO上锁并悬挂禁止合闸标牌，用验电器确认无电。',
+      'ตัดไฟ ล็อกสวิตช์ (LOTO) ติดป้ายห้ามสับไฟ และใช้เครื่องตรวจไฟยืนยันว่าไม่มีแรงดันก่อนทำงาน',
+      'ផ្តាច់ភ្លើង ចាក់សោឌីសង់ទ័រ (LOTO) ព្យួរស្លាកហាមបើកភ្លើង និងវាស់បញ្ជាក់ថាគ្មានចរន្តភ្លើង។',
+      'Elektr ishlaridan oldin tokni o‘chiring, LOTO qulfini osing va indikator bilan kuchlanish yo‘qligini tekshiring.',
+    ],
+  ],
+  [
+    '충전부 근접 작업 시 절연용 방호구 설치 및 해당 전압 정격 절연장갑·절연화·절연모 착용',
+    [
+      'Install insulating barriers near live parts and wear voltage-rated insulating gloves, boots, and helmet.',
+      'Lắp tấm chắn cách điện khi làm gần phần mang điện; mang găng tay, ủng, mũ cách điện đúng cấp điện áp.',
+      '临近带电体作业须装设绝缘遮蔽罩，并佩戴相应电压等级的绝缘手套、绝缘鞋及安全帽。',
+      'ติดตั้งแผ่นฉนวนป้องกันใกล้จุดมีไฟ และสวมถุงมือ รองเท้า หมวกฉนวนตามระดับแรงดันไฟฟ้า',
+      'ដាក់របាំងអ៊ីសូឡង់ជិតផ្នែកមានភ្លើង ហើយពាក់ស្រោមដៃ ស្បែកជើង និងមួកអ៊ីសូឡង់តាមកម្រិតវ៉ុល។',
+      'Tokli qismlar yonida izolyatsiya to‘sig‘ini o‘rnating hamda mos kuchlanishli qo‘lqop, etik va kaska kiying.',
+    ],
+  ],
+  [
+    '단락접지기구 설치로 잔류전하 방전 및 유자격자 외 고압 충전부 접근한계거리 엄수',
+    [
+      'Install short-circuit grounding to discharge residual charge and keep unqualified workers outside high-voltage clearance.',
+      'Lắp dây tiếp địa ngắn mạch để xả điện tích dư và giữ khoảng cách an toàn với phần cao áp cho người không có chuyên môn.',
+      '装设短路接地线释放残余电荷，非持证人员严守高压带电体安全距离。',
+      'ต่อสายดินลัดวงจรเพื่อคายประจุตกค้าง และห้ามผู้ไม่มีคุณสมบัติเข้าใกล้ระยะอันตรายไฟฟ้าแรงสูง',
+      'ដំឡើងខ្សែដីបញ្ចេញចរន្តសេសសល់ និងរក្សាចម្ងាយសុវត្ថិភាពពីចរន្តតង់ស្យុងខ្ពស់សម្រាប់អ្នកគ្មានជំនាញ។',
+      'Qoldiq zaryadni chiqarish uchun yerga ulang va malakasiz xodimlarni yuqori kuchlanishdan uzoq tuting.',
+    ],
+  ],
+  [
+    '젖은 손·습윤 장소 전기기계기구 취급 금지 및 누전차단기·접지 상태 작업 전 점검',
+    [
+      'Never handle electrical tools with wet hands or in damp areas; check GFCI/ELB and grounding before work.',
+      'Cấm chạm thiết bị điện khi tay ướt hoặc nơi ẩm ướt; kiểm tra aptomat chống giật (ELB) và tiếp địa trước khi làm.',
+      '严禁湿手或在潮湿场所操作电气工具，作业前检查漏电保护器与接地状态。',
+      'ห้ามจับเครื่องมือไฟฟ้าด้วยมือเปียกหรือในที่ชื้นแฉะ และตรวจเบรกเกอร์กันดูด (ELB) กับสายดินก่อนทำงาน',
+      'ហាមកាន់ឧបករណ៍អគ្គិសនីដោយដៃសើម ឬកន្លែងសើម និងពិនិត្យឌីសង់ទ័រការពារឆក់ និងខ្សែដីមុនធ្វើការ។',
+      'Nam qo‘l yoki zax joyda elektr asbob ishlatmang; ishdan oldin ELB avtomati va yerga ulanishni tekshiring.',
+    ],
+  ],
+
+  // =========================================================================
+  // Built-in Seed Cases (CON-001 ~ SVC-003) exact 1:1 entries
+  // =========================================================================
+  [
+    '비계 이동 시 작업자는 반드시 하부로 내려온 후 이동하고 작업 전 4개 바퀴 브레이크를 완전 고정',
+    [
+      'Climb down completely before moving scaffold; lock all 4 wheel brakes before work.',
+      'Phải xuống khỏi giàn giáo trước khi di chuyển và khóa chặt cả 4 phanh bánh xe.',
+      '移动脚手架前作业人员必须全部下架，作业前锁死全部4个轮刹。',
+      'ลงจากนั่งร้านก่อนเคลื่อนย้ายทุกครั้ง และล็อกเบรกล้อทั้ง 4 ล้อให้แน่นก่อนทำงาน',
+      'ត្រូវចុះពីរន្ទាជាមុនសិនមុននឹងរំកិល ហើយចាក់សោហ្វ្រាំងកង់ទាំង ៤ មុនធ្វើការ។',
+      'Havozani siljitishdan oldin albatta pastga tushing va ishdan oldin 4 g‘ildirak tormozini qulflang.',
+    ],
+  ],
+  [
+    '작업발판 4면 상·중간 안전난간(높이 90~120cm) 및 발끝막이판(10cm 이상) 상시 설치 유지',
+    [
+      'Keep guardrails (90-120cm) and toe-boards (≥10cm) installed on all 4 sides.',
+      'Luôn lắp đầy đủ lan can an toàn 4 phía (90~120cm) và tấm chắn chân (≥10cm).',
+      '作业平台四面全程保持安装安全护栏(90~120cm)及踢脚板(10cm以上)。',
+      'ติดตั้งราวกันตกทั้ง 4 ด้าน (90-120cm) และแผ่นกันของตก (≥10cm) ให้ครบถ้วนเสมอ',
+      'ត្រូវដំឡើងបង្កាន់ដៃសុវត្ថិភាពទាំង 4 ជ្រុង (90-120cm) និងក្តារទប់ជើង (≥10cm) ជានិច្ច។',
+      '4 tomonda xavfsizlik to‘siqlari (90-120sm) va oyoq taxtalarini (≥10sm) to‘liq o‘rnating.',
+    ],
+  ],
+  [
+    '비계 높이 2m 이상 또는 편심 하중 발생 구간은 아웃트리거(지지대) 전면 전개 후 수평 확인',
+    [
+      'Deploy outriggers firmly on level ground for scaffolds ≥2m or eccentric loads.',
+      'Mở rộng chân chống lật (outrigger) cố định chắc chắn khi giàn cao từ 2m trở lên.',
+      '脚手架高度2m及以上或偏心荷载区必须展开防倾倒支撑架并确认水平。',
+      'กางขาค้ำยันกันล้ม (Outrigger) ให้แนบพื้นเสมอกันเมื่อสูงตั้งแต่ 2m ขึ้นไป',
+      'ត្រូវពង្រីកជើងទ្រការពារដួលឲ្យជាប់នឹងដីសម្រាប់រន្ទាខ្ពស់ចាប់ពី 2m ឡើង។',
+      '2m dan baland havozalarda ag‘darilishga qarshi tayanchlarni yerga mahkamlab tekisligini tekshiring.',
+    ],
+  ],
+  [
+    '고소작업 시 안전모 턱끈 결속 및 안전대 부착설비 체결 상태 2인 1조 상호 점검 실시',
+    [
+      'Fasten helmet chinstrap and harness hook; cross-check in 2-person teams before ascending.',
+      'Cài quai mũ bảo hộ và móc dây an toàn; kiểm tra chéo theo nhóm 2 người.',
+      '高空作业系紧安全帽下颌带与安全带，落实2人1组互检。',
+      'รัดสายรัดคางหมวกนิรภัยและเกี่ยวเข็มขัดนิรภัย ตรวจเช็กคู่กัน 2 คน',
+      'ពាក់មួកសុវត្ថិភាពរឹតខ្សែចង្កា និងខ្សែក្រវាត់សុវត្ថិភាពដោយពិនិត្យគ្នា 2នាក់។',
+      'Kaska bog‘ichini taqing, himoya kamarini ulang va 2 kishi o‘zaro tekshiring.',
+    ],
+  ],
+  [
+    '깊이 1.5m 이상 굴착 시 지질별 적정 기울기 확보 또는 조립식 간이흙막이(트렌치박스 등) 선설치',
+    [
+      'Install shoring/trench boxes or keep safe slope angle for excavations ≥1.5m deep.',
+      'Hố đào sâu từ 1,5m trở lên phải lắp khung chống sạt lở hoặc tạo độ dốc an toàn.',
+      '开挖深度1.5m以上必须先装挡土支护或按规范放坡。',
+      'ขุดลึกเกิน 1.5m ต้องติดตั้งค้ำยันกันดินพังหรือทำลาดเอียงตามมาตรฐานก่อนลง',
+      'រណ្តៅជម្រៅលើស 1.5m ត្រូវដំឡើងទម្រទប់ដី ឬជីកជម្រាលសុវត្ថិភាពជាមុន។',
+      '1,5m dan chuqur qazishda tayanch qalqon o‘rnating yoki xavfsiz qiyalik qiling.',
+    ],
+  ],
+  [
+    '굴착면 상단으로부터 굴착 깊이 이상 이격하여 토사·자재 적치 및 중장비 접근 통제',
+    [
+      'Keep excavated soil, materials, and heavy equipment well away from trench edges.',
+      'Để đất đào, vật liệu và máy móc cách xa mép hố đào theo khoảng cách an toàn.',
+      '弃土、材料及重型机械必须远离坑边安全距离堆放与停靠。',
+      'กองดิน วัสดุ และเครื่องจักรหนักให้ห่างจากขอบบ่อขุดในระยะปลอดภัย',
+      'ត្រូវទុកដីជីក សម្ភារៈ និងគ្រឿងចក្រឲ្យឆ្ងាយពីមាត់រណ្តៅជីក។',
+      'Qazilgan tuproq, material va og‘ir texnikani chuqur chetidan uzoqroqda saqlang.',
+    ],
+  ],
+  [
+    '우천·해빙기·진동 작업 직후 관리감독자가 굴착면 균열·부석·용수 여부를 반드시 선점검',
+    [
+      'Inspect slopes for cracks, loose soil, or groundwater right after rain, thaw, or vibration.',
+      'Sau mưa hoặc rung chấn, quản lý phải kiểm tra vết nứt, rò nước trước khi làm.',
+      '雨后、解冻期或振动作业后，主管必须先排查边坡裂缝、松土与渗水。',
+      'หลังฝนตกหรือมีแรงสั่นสะเทือน ต้องตรวจรอยแตกและน้ำซึมที่ผนังดินก่อนเสมอ',
+      'ក្រោយភ្លៀង ត្រូវពិនិត្យស្នាមប្រេះ និងទឹកជ្រាបលើជញ្ជាំងដីមុនចូលធ្វើការ។',
+      'Yomg‘ir va tebranishdan so‘ng devorlardagi yoriq va suv sizishini tekshiring.',
+    ],
+  ],
+  [
+    '굴착부 내 상시 대피용 사다리(작업반경 15m 이내) 설치 및 상부 감시자 배치 후 진입',
+    [
+      'Place escape ladders inside trenches (within 15m) and assign a dedicated top spotter.',
+      'Đặt thang thoát hiểm trong hố đào (trong phạm vi 15m) và bố trí người cảnh giới phía trên.',
+      '基坑内15m以内设置逃生爬梯并安排坑上专职监护人员。',
+      'ติดตั้งบันไดหนีภัยในบ่อขุด (ภายใน 15m) และจัดผู้เฝ้าระวังด้านบนตลอดเวลา',
+      'ដាក់ជណ្តើរគេចខ្លួនក្នុងរណ្តៅ (ក្នុងចម្ងាយ 15m) និងមានអ្នកឃ្លាំមើលនៅខាងលើ។',
+      'Chuqur ichiga (15m ichida) chiqish narvoni qo‘ying va tepada kuzatuvchi tayinlang.',
+    ],
+  ],
+  [
+    '지붕 진입 전 모든 채광창·슬레이트 구간에 견고한 덮개 또는 전용 추락방지망(철망) 선설치',
+    [
+      'Install sturdy covers or dedicated safety nets over all skylights/slate before roof entry.',
+      'Lắp nắp che chắc chắn hoặc lưới chống rơi trên tất cả tấm lấy sáng trước khi lên mái.',
+      '上屋面前须在所有采光窗上方铺设坚固盖板或专用防坠网。',
+      'ติดตั้งฝาครอบแข็งแรงหรือตาข่ายกันตกคลุมแผ่นโปร่งแสงทุกจุดก่อนขึ้นหลังคา',
+      'ត្រូវដាក់គម្របរឹងមាំ ឬសំណាញ់ការពារធ្លាក់លើដំបូលពន្លឺទាំងអស់ជាមុន។',
+      'Tomga chiqishdan oldin barcha yorug‘lik oynalariga mustahkam qopqoq yoki to‘r o‘rnating.',
+    ],
+  ],
+  [
+    '지붕 이동 구간에는 폭 30cm 이상의 견고한 작업발판을 설치하고 발판 위로만 보행',
+    [
+      'Lay non-slip walkways at least 30cm wide and walk strictly on the boards.',
+      'Lắp ván đi chống trượt rộng tối thiểu 30cm và chỉ di chuyển trên ván.',
+      '屋面通行路径铺设宽度30cm以上防滑走道板，严禁板外行走。',
+      'วางแผ่นทางเดินกันลื่นกว้างอย่างน้อย 30cm และเดินบนแผ่นทางเดินเท่านั้น',
+      'ត្រូវក្រាលក្តារដើរទទឹងយ៉ាងតិច 30cm ហើយដើរតែលើក្តារប៉ុណ្ណោះ។',
+      'Kamida 30cm kenglikdagi sirpanmaydigan yurish taxtalarini qo‘ying va faqat ulardan yuring.',
+    ],
+  ],
+  [
+    '지붕 하부 추락방호망 설치를 원칙으로 하며, 설치 곤란 시 수평 구명줄 설치 후 안전대 상시 체결',
+    [
+      'Install under-roof fall nets or horizontal lifelines and stay clipped in at all times.',
+      'Lắp lưới chống rơi dưới mái hoặc dây cứu sinh ngang và móc dây an toàn liên tục.',
+      '屋面下方张挂安全平网，或架设水平生命绳全程系挂安全带。',
+      'ขึงตาข่ายกันตกใต้หลังคา หรือติดตั้งเชือกนิรภัยแนวนอนและเกี่ยวเข็มขัดตลอดเวลา',
+      'ដាក់សំណាញ់ការពារក្រោមដំបូល ឬខ្សែជួយជីវិត និងពាក់ខ្សែក្រវាត់សុវត្ថិភាពជានិច្ច។',
+      'Tom ostiga himoya to‘ri yoki gorizontal arqon torting va kamarni doim ulang.',
+    ],
+  ],
+  [
+    '지붕 가장자리 및 경사 구간에는 안전난간 또는 추락경고 표지를 설치하고 2인 1조 작업 실시',
+    [
+      'Place edge guardrails or warning markers and always work in 2-person teams.',
+      'Lắp lan can mép mái, biển cảnh báo và làm việc theo nhóm 2 người.',
+      '屋面临边设置护栏或警示标识，严格执行2人1组作业。',
+      'ติดตั้งราวกันตกขอบหลังคาและทำงานเป็นคู่ 2 คนเสมอ',
+      'ដាក់បង្កាន់ដៃគែមដំបូល និងធ្វើការជាគូ 2នាក់ជានិច្ច។',
+      'Tom chetiga to‘siq qo‘ying va ishni albatta 2 kishi bo‘lib bajaring.',
+    ],
+  ],
+  [
+    '가능한 갈탄·숯탄 사용을 배제하고 전기 열풍기 등 일산화탄소 미발생 양생 공법으로 대체',
+    [
+      'Replace charcoal heaters with electric heaters whenever possible to prevent CO gas.',
+      'Thay thế bếp than bằng máy sưởi điện để tránh phát sinh khí độc CO.',
+      '尽量以电热风机替代炭炉养护，从源头杜绝一氧化碳产生。',
+      'หลีกเลี่ยงเตาถ่านและเปลี่ยนเป็นเครื่องเป่าลมร้อนไฟฟ้าเพื่อป้องกันก๊าซ CO',
+      'ជៀសវាងការប្រើធ្យូងដុត ហើយប្តូរទៅម៉ាស៊ីនកំដៅអគ្គិសនីដើម្បីការពារឧស្ម័ន CO។',
+      'Is gazi (CO) chiqmasligi uchun ko‘mir pechi o‘rniga elektr isitkichdan foydalaning.',
+    ],
+  ],
+  [
+    '밀폐공간 출입 전·중 반드시 복합가스측정기로 산소 및 CO·H2S 농도를 측정·기록',
+    [
+      'Measure and record O2 (18-23.5%), CO, and H2S levels before and during entry.',
+      'Đo nồng độ oxy (18~23,5%) và khí CO/H2S trước và trong khi vào không gian kín.',
+      '进出前后必须使用复合气体检测仪测量并记录氧气及CO/H2S浓度。',
+      'ตรวจวัดและบันทึกค่าออกซิเจน (18-23.5%) และก๊าซ CO/H2S ก่อนและระหว่างเข้าทำงาน',
+      'វាស់កម្រិតអុកស៊ីសែន (18-23.5%) និង CO/H2S មុន និងពេលកំពុងចូល។',
+      'Kirishdan oldin va ish vaqtida kislorod (18-23,5%) va CO/H2S miqdorini o‘lchang.',
+    ],
+  ],
+  [
+    '출입 전 충분한 강제 환기를 실시하고 적정공기 미확보 시 송기마스크 착용 후 2인 1조 투입',
+    [
+      'Continuously ventilate with blowers; wear supplied-air respirators in 2-person teams if air is unsafe.',
+      'Thông gió cưỡng bức liên tục; đeo mặt nạ cấp khí và vào 2 người nếu không khí chưa đạt chuẩn.',
+      '持续机械强制通风，空气未达标时佩戴送风式呼吸器2人1组作业。',
+      'เปิดพัดลมระบายอากาศตลอดเวลา และสวมหน้ากากส่งอากาศเข้าเป็นคู่ 2 คนหากอากาศยังไม่ปลอดภัย',
+      'បើកកង្ហារបញ្ចេញខ្យល់ជានិច្ច និងពាក់ម៉ាសផ្គត់ផ្គង់ខ្យល់ 2នាក់បើខ្យល់មិនទាន់សុវត្ថិភាព។',
+      'Majburiy shamollatishni yoqing; havo xavfsiz bo‘lmasa havo beruvchi niqob bilan 2 kishi kiring.',
+    ],
+  ],
+  [
+    '밀폐공간 입구 출입금지 표지 부착, 외부 감시자 상시 배치 및 무전기·구조장비 비치',
+    [
+      'Post no-entry signs and station an outside spotter with radio & rescue gear.',
+      'Gắn biển cấm vào, bố trí người cảnh giới bên ngoài cùng bộ đàm và thiết bị cứu hộ.',
+      '入口悬挂禁止入内标识，外部专人监护并备齐对讲机与救援装备。',
+      'ติดป้ายห้ามเข้า จัดผู้เฝ้าระวังด้านนอกพร้อมวิทยุสื่อสารและอุปกรณ์กู้ภัย',
+      'ដាក់ស្លាកហាមចូល មានអ្នកឃ្លាំមើលខាងក្រៅ វិទ្យុទាក់ទង និងឧបករណ៍សង្គ្រោះ។',
+      'Kirish joyiga taqiq belgisini iling, tashqarida kuzatuvchi va qutqaruv jihozini tayyorlang.',
+    ],
+  ],
+  [
+    '청소·점검·수리·이물질 제거 시 반드시 주전원 차단 후 개인 자물쇠 잠금(LOTO) 및 표지판 부착',
+    [
+      'Shut OFF main power and apply personal Lock & Tag (LOTO) before cleaning, inspection, or repair.',
+      'Ngắt nguồn điện chính, khóa cá nhân (LOTO) và treo biển báo trước khi vệ sinh, sửa chữa.',
+      '清扫、检修、除异物前必须切断主电源并执行个人上锁挂牌(LOTO)。',
+      'ตัดไฟหลัก ล็อกกุญแจส่วนตัว (LOTO) และติดป้ายเตือนก่อนทำความสะอาดหรือซ่อมบำรุง',
+      'ផ្តាច់ភ្លើងមេ ចាក់សោផ្ទាល់ខ្លួន (LOTO) និងព្យួរស្លាកព្រមានមុនសម្អាត ឬជួសជុល។',
+      'Tozalash va ta’mirlashdan oldin asosiy elektrni o‘chiring hamda shaxsiy qulf (LOTO) osing.',
+    ],
+  ],
+  [
+    '컨베이어 풀리·롤러 물림점 전체에 완전 밀폐형 방호덮개 설치 및 개방 시 즉시 정지 인터록 적용',
+    [
+      'Keep full guards with safety interlocks over all pulley and roller pinch points.',
+      'Lắp nắp che kín có công tắc liên động tại mọi điểm kẹp của puly và con lăn.',
+      '皮带轮与滚筒咬合点全面安装密闭防护罩及开盖即停联锁装置。',
+      'ติดตั้งฝาครอบนิรภัยพร้อมสวิตช์อินเตอร์ล็อกปิดจุดหนีบของลูกกลิ้งและพูลเลย์ทั้งหมด',
+      'ដំឡើងគម្របការពារជិត និងប្រព័ន្ធឈប់ស្វ័យប្រវត្តិលើចំណុចកៀបទាំងអស់។',
+      'Barcha rolik va shkiv qisilish nuqtalariga blokirovkali himoya qopqog‘i o‘rnating.',
+    ],
+  ],
+  [
+    '컨베이어 전 구간에 작업자가 어느 위치에서도 당길 수 있는 비상정지 풀코드 스위치 설치·점검',
+    [
+      'Install and test emergency pull-cord stop switches along the entire conveyor.',
+      'Lắp đặt và kiểm tra dây kéo dừng khẩn cấp dọc theo toàn bộ băng tải.',
+      '输送机全线配备并定期点检拉绳式急停开关。',
+      'ติดตั้งและทดสอบสายดึงหยุดฉุกเฉินตลอดแนวสายพานลำเลียง',
+      'ដំឡើង និងពិនិត្យខ្សែទាញបញ្ឈប់បន្ទាន់តាមបណ្តោយខ្សែពានទាំងមូល។',
+      'Konveyer bo‘ylab favqulodda to‘xtatish troslarini o‘rnating va sinab turing.',
+    ],
+  ],
+  [
+    '회전체 작업 시 소매 밀착 착용 및 면장갑 착용 금지, 설비 가동 중 청소 절대 금지 교육 철저',
+    [
+      'Avoid loose sleeves and cotton gloves near rotating parts; never clean while running.',
+      'Không mặc áo rộng hay đeo găng tay vải gần bộ phận quay; cấm vệ sinh khi máy đang chạy.',
+      '严禁戴线手套或穿宽松袖口靠近旋转部位，严禁运转中清扫。',
+      'ห้ามสวมถุงมือผ้าหรือเสื้อหลวมใกล้จุดหมุน และห้ามทำความสะอาดขณะเครื่องทำงาน',
+      'ហាមពាក់ស្រោមដៃក្រណាត់ ឬអាវរលុងជិតផ្នែកវិល និងហាមសម្អាតពេលម៉ាស៊ីនកំពុងដើរ។',
+      'Aylanuvchi qismlar yonida keng yeng va ip qo‘lqop kiymang; ishlab turganda tozalamang.',
+    ],
+  ],
+  [
+    '사업장 내 보행자 전용 통로(방호울·바닥 도색)를 명확히 분리하고 지게차 구역 보행 출입 금지',
+    [
+      'Physically separate pedestrian lanes and prohibit walking inside forklift zones.',
+      'Phân tách rõ lối đi bộ bằng rào chắn/vạch sơn; cấm đi vào khu vực xe nâng hoạt động.',
+      '用护栏或划线明确区分人行通道，严禁行人进入叉车作业区。',
+      'แยกทางเดินเท้ากับทางรถโฟล์คลิฟท์ให้ชัดเจน ห้ามคนเดินเข้าเขตทำงานของรถ',
+      'បែងចែកផ្លូវថ្មើរជើងឲ្យច្បាស់ និងហាមដើរចូលតំបន់រថយន្តលើកទំនិញធ្វើការ។',
+      'Piyodalar yo‘lagini aniq ajrating va yuk ko‘targich hududiga kirishni taqiqlang.',
+    ],
+  ],
+  [
+    '지게차 전·후방 접근경고등(블루스팟/레드존), 후진 경보음, 후방카메라·감지기 설치 및 매일 점검',
+    [
+      'Inspect BlueSpot/RedZone lights, backup alarms, and rear cameras/sensors daily.',
+      'Kiểm tra hàng ngày đèn BlueSpot/RedZone, còi lùi và camera/cảm biến lùi.',
+      '每日点检蓝光/红区警示灯、倒车蜂鸣器及倒车影像感应器。',
+      'ตรวจไฟเตือน BlueSpot/RedZone เสียงเตือนถอยหลัง และกล้องมองหลังทุกวัน',
+      'ពិនិត្យភ្លើងព្រមាន BlueSpot/RedZone សំឡេងរោទិ៍ថយ និងកាមេរ៉ាជារៀងរាល់ថ្ងៃ។',
+      'BlueSpot/RedZone chiroqlari, orqa signal va kamerani har kuni tekshiring.',
+    ],
+  ],
+  [
+    '시야 확보 곤란 구간 및 교차로에서는 반드시 일단정지·경적 울림, 필요 시 전담 신호수 배치',
+    [
+      'Make a full stop and sound the horn at intersections; assign a spotter in blind spots.',
+      'Dừng hẳn và bấm còi tại ngã tư; bố trí người dẫn đường ở khu vực khuất tầm nhìn.',
+      '交叉路口必须一停二鸣笛三通过，视线受阻时安排专职引导员。',
+      'หยุดรถและบีบแตรทุกทางแยก และจัดคนให้สัญญาณในจุดอับสายตา',
+      'ឈប់ និងស៊ីផ្លេនៅផ្លូវប្រសព្វ ព្រមទាំងមានអ្នកផ្តល់សញ្ញានៅកន្លែងងងឹតភ្នែក។',
+      'Chorrahada to‘liq to‘xtab signal bering; ko‘rinmaydigan joyda yo‘l ko‘rsatuvchi qo‘ying.',
+    ],
+  ],
+  [
+    '지게차 운행 시 좌석 안전띠 상시 착용, 공장 내 제한속도 준수 및 포크 지상 15~20cm 유지 주행',
+    [
+      'Wear seatbelts at all times, obey speed limits, and keep forks 15-20cm off the floor.',
+      'Luôn thắt dây an toàn, tuân thủ tốc độ giới hạn và giữ càng nâng cách đất 15~20cm.',
+      '驾驶全程系好安全带、严守限速，行驶时货叉保持离地15~20cm。',
+      'คาดเข็มขัดนิรภัยทุกครั้ง จำกัดความเร็ว และยกงาสูงจากพื้น 15-20cm ขณะขับ',
+      'ពាក់ខ្សែក្រវាត់សុវត្ថិភាព គោរពល្បឿនកំណត់ និងរក្សាជើងលើកខ្ពស់ពីដី 15-20cm។',
+      'Xavfsizlik kamarini taqing, tezlikka rioya qiling va vilkani yerdan 15-20cm baland tuting.',
+    ],
+  ],
+  [
+    '고소작업대 탑승 중 어떠한 경우에도 난간을 밟고 올라서거나 발판·사다리를 추가 적치 금지',
+    [
+      'Never climb onto guardrails or place ladders/boxes inside the aerial lift basket.',
+      'Tuyệt đối không giẫm lên lan can hoặc đặt thêm thang, bục lên sàn xe nâng người.',
+      '高空作业车内严禁踩踏护栏或在平台内垫放梯子、垫块作业。',
+      'ห้ามเหยียบราวกันตกหรือวางบันไดเสริมบนกระเช้ารถกระเช้าไฟฟ้าโดยเด็ดขาด',
+      'ហាមជាន់លើបង្កាន់ដៃ ឬដាក់ជណ្តើរបន្ថែមលើកម្រាលរថយន្តលើកមនុស្សជាដាច់ខាត។',
+      'Hech qachon platforma to‘sig‘iga chiqmang va ichiga narvon yoki quti qo‘ymang.',
+    ],
+  ],
+  [
+    '탑승 즉시 작업대 내부 전용 부착고리에 안전대(안전블록)를 체결하고 안전모 턱끈 결속',
+    [
+      'Attach safety harness to the dedicated basket anchor and fasten helmet chinstrap immediately.',
+      'Móc dây an toàn vào điểm neo trong giỏ và cài chặt quai mũ bảo hộ ngay khi lên.',
+      '登车即刻将安全带系挂在平台专用挂点，并系紧安全帽下颌带。',
+      'เกี่ยวเข็มขัดนิรภัยเข้ากับจุดยึดภายในกระเช้าและรัดสายรัดคางหมวกนิรภัยทันที',
+      'ភ្ជាប់ខ្សែក្រវាត់សុវត្ថិភាពទៅកងក្នុងកន្ត្រក និងរឹតខ្សែមួកសុវត្ថិភាពភ្លាម។',
+      'Kamar ilgagini savat ichidagi maxsus halqaga ulang va kaska bog‘ichini mahkamlang.',
+    ],
+  ],
+  [
+    '과상승방지봉(리미트 스위치), 비상하강장치, 경사경보장치 작동 상태를 작업 전 매일 점검',
+    [
+      'Inspect anti-entrapment limit bars, emergency lowering, and tilt alarms daily before work.',
+      'Kiểm tra hàng ngày thanh chống kẹp trần, van hạ khẩn cấp và còi báo nghiêng.',
+      '每日点检防过升挤压装置、紧急下降阀及倾斜报警功能。',
+      'ตรวจเช็กอุปกรณ์กันหนีบด้านบน ระบบลดระดับฉุกเฉิน และสัญญาณเตือนเอียงทุกวัน',
+      'ពិនិត្យឧបករណ៍ការពារកៀបលើ ប្រព័ន្ធបន្ទាបបន្ទាន់ និងសញ្ញាព្រមានផ្អៀងរាល់ថ្ងៃ។',
+      'Haddan ziyod ko‘tarilishdan himoya, favqulodda tushirish va qiyalik signalini har kuni tekshiring.',
+    ],
+  ],
+  [
+    '하부 간섭으로 작업대 접근 불가 시 무리하게 작업하지 말고 굴절형(붐형) 고소작업대로 교체 투입',
+    [
+      'If blocked below, stop work and switch to an articulating boom lift instead of reaching out.',
+      'Khi bị vướng phía dưới, không với người mà chuyển sang xe nâng cần gập phù hợp.',
+      '下部设备阻碍无法靠近时，严禁探身作业，应更换曲臂式作业车。',
+      'หากเข้าไม่ถึงจุดซ่อม ห้ามเอื้อมตัวออกนอกราว ให้เปลี่ยนใช้รถกระเช้าแบบบูมพับ',
+      'បើមិនដល់កន្លែងជួសជុល ហាមលូកខ្លួនចេញ ត្រូវប្តូរទៅរថយន្តលើកដៃបត់វិញ។',
+      'Pastda to‘siq bo‘lsa, cho‘zilib ishlamang — bukiluvchi strelali ko‘targichga almashtiring.',
+    ],
+  ],
+  [
+    '사다리는 원칙적으로 이동 통로로만 사용하며, 불가피한 경작업은 높이 3.5m 이하·2인 1조·아웃트리거 부착 시 제한 허용',
+    [
+      'Use ladders for access only; light work up to 3.5m is allowed only with outriggers and 2-person support.',
+      'Ưu tiên dùng giàn làm việc; nếu bắt buộc dùng thang (≤3,5m) phải có chân chống và 2 người giữ.',
+      '梯子原则上仅作通道；确需轻作业须限高3.5m以下、2人1组并加装防倒支腿。',
+      'ใช้บันไดเพื่อขึ้นลงเท่านั้น หากจำเป็นต้องทำงานเบา (≤3.5m) ต้องมีขาค้ำและทำงานคู่ 2 คน',
+      'ប្រើជណ្តើរសម្រាប់ឡើងចុះប៉ុណ្ណោះ បើចាំបាច់កម្ពស់ ≤3.5m ត្រូវមានជើងទ្រ និង 2នាក់ទប់។',
+      'Narvondan faqat o‘tish uchun foydalaning; ≤3,5m yengil ishda 2 kishi va tayanch majburiy.',
+    ],
+  ],
+  [
+    'A형 사다리 최상단 발판과 그 하단 1단 발판은 절대 올라서지 않고, 높이 부족 시 이동식 작업대(말비계 등) 사용',
+    [
+      'Never stand on the top step or the step below it; switch to a work platform if height is insufficient.',
+      'Tuyệt đối không đứng lên bậc trên cùng và bậc kế tiếp của thang chữ A; chuyển sang giàn làm việc.',
+      '严禁站立在人字梯最顶层及次顶层踏板上，高度不足时改用移动工作台。',
+      'ห้ามยืนบนขั้นบนสุดและขั้นรองลงมาของบันไดทรง A ให้เปลี่ยนใช้นั่งร้านแทนหากความสูงไม่พอ',
+      'ហាមឈរលើកាំលើបំផុត និងកាំទីពីរពីលើនៃជណ្តើរអក្សរ A ត្រូវប្រើរន្ទាជំនួសបើមិនដល់។',
+      'A-shaklli narvonning eng yuqori va undan pastki pog‘onasiga aslo chiqmang; ish platformasidan foydalaning.',
+    ],
+  ],
+  [
+    '조명·전기 설비 교체 전 반드시 분전반 차단기 OFF·잠금 및 검전기로 무전압 확인 후 작업',
+    [
+      'Switch OFF and lock the breaker, then verify zero voltage with a tester before replacing lighting/electrical fixtures.',
+      'Ngắt aptomat tại tủ điện, khóa lại và dùng bút thử điện kiểm tra không còn điện trước khi thay đèn.',
+      '更换灯具或电气设备前必须断开配电箱断路器、上锁并用验电笔确认无电。',
+      'ปิดและล็อกเบรกเกอร์ที่ตู้ไฟ พร้อมใช้ไขควงวัดไฟตรวจว่าไม่มีไฟก่อนเปลี่ยนหลอดไฟทุกครั้ง',
+      'ផ្តាច់ឌីសង់ទ័រនៅទូភ្លើង ចាក់សោ និងប្រើឧបករណ៍វាស់ភ្លើងបញ្ជាក់ថាគ្មានចរន្តមុនប្តូរអំពូល។',
+      'Chiroq/elektr almashtirishdan oldin avtomatni o‘chiring, qulflang va indikator bilan tok yo‘qligini tekshiring.',
+    ],
+  ],
+  [
+    '높이 2m 미만 사다리 작업이라도 반드시 안전모(턱끈 결속)를 착용하고 바닥 미끄럼방지 조치 실시',
+    [
+      'Even below 2m, always wear a helmet with fastened chinstrap and prevent floor slipping.',
+      'Ngay cả dưới 2m vẫn phải đội mũ bảo hộ cài quai và chống trơn trượt sàn trước khi đặt thang.',
+      '即使2m以下梯子作业也须系紧安全帽下颌带，并做好地面防滑措施。',
+      'แม้ทำงานสูงไม่ถึง 2m ก็ต้องสวมหมวกนิรภัยรัดสายคางและป้องกันพื้นลื่นก่อนตั้งบันได',
+      'ទោះកម្ពស់ក្រោម 2m ក៏ត្រូវពាក់មួកសុវត្ថិភាពរឹតខ្សែចង្កា និងការពារកម្រាលរអិល។',
+      '2m dan past bo‘lsa ham kaska bog‘ichini taqing va pol sirpanishini oldini oling.',
+    ],
+  ],
+  [
+    '압축기·파쇄기 막힘 제거 및 청소 전 반드시 주전원 차단 + LOTO 잠금장치 체결 + 잔압 제거',
+    [
+      'Shut OFF main power, apply LOTO lock, and release residual hydraulic pressure before clearing jams.',
+      'Ngắt nguồn điện chính, khóa LOTO và xả áp suất dư trước khi xử lý kẹt hoặc vệ sinh.',
+      '处理卡料或清扫前必须切断主电源、执行LOTO上锁并释放残余压力。',
+      'ตัดไฟหลัก ล็อกกุญแจ LOTO และปล่อยแรงดันตกค้างก่อนแก้ไขของติดขัดทุกครั้ง',
+      'ផ្តាច់ភ្លើងមេ ចាក់សោ LOTO និងបញ្ចេញសម្ពាធសេសសល់មុនដោះសម្ភារៈជាប់។',
+      'Tiqilib qolgan chiqindini olishdan oldin tokni o‘chiring, LOTO qulflang va qoldiq bosimni tushiring.',
+    ],
+  ],
+  [
+    '투입구 점검문·덮개 개방 시 유압·구동 전원이 즉시 차단되는 안전인터록 장치 상시 유지',
+    [
+      'Keep hopper door safety interlocks working at all times; never bypass sensors.',
+      'Duy trì công tắc liên động cửa nạp tự ngắt nguồn hoạt động bình thường; cấm vô hiệu hóa cảm biến.',
+      '确保投料口检修门安全联锁完好，严禁屏蔽或短接传感器。',
+      'ดูแลสวิตช์อินเตอร์ล็อกฝาช่องป้อนให้ตัดไฟทันทีเสมอ ห้ามปิดหรือดัดแปลงเซ็นเซอร์',
+      'រក្សាប្រព័ន្ធឈប់ស្វ័យប្រវត្តិទ្វារមាត់ចាក់ឲ្យដំណើរការជានិច្ច ហាមបិទសេនស័រ។',
+      'Qopqoq blokirovkasini doim soz holda saqlang; sensorlarni aslo o‘chirmang.',
+    ],
+  ],
+  [
+    '투입구 주변 안전난간 및 비상정지장치 설치, 투입구 내부로 신체(손·발) 진입 절대 금지',
+    [
+      'Install guardrails & E-stops around hoppers; never put hands or feet inside.',
+      'Lắp lan can, nút dừng khẩn cấp quanh phễu nạp; tuyệt đối không đưa tay chân vào trong.',
+      '投料口周边设护栏与急停按钮，严禁将手脚伸入料斗内部。',
+      'ติดตั้งราวกันตกและปุ่มหยุดฉุกเฉิน ห้ามยื่นมือหรือเท้าเข้าในช่องป้อนเด็ดขาด',
+      'ដំឡើងបង្កាន់ដៃ និងប៊ូតុងបញ្ឈប់បន្ទាន់ ហាមលូកដៃ ឬជើងចូលក្នុងមាត់ចាក់។',
+      'Bunker atrofida to‘siq va favqulodda to‘xtatish tugmasi bo‘lsin; qo‘l-oyoq tiqmang.',
+    ],
+  ],
+  [
+    '이물질 제거 시 반드시 외부 안전구역에서 긴 전용 보조도구(갈고리·막대)를 사용하고 2인 1조 작업',
+    [
+      'Use long dedicated hooks/rods from outside the hazard zone and work in 2-person teams.',
+      'Đứng ngoài vùng nguy hiểm dùng móc dài chuyên dụng và làm việc theo nhóm 2 người.',
+      '站在外部安全区使用专用长钩处理卡料，并严格2人1组作业。',
+      'ใช้ตะขอด้ามยาวจากภายนอกเขตอันตราย และทำงานเป็นคู่ 2 คน',
+      'ប្រើទំពក់ដងវែងពីខាងក្រៅតំបន់គ្រោះថ្នាក់ និងធ្វើការជាគូ 2នាក់។',
+      'Xavfsiz tashqi hududdan uzun maxsus ilgak bilan va 2 kishi bo‘lib ishlang.',
+    ],
+  ],
+  [
+    '화물차 도크 후진 시 차량 뒤편 및 도크 하부 접근 절대 금지, 반드시 측면 안전위치에서 신호수 유도',
+    [
+      'Never stand behind reversing trucks or under docks; guide from a visible side safety zone.',
+      'Cấm đứng sau xe tải đang lùi hoặc dưới gầm dock; dẫn đường từ bên hông dễ thấy.',
+      '货车倒车靠台时严禁站在车后及月台下方，引导员须在侧面安全区指挥。',
+      'ห้ามยืนหลังรถบรรทุกขณะถอยเข้าชานชาลา ให้ยืนให้สัญญาณจากด้านข้างที่คนขับมองเห็น',
+      'ហាមឈរពីក្រោយឡានពេលថយក្រោយ ត្រូវឈរផ្តល់សញ្ញាពីចំហៀងដែលអ្នកបើកមើលឃើញ។',
+      'Orqaga yurayotgan yuk mashinasi orqasida turmang; haydovchiga ko‘rinadigan yon tomondan boshqaring.',
+    ],
+  ],
+  [
+    '접안 완료 → 시동 정지 → 바퀴 고임목 설치 → 도크레벨러 고정 확인 후에만 하역·지게차 진입 허용',
+    [
+      'Allow unloading/forklift entry only after full stop, engine OFF, wheel chocks placed, and dock locked.',
+      'Chỉ cho bốc xếp/xe nâng vào sau khi xe tải dừng hẳn, tắt máy, chèn bánh và khóa cầu dẫn.',
+      '确认停稳、熄火、垫好止轮木并锁定登车桥后，方可允许装卸及叉车进出。',
+      'เริ่มขนถ่ายได้เมื่อรถหยุดสนิท ดับเครื่อง วางหมอนหนุนล้อ และล็อกสะพานปรับระดับแล้ว',
+      'ចាប់ផ្តើមលើកទំនិញតែពេលឡានឈប់ស្ងៀម ពន្លត់ម៉ាស៊ីន ដាក់កំណល់កង់ និងចាក់សោស្ពាន។',
+      'To‘liq to‘xtab, dvigatel o‘chirilgach, tirgak qo‘yilib ko‘prik qulflangach yuklashni boshlang.',
+    ],
+  ],
+  [
+    '도크 내 지게차 이동선과 보행·검수 구역을 명확히 구획하고 전 직원 야간 고시인성 형광조끼 착용',
+    [
+      'Separate forklift paths from checking areas and wear high-visibility vests.',
+      'Tách biệt làn xe nâng với khu kiểm hàng và mặc áo phản quang khi làm việc.',
+      '明确区分叉车通道与理货区，全员穿戴高可视反光背心。',
+      'แยกทางเดินรถโฟล์คลิฟท์ออกจากจุดตรวจสินค้า และสวมเสื้อสะท้อนแสงทุกคน',
+      'បែងចែកផ្លូវរថយន្តលើកទំនិញពីកន្លែងពិនិត្យទំនិញ និងពាក់អាវចំណាំងផ្លាត។',
+      'Yuk ko‘targich yo‘lini tekshiruv zonasidan ajrating va nur qaytaruvchi nimcha kiying.',
+    ],
+  ],
+  [
+    '지게차 상하차 중 화물차 오발진 방지를 위해 운전자 대기실 지정 또는 차키 보관함 운영',
+    [
+      'Prevent accidental truck departure by collecting keys or designating driver wait areas.',
+      'Thu chìa khóa hoặc bố trí phòng chờ tài xế để tránh xe tải tự ý khởi hành.',
+      '实行司机候车室或钥匙暂管制度，防止装卸中货车误启动。',
+      'เก็บกุญแจรถหรือจัดห้องพักคนขับเพื่อป้องกันรถบรรทุกออกตัวโดยไม่ตั้งใจ',
+      'រក្សាសោឡាន ឬកំណត់កន្លែងរង់ចាំសម្រាប់អ្នកបើក ដើម្បីការពារឡានចេញដំណើរដោយចៃដន្យ។',
+      'Yuklash paytida mashina yurib ketmasligi uchun kalitni oling yoki haydovchini kutish xonasiga qo‘ying.',
+    ],
+  ],
+];
+
+/**
+ * 1:1 Korean worker slogan -> 6-language dictionary covering all 17 EQUIPMENT_PRIORITY_GUIDES,
+ * 10 built-in seed cases, and T01~T12 KOSHA template slogans.
+ */
+const SLOGAN_ENTRIES: ReadonlyArray<readonly [string, Lang6Tuple]> = [
+  // 17 EQUIPMENT_PRIORITY_GUIDES slogans
+  [
+    '바퀴 잠금! 아웃트리거 고정! 비계 위 사다리·탑승 이동 절대 금지!',
+    [
+      'Lock wheels! Fix outriggers! Never use ladders on scaffolds or move while aboard!',
+      'Khóa bánh xe! Cố định chân chống! Cấm đặt thang trên giàn hoặc di chuyển khi có người!',
+      '锁紧轮刹！固定支腿！严禁架上垫梯及带人移动！',
+      'ล็อกล้อ! ยึดขาค้ำ! ห้ามตั้งบันไดบนนั่งร้านหรือเลื่อนขณะมีคนอยู่!',
+      'ចាក់សោកង់! ភ្ជាប់ជើងទ្រ! ហាមដាក់ជណ្តើរលើរន្ទា ឬរំកិលពេលមានមនុស្ស!',
+      'G‘ildirakni qulflang! Tayanchlarni mahkamlang! Havozada narvon qo‘ymang va odam bilan siljitmang!',
+    ],
+  ],
+  [
+    '독립 구명줄 필수! 모서리 보호대 확인! 추락방지대 체결 후 하강!',
+    [
+      'Independent lifeline mandatory! Check edge guards! Clip rope-grab before descending!',
+      'Bắt buộc có dây cứu sinh độc lập! Kiểm tra đệm góc! Móc khóa chống rơi trước khi xuống!',
+      '必设独立生命绳！核查棱角护套！扣好防坠器再下降！',
+      'ต้องมีเชือกนิรภัยอิสระ! ตรวจแผ่นรองมุม! เกี่ยวตัวล็อกกันตกก่อนโรยตัว!',
+      'ត្រូវមានខ្សែជួយជីវិតដាច់ដោយឡែក! ពិនិត្យទ្រនាប់ជ្រុង! ភ្ជាប់ឧបករណ៍ទប់ធ្លាក់មុនចុះ!',
+      'Mustaqil qutqaruv arqoni shart! Qirra himoyasini tekshiring! Tushishdan oldin qulfni ulang!',
+    ],
+  ],
+  [
+    '벽이음 임의 해체 금지! 발판 고정·안전고리 상시 체결!',
+    [
+      'Never remove wall ties early! Secure platforms & stay clipped in at all times!',
+      'Cấm tự ý tháo thanh neo tường! Cố định sàn thao tác và móc dây an toàn liên tục!',
+      '严禁擅拆连墙件！紧固脚手板、全程系挂安全钩！',
+      'ห้ามถอดตัวยึดผนังก่อนกำหนด! ยึดแผ่นพื้นแน่นและเกี่ยวเข็มขัดนิรภัยตลอดเวลา!',
+      'ហាមដោះដែកភ្ជាប់ជញ្ជាំងតាមចិត្ត! ភ្ជាប់ក្តារជាន់ និងខ្សែក្រវាត់សុវត្ថិភាពជានិច្ច!',
+      'Devor bog‘lagichini o‘zboshimchalik bilan yechmang! Taxtani mahkamlang va kamarni doim ulang!',
+    ],
+  ],
+  [
+    '3.5m 이하 경작업만! 2인 1조·아웃트리거 고정! 최상부 탑승 금지!',
+    [
+      'Light work ≤3.5m only! 2-person team & outriggers! Never stand on top steps!',
+      'Chỉ việc nhẹ ≤3,5m! Nhóm 2 người & chân chống cố định! Cấm đứng bậc trên cùng!',
+      '仅限3.5m以下轻作业！2人1组·支腿固定！严禁站立顶层踏板！',
+      'งานเบา ≤3.5m เท่านั้น! คู่ 2 คนและขาค้ำแน่น! ห้ามยืนขั้นบนสุด!',
+      'ការងារស្រាល ≤3.5m ប៉ុណ្ណោះ! 2នាក់ និងជើងទ្រជាប់! ហាមឈរលើកាំលើបំផុត!',
+      'Faqat ≤3,5m yengil ish! 2 kishi va tayanch shart! Eng ustki pog‘onaga chiqmang!',
+    ],
+  ],
+  [
+    '과상승방지 정상 작동! 작업대 이탈 금지! 안전고리 전용 고리 체결!',
+    [
+      'Verify anti-entrapment! Stay inside the basket! Clip harness to dedicated anchor!',
+      'Kiểm tra chống nâng quá mức! Cấm rời khỏi giỏ! Móc dây an toàn vào móc chuyên dụng!',
+      '核查防过升装置！严禁离开平台！安全钩系挂专用挂点！',
+      'ตรวจระบบกันหนีบด้านบน! ห้ามออกจากกระเช้า! เกี่ยวเข็มขัดกับจุดยึดเฉพาะ!',
+      'ពិនិត្យប្រព័ន្ធការពារកៀបលើ! ហាមចេញពីកន្ត្រក! ភ្ជាប់ខ្សែក្រវាត់នឹងកងជំនាញ!',
+      'Haddan ziyod ko‘tarilish himoyasini tekshiring! Savatdan chiqmang! Kamarni maxsus halqaga ulang!',
+    ],
+  ],
+  [
+    '채광창 밟기 엄금! 폭 30cm 발판·덮개 확보 및 안전고리 체결!',
+    [
+      'Never step on skylights! Lay 30cm walkways, covers & clip your harness!',
+      'Cấm giẫm lên tấm lấy sáng! Đặt ván đi rộng 30cm, nắp che và móc dây an toàn!',
+      '严禁踩踏采光窗！铺设30cm走道板与盖板并系挂安全钩！',
+      'ห้ามเหยียบแผ่นโปร่งแสง! วางแผ่นทางเดินกว้าง 30cm ฝาครอบ และเกี่ยวเข็มขัดนิรภัย!',
+      'ហាមជាន់លើដំបូលពន្លឺ! ក្រាលក្តារទទឹង 30cm គម្រប និងភ្ជាប់ខ្សែក្រវាត់!',
+      'Yorug‘lik oynasini aslo bosmang! 30cm taxta, qopqoq va kamarni ta’minlang!',
+    ],
+  ],
+  [
+    '단부 안전난간·개구부 덮개 완전 고정! 안전고리 체결 후 작업!',
+    [
+      'Fix edge guardrails & opening covers tightly! Clip your harness before work!',
+      'Cố định chặt lan can mép sàn và nắp che lỗ mở! Móc dây an toàn trước khi làm!',
+      '临边护栏与孔洞盖板完全固定！系挂安全钩后再作业！',
+      'ยึดราวกันตกและฝาปิดช่องเปิดให้แน่น! เกี่ยวเข็มขัดนิรภัยก่อนเริ่มงาน!',
+      'ភ្ជាប់បង្កាន់ដៃគែម និងគម្របរន្ធឲ្យជាប់! ភ្ជាប់ខ្សែក្រវាត់សុវត្ថិភាពមុនធ្វើការ!',
+      'Chet to‘sig‘i va teshik qopqog‘ini mahkamlang! Ishdan oldin kamarni ulang!',
+    ],
+  ],
+  [
+    '보행자 통로 분리! 포크 탑승 금지! 사각지대 유도자·서행 필수!',
+    [
+      'Separate walkways! No riding on forks! Use a spotter & drive slowly in blind spots!',
+      'Tách riêng lối đi bộ! Cấm đứng lên càng xe nâng! Có người dẫn đường và chạy chậm ở điểm mù!',
+      '人车分流！严禁站立货叉！盲区必配引导员并低速慢行！',
+      'แยกทางเดินเท้า! ห้ามขึ้นยืนบนงา! จุดอับสายตาต้องมีผู้ให้สัญญาณและขับช้า!',
+      'បែងចែកផ្លូវថ្មើរជើង! ហាមជិះលើជើងលើក! តំបន់មើលមិនឃើញត្រូវមានអ្នកដឹកនាំ និងបើកយឺត!',
+      'Piyodalar yo‘lini ajrating! Vilkaga chiqmang! Ko‘rinmas zonada yo‘naltiruvchi va sekin harakat shart!',
+    ],
+  ],
+  [
+    '줄걸이 손상 사전 폐기! 인양물 하부 출입 금지! 신호수 통일 신호!',
+    [
+      'Discard damaged slings! Never enter under lifted loads! Follow unified spotter signals!',
+      'Loại bỏ ngay dây cẩu hỏng! Cấm vào dưới vật cẩu! Tuân thủ tín hiệu thống nhất của người chỉ huy!',
+      '受损吊具提前报废！严禁进入吊物下方！严格执行统一指挥信号！',
+      'ทิ้งสลิงชำรุดทันที! ห้ามเข้าใต้ของที่ยก! ปฏิบัติตามสัญญาณมาตรฐานของผู้ควบคุม!',
+      'បោះចោលខ្សែស្ទូចខូចជាមុន! ហាមចូលក្រោមសម្ភារៈស្ទូច! គោរពសញ្ញាឯកភាព!',
+      'Shikastlangan stroplarni tashlang! Yuk ostiga kirmang! Yagona signalga amal qiling!',
+    ],
+  ],
+  [
+    '우회전·후진 사각지대 출입 금지! 유도자 배치·고임목 체결 필수!',
+    [
+      'Stay out of right-turn & reversing blind spots! Use a spotter & wheel chocks every time!',
+      'Cấm vào điểm mù khi lùi/rẽ phải! Luôn có người dẫn đường và chèn bánh!',
+      '严禁进入倒车与右转盲区！专人指挥、熄火垫好止轮木！',
+      'ห้ามเข้าจุดอับสายตาขณะถอย/เลี้ยวขวา! ต้องมีผู้ให้สัญญาณและหนุนล้อทุกครั้ง!',
+      'ហាមចូលតំបន់មើលមិនឃើញពេលថយ/បត់ស្តាំ! ត្រូវមានអ្នកផ្តល់សញ្ញា និងដាក់កំណល់កង់!',
+      'O‘ngga burilish/orqaga yurish ko‘rinmas zonasiga kirmang! Yo‘naltiruvchi va tirgak shart!',
+    ],
+  ],
+  [
+    '굴착기 반경 출입 금지! 퀵커플러 안전핀 체결! 용도 외 사용 엄금!',
+    [
+      'Stay outside excavator swing radius! Lock quick-coupler pin! No unauthorized use!',
+      'Cấm vào bán kính máy xúc! Khóa chốt an toàn khớp nối nhanh! Cấm dùng sai mục đích!',
+      '严禁进入挖掘机回转半径！锁紧快换接头安全销！严禁违规使用！',
+      'ห้ามเข้าในรัศมีรถขุด! ล็อกสลักนิรภัยข้อต่อเร็ว! ห้ามใช้งานผิดประเภท!',
+      'ហាមចូលរង្វង់អេស្កាវ៉ាទ័រ! ចាក់សោម្ជុលសុវត្ថិភាព! ហាមប្រើខុសគោលដៅ!',
+      'Ekskavator radiusiga kirmang! Tez ulagich shtiftini qulflang! Boshqa maqsadda ishlatmang!',
+    ],
+  ],
+  [
+    '장비 작업반경 출입 금지! 후진 시 유도자 필수! 사각지대 접근 엄금!',
+    [
+      'Stay out of machinery work zones! Spotter required for reversing! Avoid blind spots!',
+      'Cấm vào bán kính máy thi công! Bắt buộc có người dẫn đường khi lùi! Tránh xa điểm mù!',
+      '严禁进入机械作业半径！倒车必配指挥员！严禁靠近盲区！',
+      'ห้ามเข้าในรัศมีเครื่องจักร! ถอยหลังต้องมีผู้ให้สัญญาณ! ห้ามเข้าจุดอับสายตา!',
+      'ហាមចូលរង្វង់គ្រឿងចក្រ! ថយក្រោយត្រូវមានអ្នកផ្តល់សញ្ញា! ហាមចូលតំបន់មើលមិនឃើញ!',
+      'Texnika ish radiusiga kirmang! Orqaga yurishda yo‘naltiruvchi shart! Ko‘rinmas zonadan uzoq turing!',
+    ],
+  ],
+  [
+    '방호장치 해제 금지! 금형 안엔 손 대신 집게와 안전블록!',
+    [
+      'Never disable guards! Use tongs and safety blocks inside dies—never bare hands!',
+      'Cấm tắt thiết bị bảo vệ! Dùng kẹp và khối an toàn trong khuôn—tuyệt đối không dùng tay!',
+      '严禁解除防护装置！模具内用长钳和安全垫块，绝不用手！',
+      'ห้ามปลดอุปกรณ์ป้องกัน! ใช้คีมและแท่งนิรภัยในแม่พิมพ์—ห้ามใช้มือเด็ดขาด!',
+      'ហាមបិទឧបករណ៍ការពារ! ប្រើដង្កៀប និងដុំសុវត្ថិភាពក្នុងពុម្ព ហាមប្រើដៃ!',
+      'Himoya qurilmasini o‘chirmang! Qolip ichida qo‘l emas, qisqich va Safety Block ishlating!',
+    ],
+  ],
+  [
+    '정비·청소 전 무조건 운전정지! 전원 차단·LOTO 확인 후 진입!',
+    [
+      'Always stop machines before cleaning or repair! Cut power & apply LOTO before entry!',
+      'Luôn dừng máy trước khi bảo dưỡng, vệ sinh! Ngắt điện và khóa LOTO trước khi vào!',
+      '检修清扫前一律停机！断电并确认LOTO上锁后再进入！',
+      'หยุดเครื่องทุกครั้งก่อนซ่อม/ทำความสะอาด! ตัดไฟและล็อก LOTO ก่อนเข้าเสมอ!',
+      'បញ្ឈប់ម៉ាស៊ីនជានិច្ចមុនជួសជុល/សម្អាត! ផ្តាច់ភ្លើង និងពិនិត្យ LOTO មុនចូល!',
+      'Ta’mirlash/tozalashdan oldin albatta to‘xtating! Elektrni o‘chirib LOTO qulflangach kiring!',
+    ],
+  ],
+  [
+    '기울기·흙막이 확보 전 굴착면 진입 금지! 상부 적재 엄금!',
+    [
+      'No trench entry without safe slope or shoring! Never stack loads near trench edges!',
+      'Cấm xuống hố đào khi chưa có độ dốc/chống vách! Cấm chất tải sát mép hố!',
+      '未落实放坡与支护严禁下坑！严禁坑边堆载！',
+      'ห้ามลงบ่อขุดก่อนทำลาดเอียงหรือค้ำยัน! ห้ามกองของใกล้ขอบบ่อ!',
+      'ហាមចូលរណ្តៅមុនមានជម្រាល ឬទម្រទប់ដី! ហាមគរសម្ភារៈលើមាត់រណ្តៅ!',
+      'Qiyalik/tayanchsiz chuqurga kirmang! Chuqur chetiga yuk qo‘ymang!',
+    ],
+  ],
+  [
+    '출입 전 농도 측정! 연속 환기! 공기호흡기 없이 구조 진입 금지!',
+    [
+      'Test gas before entry! Ventilate continuously! Never rescue without breathing gear!',
+      'Đo khí trước khi vào! Thông gió liên tục! Cấm vào cứu hộ không có bình thở!',
+      '进前必测气！持续通风！无空气呼吸器严禁施救！',
+      'วัดก๊าซก่อนเข้า! ระบายอากาศต่อเนื่อง! ห้ามเข้าช่วยโดยไม่มีถังอากาศ!',
+      'វាស់ឧស្ម័នមុនចូល! បញ្ចេញខ្យល់ជាប់! ហាមចូលជួយដោយគ្មានឧបករណ៍ដកដង្ហើម!',
+      'Kirishdan oldin gazni o‘lchang! Uzluksiz shamollating! Havo apparatisiz qutqarishga kirmang!',
+    ],
+  ],
+  [
+    '전원 차단! LOTO 잠금! 검전기 무전압 확인 전 접촉 절대 금지!',
+    [
+      'Cut power! Lock LOTO! Never touch before verifying zero voltage with a tester!',
+      'Ngắt nguồn! Khóa LOTO! Tuyệt đối không chạm trước khi thử không còn điện!',
+      '切断电源！LOTO上锁！未验电确认无电严禁接触！',
+      'ตัดไฟ! ล็อก LOTO! ห้ามสัมผัสก่อนใช้เครื่องตรวจยืนยันว่าไม่มีไฟ!',
+      'ផ្តាច់ភ្លើង! ចាក់សោ LOTO! ហាមប៉ះមុនវាស់បញ្ជាក់ថាគ្មានចរន្ត!',
+      'Tokni o‘chiring! LOTO qulflang! Indikator bilan tekshirmasdan aslo tegmang!',
+    ],
+  ],
+
+  // 10 Built-in seedCases slogans
+  [
+    '바퀴 잠그고! 난간 확인하고! 이동할 땐 무조건 내려온다!',
+    [
+      'Lock wheels! Check guardrails! Always climb down before moving!',
+      'Khóa bánh xe! Kiểm tra lan can! Luôn xuống dưới trước khi di chuyển giàn giáo!',
+      '锁紧脚轮！检查护栏！移动脚手架前必须先下来！',
+      'ล็อกล้อให้แน่น! ตรวจราวกันตก! ลงจากนั่งร้านทุกครั้งก่อนเคลื่อนย้าย!',
+      'ចាក់សោកង់! ពិនិត្យបង្កាន់ដៃ! ត្រូវចុះពីរន្ទាមុនពេលរំកិលជានិច្ច!',
+      'G‘ildiraklarni qulflang! To‘siqni tekshiring! Siljitishdan oldin pastga tushing!',
+    ],
+  ],
+  [
+    '흙막이 없는 굴착부 진입 금지! 비 온 뒤 사면 균열 먼저 확인!',
+    [
+      'No entry into unshored trenches! Check slope cracks after rain first!',
+      'Cấm vào hố đào không có chống vách! Kiểm tra vết nứt đất sau mưa trước!',
+      '无支护严禁下坑！雨后先查边坡裂缝与渗水！',
+      'ห้ามลงบ่อขุดที่ไม่มีค้ำยัน! ตรวจรอยร้าวดินหลังฝนตกก่อนทำงาน!',
+      'ហាមចូលរណ្តៅជីកគ្មានទម្រការពារ! ពិនិត្យស្នាមប្រេះដីក្រោយភ្លៀងជាមុន!',
+      'Mustahkamlanmagan chuqurga kirmang! Yomg‘irdan keyin yoriqlarni tekshiring!',
+    ],
+  ],
+  [
+    '채광창 절대 밟지 마라! 덮개·발판·안전대 없으면 지붕 출입 금지!',
+    [
+      'Never step on skylights! No roof entry without covers, walkways & harness!',
+      'Tuyệt đối không giẫm lên tấm lấy sáng! Không có nắp che, ván đi và dây an toàn thì cấm lên mái!',
+      '严禁踩踏采光瓦！无盖板、走道板、安全带禁止上屋面！',
+      'ห้ามเหยียบแผ่นโปร่งแสงเด็ดขาด! ไม่มีฝาครอบ ทางเดิน และเข็มขัดนิรภัย ห้ามขึ้นหลังคา!',
+      'ហាមជាន់លើដំបូលពន្លឺជាដាច់ខាត! គ្មានគម្រប ក្តារដើរ និងខ្សែក្រវាត់ ហាមឡើងដំបូល!',
+      'Yorug‘lik oynasini aslo bosmang! Qopqoq, yo‘lak va kamarsiz tomga chiqmang!',
+    ],
+  ],
+  [
+    '측정 없이 진입 없다! 환기·감시·송기마스크가 생명을 지킨다!',
+    [
+      'No entry without gas test! Ventilation, spotter & air-line mask save lives!',
+      'Không đo khí tuyệt đối không vào! Thông gió, người canh và mặt nạ cấp khí cứu mạng bạn!',
+      '不测气体严禁进入！通风、监护、送气面罩守护生命！',
+      'ไม่ตรวจวัดก๊าซ ห้ามเข้าเด็ดขาด! ระบายอากาศ ผู้เฝ้าระวัง และหน้ากากส่งอากาศช่วยชีวิต!',
+      'គ្មានការវាស់ឧស្ម័ន ហាមចូលជាដាច់ខាត! បញ្ចេញខ្យល់ អ្នកយាម និងម៉ាសខ្យល់ជួយជីវិត!',
+      'Gazni o‘lchamasdan kirmang! Shamollatish, kuzatuvchi va havo niqobi hayotni saqlaydi!',
+    ],
+  ],
+  [
+    '멈추지 않으면 손대지 마라! 전원 차단·잠금(LOTO)이 생명줄이다!',
+    [
+      'Never touch a running machine! Power OFF & LOTO is your lifeline!',
+      'Máy chưa dừng tuyệt đối không chạm tay! Ngắt nguồn và khóa LOTO là dây cứu sinh!',
+      '设备未停严禁伸手！断电上锁挂牌(LOTO)是保命线！',
+      'เครื่องไม่หยุด ห้ามเอามือแตะเด็ดขาด! ตัดไฟและล็อกกุญแจ (LOTO) คือสายช่วยชีวิต!',
+      'ម៉ាស៊ីនមិនឈប់ ហាមប៉ះជាដាច់ខាត! ផ្តាច់ភ្លើង និងចាក់សោ (LOTO) គឺជាខ្សែជីវិត!',
+      'To‘xtamagan mashinaga tegmang! Elektrni o‘chirish va LOTO qulfi hayotingiz garovidir!',
+    ],
+  ],
+  [
+    '보행자는 통로로! 지게차는 멈추고 확인 후 후진!',
+    [
+      'Pedestrians stay in walkways! Forklifts stop & check before reversing!',
+      'Người đi bộ đi đúng làn! Xe nâng dừng hẳn và quan sát kỹ trước khi lùi!',
+      '行人走专道！叉车倒车先停稳确认！',
+      'คนเดินในทางเดินเท้า! รถโฟล์คลิฟท์หยุดและตรวจให้แน่ใจก่อนถอยหลัง!',
+      'អ្នកដើរត្រូវដើរតាមផ្លូវថ្មើរជើង! រថយន្តលើកទំនិញត្រូវឈប់ និងពិនិត្យមុនថយក្រោយ!',
+      'Piyodalar faqat yo‘lakdan yursin! Yuk ko‘targich orqaga yurishdan oldin to‘xtab tekshirsin!',
+    ],
+  ],
+  [
+    '두 발은 바닥에! 안전대는 전용 고리에! 난간 밟기 절대 금지!',
+    [
+      'Both feet on the deck! Clip harness to anchor! Never stand on guardrails!',
+      'Hai chân đứng vững trên sàn! Móc dây an toàn vào móc chuyên dụng! Cấm trèo lên lan can!',
+      '双脚站稳底板！安全带挂专用环！严禁踩踏护栏！',
+      'ยืนสองเท้าบนพื้นกระเช้า! เกี่ยวเข็มขัดกับจุดยึด! ห้ามเหยียบราวกันตกเด็ดขาด!',
+      'ឈរជើងទាំងពីរលើកម្រាល! ភ្ជាប់ខ្សែក្រវាត់នឹងកង! ហាមជាន់លើបង្កាន់ដៃជាដាច់ខាត!',
+      'Ikki oyoq polda tursin! Kamarni maxsus ilgakka ulang! To‘siqqa aslo chiqmang!',
+    ],
+  ],
+  [
+    '사다리 맨 위는 절대 금지! 2인 1조·안전모·전원 차단부터!',
+    [
+      'Never stand on top ladder steps! Work in pairs, wear helmet & cut power first!',
+      'Cấm đứng bậc trên cùng của thang! Làm 2 người, đội mũ bảo hộ và ngắt điện trước!',
+      '严禁站立人字梯顶层！2人1组、戴安全帽、先断电验电！',
+      'ห้ามเหยียบขั้นบนสุดของบันได! ทำคู่ 2 คน สวมหมวกนิรภัย และตัดไฟก่อนเสมอ!',
+      'ហាមឈរលើកាំខាងលើបំផុតនៃជណ្តើរ! ធ្វើការ 2នាក់ ពាក់មួកសុវត្ថិភាព និងផ្តាច់ភ្លើងមុន!',
+      'Narvonning eng ustki pog‘onasiga chiqmang! 2 kishi ishlang, kaska kiying va tokni o‘chiring!',
+    ],
+  ],
+  [
+    '대기 상태는 멈춤이 아니다! 전원 차단·잠금 없이 투입구 접근 금지!',
+    [
+      'Standby is NOT stopped! No hopper access without power OFF & LOTO!',
+      'Chế độ chờ không phải là đã dừng! Cấm lại gần miệng nạp nếu chưa ngắt điện và khóa LOTO!',
+      '待机不等于停机！未断电上锁严禁接近投料口！',
+      'โหมดสแตนด์บายไม่ใช่เครื่องหยุด! ห้ามเข้าใกล้ช่องป้อนหากยังไม่ตัดไฟและล็อก LOTO!',
+      'ស្ថានភាពរង់ចាំមិនមែនឈប់ទេ! ហាមចូលជិតមាត់ចាក់សំរាមបើមិនទាន់ផ្តាច់ភ្លើង និង LOTO!',
+      'Kutish rejimi to‘xtash emas! Elektrni o‘chirib LOTO qulflamasdan bunker yaqiniga bormang!',
+    ],
+  ],
+  [
+    '차 뒤엔 서지 마라! 시동 끄고 고임목 확인 후 하역 시작!',
+    [
+      'Never stand behind a truck! Engine OFF & wheel chocks before loading!',
+      'Đừng đứng sau xe tải! Tắt máy và chèn bánh trước khi bốc xếp!',
+      '严禁站在车后！熄火垫好止轮木后再开始装卸！',
+      'ห้ามยืนหลังรถบรรทุก! ดับเครื่องและหนุนล้อให้เรียบร้อยก่อนขนถ่าย!',
+      'ហាមឈរពីក្រោយឡានដឹកទំនិញ! ពន្លត់ម៉ាស៊ីន និងដាក់កំណល់កង់មុនលើកទំនិញ!',
+      'Yuk mashinasi orqasida turmang! Dvigatelni o‘chirib g‘ildirak tagiga tirgak qo‘ying!',
+    ],
+  ],
+
+  // KOSHA Template T01~T12 generic slogans (for general API cases without specific equipment profile)
+  [
+    '발판 확보! 난간 설치! 안전고리 체결 전 고소작업 금지!',
+    [
+      'Secure platforms! Install guardrails! Clip your harness before work at height!',
+      'Đảm bảo sàn thao tác! Lắp lan can! Không làm việc trên cao khi chưa móc dây an toàn!',
+      '搭稳平台！装好护栏！未挂安全钩严禁高空作业！',
+      'จัดพื้นทำงานให้มั่นคง! ติดตั้งราวกันตก! เกี่ยวเข็มขัดนิรภัยก่อนทำงานที่สูง!',
+      'ធានាក្តារជាន់! ដំឡើងបង្កាន់ដៃ! ហាមធ្វើការលើទីខ្ពស់មុនភ្ជាប់ខ្សែក្រវាត់!',
+      'Platformani mustahkamlang! To‘siq o‘rnating! Kamarni ulamasdan balandlikda ishlamang!',
+    ],
+  ],
+  [
+    '멈추고! 잠그고! 확인한 뒤에 손대자! (LOTO 필수)',
+    [
+      'Stop it! Lock it! Verify before touching! (LOTO required)',
+      'Dừng máy! Khóa lại! Kiểm tra xong mới chạm tay! (Bắt buộc LOTO)',
+      '停机！上锁！确认无误再动手！（LOTO必须）',
+      'หยุด! ล็อก! ตรวจให้แน่ใจก่อนลงมือ! (ต้องทำ LOTO)',
+      'បញ្ឈប់! ចាក់សោ! ពិនិត្យមុនប៉ះ! (ចាំបាច់ LOTO)',
+      'To‘xtating! Qulflang! Tekshirgandan keyingina teging! (LOTO shart)',
+    ],
+  ],
+  [
+    '상부 장애물 확인! 장비 가동 반경 신체 접근 절대 금지!',
+    [
+      'Check overhead obstacles! Keep body out of equipment operating radius!',
+      'Kiểm tra vật cản phía trên! Tuyệt đối không đưa cơ thể vào bán kính máy hoạt động!',
+      '核查上部障碍物！严禁身体进入设备运转半径！',
+      'ตรวจสิ่งกีดขวางด้านบน! ห้ามนำร่างกายเข้าในรัศมีเครื่องจักรทำงาน!',
+      'ពិនិត្យឧបសគ្គខាងលើ! ហាមដាក់ខ្លួនចូលក្នុងរង្វង់គ្រឿងចក្រ!',
+      'Yuqori to‘siqlarni tekshiring! Tanangizni uskuna ish radiusiga yaqinlashtirmang!',
+    ],
+  ],
+  [
+    '장비 반경 접근 금지! 사람과 차의 길을 확실히 나누자!',
+    [
+      'Stay out of equipment radius! Clearly separate people from vehicles!',
+      'Cấm vào bán kính thiết bị! Tách bạch rõ đường người và đường xe!',
+      '严禁靠近设备半径！人车通道务必彻底分离！',
+      'ห้ามเข้าใกล้รัศมีเครื่องจักร! แยกทางคนกับทางรถให้ชัดเจน!',
+      'ហាមចូលរង្វង់គ្រឿងចក្រ! បែងចែកផ្លូវមនុស្ស និងផ្លូវឡានឲ្យច្បាស់!',
+      'Texnika radiusiga kirmang! Piyoda va transport yo‘lini aniq ajrating!',
+    ],
+  ],
+  [
+    '중량물 하부·전도 반경 출입 금지! 기울면 즉시 대피!',
+    [
+      'Stay out from under heavy loads & tipping zones! Evacuate immediately if tilting!',
+      'Cấm vào dưới vật nặng và vùng có thể đổ! Thấy nghiêng phải tránh ngay lập tức!',
+      '严禁进入重物下方及倾倒半径！遇倾斜立即撤离！',
+      'ห้ามเข้าใต้ของหนักและเขตรัศมีล้ม! หากเอียงให้รีบหลบทันที!',
+      'ហាមចូលក្រោមវត្ថុធ្ងន់ និងតំបន់ដួល! បើផ្អៀងត្រូវគេចភ្លាម!',
+      'Og‘ir yuk osti va ag‘darilish zonasiga kirmang! Og‘ib ketsa darhol qoching!',
+    ],
+  ],
+  [
+    '흙막이 없이 굴착 진입 금지! 상·하 동시작업 절대 금지!',
+    [
+      'No trench entry without shoring! Never work simultaneously above and below!',
+      'Cấm vào hố đào không chống vách! Tuyệt đối không làm việc đồng thời trên-dưới!',
+      '无支护严禁进入基坑！严禁上下同时作业！',
+      'ห้ามลงบ่อขุดที่ไม่มีค้ำยัน! ห้ามทำงานพร้อมกันทั้งบนและล่าง!',
+      'ហាមចូលរណ្តៅគ្មានទម្រ! ហាមធ្វើការលើ-ក្រោមក្នុងពេលតែមួយ!',
+      'Tayanchsiz chuqurga kirmang! Tepada va pastda bir vaqtda ishlamang!',
+    ],
+  ],
+  [
+    '장비 투하 중 하부 진입 금지! 상·하 동시작업 절대 엄금!',
+    [
+      'Never enter below during equipment dumping! No simultaneous upper/lower work!',
+      'Cấm vào phía dưới khi máy đang đổ đất! Nghiêm cấm làm việc đồng thời trên-dưới!',
+      '设备卸土时严禁进入下方！严禁上下交叉同时作业！',
+      'ห้ามเข้าด้านล่างขณะเครื่องจักรเทดิน! ห้ามทำงานบน-ล่างพร้อมกันเด็ดขาด!',
+      'ហាមចូលខាងក្រោមពេលគ្រឿងចក្រចាក់ដី! ហាមធ្វើការលើ-ក្រោមព្រមគ្នា!',
+      'Texnika tuproq to‘kayotganda pastga kirmang! Tepa-pastda bir vaqtda ishlamang!',
+    ],
+  ],
+  [
+    '달기구 사전 점검! 인양물 하부·와이어 반경 출입 금지!',
+    [
+      'Inspect rigging gear first! Stay out from under lifted loads & wire snap zones!',
+      'Kiểm tra thiết bị cẩu trước! Cấm vào dưới vật cẩu và vùng dây cáp bật!',
+      '吊具提前点检！严禁进入吊物下方及钢丝绳弹射半径！',
+      'ตรวจอุปกรณ์ยกก่อน! ห้ามเข้าใต้ของที่ยกและรัศมีสลิงดีด!',
+      'ពិនិត្យឧបករណ៍ស្ទូចជាមុន! ហាមចូលក្រោមសម្ភារៈស្ទូច និងរង្វង់ខ្សែកាប!',
+      'Ko‘tarish jihozlarini oldindan tekshiring! Yuk osti va tros radiusiga kirmang!',
+    ],
+  ],
+  [
+    '상·하 동시작업 금지! 낙하·비래 위험 반경 출입 통제!',
+    [
+      'No simultaneous upper/lower work! Keep out of falling & flying object zones!',
+      'Cấm làm việc đồng thời trên-dưới! Kiểm soát chặt vùng vật rơi và bắn văng!',
+      '严禁上下同时作业！严格管控高空坠物及飞溅风险区！',
+      'ห้ามทำงานบน-ล่างพร้อมกัน! กั้นเขตอันตรายของตกและกระเด็น!',
+      'ហាមធ្វើការលើ-ក្រោមព្រមគ្នា! ហាមចូលតំបន់គ្រោះថ្នាក់វត្ថុធ្លាក់ ឬខ្ទាត!',
+      'Tepa-pastda bir vaqtda ishlamang! Tushuvchi va uchuvchi jismlar zonasini yoping!',
+    ],
+  ],
+  [
+    '화기·인화물 동시 작업 절대 금지! 설비 개방 전 잔압·고온 확인!',
+    [
+      'Never combine hot work with flammables! Check residual pressure & heat before opening!',
+      'Tuyệt đối không làm việc phát lửa gần chất dễ cháy! Kiểm tra áp suất dư và nhiệt trước khi mở!',
+      '严禁动火与易燃物同时作业！开盖前必查残压与高温！',
+      'ห้ามทำงานมีประกายไฟใกล้สารไวไฟ! ตรวจแรงดันค้างและความร้อนก่อนเปิดอุปกรณ์!',
+      'ហាមធ្វើការផ្សារជិតសារធាតុងាយឆេះ! ពិនិត្យសម្ពាធសេសសល់ និងកម្តៅមុនបើក!',
+      'Olovli ishni yonuvchan moddalar bilan birga qilmang! Ochishdan oldin bosim va issiqlikni tekshiring!',
+    ],
+  ],
+  [
+    '전원 차단! 검전 확인! 절연 보호구 없이 충전부 접근 금지!',
+    [
+      'Cut power! Verify zero voltage! Never approach live parts without insulated PPE!',
+      'Ngắt điện! Kiểm tra không còn điện! Cấm lại gần phần mang điện không có đồ bảo hộ cách điện!',
+      '切断电源！验电确认！无绝缘护具严禁靠近带电体！',
+      'ตัดไฟ! ตรวจว่าไม่มีไฟ! ห้ามเข้าใกล้จุดมีไฟโดยไม่มีอุปกรณ์ฉนวนป้องกัน!',
+      'ផ្តាច់ភ្លើង! វាស់បញ្ជាក់គ្មានចរន្ត! ហាមចូលជិតផ្នែកមានភ្លើងគ្មានឧបករណ៍អ៊ីសូឡង់!',
+      'Tokni o‘chiring! Kuchlanish yo‘qligini tekshiring! Izolyatsiya vositasisiz yaqinlashmang!',
+    ],
+  ],
+  [
+    '측정하고! 환기하고! 감시인 없으면 밀폐공간 출입 금지!',
+    [
+      'Test gas! Ventilate! Never enter a confined space without an outside watchperson!',
+      'Đo khí! Thông gió! Không có người cảnh giới tuyệt đối không vào không gian kín!',
+      '先测气！再通风！无外部监护人严禁进入密闭空间！',
+      'ตรวจวัดก๊าซ! ระบายอากาศ! ไม่มีผู้เฝ้าระวังห้ามเข้าที่อับอากาศเด็ดขาด!',
+      'វាស់ឧស្ម័ន! បញ្ចេញខ្យល់! គ្មានអ្នកឃ្លាំមើលហាមចូលកន្លែងបិទជិត!',
+      'Gazni o‘lchang! Shamollating! Kuzatuvchisiz yopiq joyga aslo kirmang!',
+    ],
+  ],
+];
+
+const MEASURE_TRANSLATION_MAP = buildLookupMap(MEASURE_ENTRIES);
+const SLOGAN_TRANSLATION_MAP = buildLookupMap(SLOGAN_ENTRIES);
 
 /**
  * Seasonal 1-line warning translations (Zero API).
@@ -1093,19 +1824,56 @@ const SEASONAL_TRANSLATIONS: Record<
   },
 };
 
+/**
+ * Looks up a verified 1:1 foreign translation for an exact Korean preventive measure sentence.
+ * Returns `null` for inline-edited, newly added, or unique KOSHA API sentences to prevent mistranslation.
+ */
+export function translateMeasureVerbatim(
+  koMeasure: string,
+  lang: ForeignLanguageCode
+): string | null {
+  if (lang === 'none') return null;
+  const key = normalizeKoKey(koMeasure);
+  if (!key) return null;
+  const tuple = MEASURE_TRANSLATION_MAP.get(key);
+  if (!tuple) return null;
+  return tuple[LANG_INDEX[lang]] ?? null;
+}
+
+/**
+ * Looks up a verified 1:1 foreign translation for an exact Korean worker slogan.
+ * Returns `null` if unmatched so wrong-equipment slogans are never displayed.
+ */
+export function translateSloganVerbatim(
+  koSlogan: string,
+  lang: ForeignLanguageCode
+): string | null {
+  if (lang === 'none') return null;
+  const key = normalizeKoKey(koSlogan);
+  if (!key) return null;
+  const tuple = SLOGAN_TRANSLATION_MAP.get(key);
+  if (!tuple) return null;
+  return tuple[LANG_INDEX[lang]] ?? null;
+}
+
 export function getCaseTranslations(
   accidentCase: AccidentCase,
   lang: ForeignLanguageCode
 ): CaseTranslationPack | null {
   if (lang === 'none') return null;
-  const exact = CASE_TRANSLATIONS[accidentCase.id]?.[lang];
-  if (exact) return exact;
-  const equipKey = resolveEquipmentFallbackKey(accidentCase);
-  if (equipKey) {
-    return EQUIPMENT_FALLBACK_TRANSLATIONS[equipKey][lang] ?? null;
-  }
-  const key = resolveHazardFallbackKey(accidentCase.hazard_type);
-  return HAZARD_FALLBACK_TRANSLATIONS[key]?.[lang] ?? null;
+  const koMeasures = accidentCase.preventive_measures || [];
+  const measures = koMeasures.map((m) => translateMeasureVerbatim(m, lang));
+  const matchedMeasureCount = measures.filter((t): t is string => Boolean(t)).length;
+  const totalMeasureCount = koMeasures.length;
+  const slogan = translateSloganVerbatim(accidentCase.worker_slogan || '', lang);
+
+  return {
+    slogan,
+    measures,
+    matchedMeasureCount,
+    totalMeasureCount,
+    hasPartialOrSkippedMeasures: totalMeasureCount > 0 && matchedMeasureCount < totalMeasureCount,
+  };
 }
 
 export function getSeasonalTranslation(

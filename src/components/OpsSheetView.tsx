@@ -34,6 +34,7 @@ import { SEASONAL_RISKS } from '../data/seasonalRisks';
 import {
   fitFactualOverviewForA4,
   formatCrossProcessSummaryVerbatim,
+  formatDynamicKytQuestion,
   formatSourceHeaderBadge,
   getCaseOverviewVerbatim,
   getCrossProcessSourceBadge,
@@ -474,14 +475,17 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                     >
                       {measure}
                     </p>
-                    {translations && translations.measures[idx] && (
-                      <p
-                        className="text-[9px] font-medium leading-tight mt-0.5"
-                        style={{ color: inkSaver ? '#334155' : theme.accentTextHex }}
-                      >
-                        {translations.measures[idx]}
-                      </p>
-                    )}
+                    {(() => {
+                      const measureTrans = translations?.measures[idx] ?? null;
+                      return measureTrans ? (
+                        <p
+                          className="text-[9px] font-medium leading-tight mt-0.5"
+                          style={{ color: inkSaver ? '#334155' : theme.accentTextHex }}
+                        >
+                          {measureTrans}
+                        </p>
+                      ) : null;
+                    })()}
                   </div>
                 )}
               </div>
@@ -514,6 +518,15 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
             </div>
           );
         })}
+        {translations?.hasPartialOrSkippedMeasures && (
+          <p
+            data-export-hide="true"
+            className="no-print col-span-2 text-[8.8px] text-slate-500 font-medium leading-tight pt-0.5 flex items-center gap-1"
+          >
+            <Globe className="w-2.5 h-2.5 shrink-0 text-slate-400" />
+            <span>표준 안전조치만 자동 번역 · 수정/원문 고유 문구는 오역 방지 위해 한국어 유지</span>
+          </p>
+        )}
       </div>
     );
 
@@ -632,7 +645,9 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
       // 2) 위험예지 KYT 퀴즈형: Read-Only 발생원인 압축 바 + 단일 통합 KYT 질문/정답(편집 가능 안전조치)
       //    (하단 중복 안전조치 그리드 제거로 텍스트 이중 중복 0건 + 인라인 편집 100% 연동)
       if (isKytQuiz) {
-        const blankCount = Math.min(4, Math.max(3, c.preventive_measures.length));
+        const measureCount = Math.max(1, c.preventive_measures.length);
+        const blankCount = Math.min(6, measureCount);
+        const dynamicKytQuestion = formatDynamicKytQuestion(c.kyt_quiz.question, measureCount);
         return (
           <div className="space-y-1.5">
             {renderCompactLockedCauseStrip()}
@@ -708,7 +723,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
               </div>
 
               <p className="text-[11px] font-bold text-slate-950 leading-snug keep-all">
-                Q. {c.kyt_quiz.question}
+                Q. {dynamicKytQuestion}
               </p>
 
               <div
@@ -956,7 +971,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
           </div>
           <div className="rounded-md border border-slate-300 bg-slate-50 px-3 py-1.5 flex items-center justify-between gap-3 keep-all">
             <p className="text-[10.4px] font-bold text-slate-900 leading-snug">
-              Q. {c.kyt_quiz.question}
+              Q. {formatDynamicKytQuestion(c.kyt_quiz.question, Math.max(1, c.preventive_measures.length))}
             </p>
             <span className="shrink-0 text-[9.5px] font-bold text-slate-800 bg-white border border-slate-300 rounded px-2 py-0.5">
               작업 전 구두 확인
@@ -1491,7 +1506,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                 inkSaver ? 'text-slate-600' : 'text-white/85'
               }`}
             >
-              작업 전 근로자 다짐 구호 (다 함께 복창){translations ? ` · ${langLabel}` : ''}
+              작업 전 근로자 다짐 구호 (다 함께 복창){translations?.slogan ? ` · ${langLabel}` : ''}
             </span>
             <p
               className={`${
@@ -1500,7 +1515,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
             >
               “{c.worker_slogan}”
             </p>
-            {translations && (
+            {translations?.slogan && (
               <p
                 className={`text-[9.8px] font-semibold leading-tight mt-0.5 ${
                   inkSaver ? 'text-slate-700' : 'text-amber-100'

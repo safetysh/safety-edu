@@ -321,10 +321,10 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                     inkSaver ? 'text-slate-600' : 'text-amber-300'
                   }`}
                 >
-                  오늘의 현장 안전구호 {translations ? `· ${langLabel}` : ''}
+                  오늘의 현장 안전구호 {translations?.slogan ? `· ${langLabel}` : ''}
                 </span>
                 <p className="text-[14px] font-extrabold leading-snug">“{c.worker_slogan}”</p>
-                {translations && (
+                {translations?.slogan && (
                   <p className={`text-[11px] font-semibold leading-snug mt-1 ${inkSaver ? 'text-slate-700' : 'text-amber-200'}`}>
                     {translations.slogan}
                   </p>
@@ -468,7 +468,7 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                   최우선 예방수칙 ({measuresSourceTag})
                 </span>
                 <p className="text-[11.2px] font-bold leading-snug">{c.preventive_measures[0]}</p>
-                {translations && (
+                {translations?.measures[0] && (
                   <p className="text-[10px] text-slate-300 leading-snug mt-1">
                     {translations.measures[0]}
                   </p>
@@ -546,7 +546,7 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                 style={{ backgroundColor: accentHex }}
               >
                 <p className="text-[12px] font-extrabold leading-snug">“{c.worker_slogan}”</p>
-                {translations && (
+                {translations?.slogan && (
                   <p className="text-[10px] font-semibold text-white/90 leading-snug mt-0.5">
                     {translations.slogan}
                   </p>

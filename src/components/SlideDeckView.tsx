@@ -27,6 +27,7 @@ import { SEASONAL_RISKS } from '../data/seasonalRisks';
 import {
   fitFactualOverviewForA4,
   formatCrossProcessSummaryVerbatim,
+  formatDynamicKytQuestion,
   formatSourceHeaderBadge,
   getCaseOverviewVerbatim,
   getCrossProcessSourceBadge,
@@ -226,12 +227,12 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                     inkSaver ? 'text-slate-700' : 'text-amber-300'
                   }`}
                 >
-                  근로자 핵심 안전 구호{translations ? ` · ${langLabel} 병기` : ''}
+                  근로자 핵심 안전 구호{translations?.slogan ? ` · ${langLabel} 병기` : ''}
                 </span>
                 <p className="text-[16.5px] font-extrabold leading-snug keep-all">
                   “{c.worker_slogan}”
                 </p>
-                {translations && (
+                {translations?.slogan && (
                   <p
                     className={`text-[12px] font-semibold leading-snug mt-1 ${
                       inkSaver ? 'text-slate-700' : 'text-amber-200'
@@ -695,15 +696,18 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                           >
                             {measure}
                           </p>
-                          {translations && translations.measures[idx] && (
-                            <p
-                              className="text-[9.8px] font-medium leading-tight mt-0.5 flex items-center gap-1"
-                              style={{ color: accentHex }}
-                            >
-                              <Globe className="w-3 h-3 shrink-0" />
-                              <span>{translations.measures[idx]}</span>
-                            </p>
-                          )}
+                          {(() => {
+                            const measureTrans = translations?.measures[idx] ?? null;
+                            return measureTrans ? (
+                              <p
+                                className="text-[9.8px] font-medium leading-tight mt-0.5 flex items-center gap-1"
+                                style={{ color: accentHex }}
+                              >
+                                <Globe className="w-3 h-3 shrink-0" />
+                                <span>{measureTrans}</span>
+                              </p>
+                            ) : null;
+                          })()}
                         </div>
                       )}
 
@@ -724,6 +728,16 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                   </div>
                 ))}
               </div>
+
+              {translations?.hasPartialOrSkippedMeasures && (
+                <p
+                  data-export-hide="true"
+                  className="no-print text-[9px] text-slate-500 font-medium leading-tight flex items-center gap-1 px-0.5"
+                >
+                  <Globe className="w-3 h-3 shrink-0 text-slate-400" />
+                  <span>표준 안전조치만 자동 번역 · 수정/원문 고유 문구는 오역 방지 위해 한국어 유지</span>
+                </p>
+              )}
 
               <div className="rounded-md border border-slate-200 bg-slate-100 px-3 py-1.5 flex items-center justify-between gap-2 text-[10.5px] text-slate-700 font-semibold keep-all">
                 <span className="inline-flex items-center gap-1.5">
@@ -773,6 +787,16 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
     }
 
     // SLIDE 5: Editable TBM Checklist + KYT Quiz + Bilingual Slogan
+    const slide5KytAnswers =
+      c.preventive_measures.length > 0
+        ? c.preventive_measures.slice(0, 3)
+        : c.kyt_quiz.answers.slice(0, 3);
+    const slide5KytQuestion = formatDynamicKytQuestion(
+      c.kyt_quiz.question,
+      Math.max(1, slide5KytAnswers.length)
+    );
+    const slide5SloganTrans = translations?.slogan ?? null;
+
     return (
       <div className="w-full h-full bg-white flex flex-col justify-between overflow-hidden">
         {renderSlideHeader('04. 작업 전 5분 TBM 체크리스트 및 위험예지(KYT) 퀴즈')}
@@ -888,14 +912,11 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
               </div>
               <div className="p-3 flex-1 flex flex-col justify-between gap-1.5">
                 <p className="text-[11.5px] font-bold text-slate-900 leading-snug">
-                  Q. {c.kyt_quiz.question}
+                  Q. {slide5KytQuestion}
                 </p>
                 {showKytAnswers ? (
                   <ul className="space-y-1 border-t pt-1.5" style={{ borderColor: theme.borderHex }}>
-                    {(c.preventive_measures.length > 0
-                      ? c.preventive_measures.slice(0, 3)
-                      : c.kyt_quiz.answers.slice(0, 3)
-                    ).map((ans, idx) => (
+                    {slide5KytAnswers.map((ans, idx) => (
                       <li key={idx} className="text-[10.2px] text-slate-800 leading-snug font-medium">
                         <span className="font-bold mr-1" style={{ color: accentHex }}>
                           ✔ {idx + 1})
@@ -906,7 +927,7 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                   </ul>
                 ) : (
                   <div className="space-y-1 border-t pt-1.5" style={{ borderColor: theme.borderHex }}>
-                    {[1, 2, 3].map((num) => (
+                    {Array.from({ length: Math.max(1, slide5KytAnswers.length) }, (_, i) => i + 1).map((num) => (
                       <div
                         key={num}
                         className="rounded border border-dashed border-slate-400 bg-white px-2 py-1 text-[10px] text-slate-500"
@@ -931,19 +952,19 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                   inkSaver ? 'text-slate-600' : 'text-amber-300'
                 }`}
               >
-                작업 전 다 함께 외치는 안전구호{translations ? ` · ${langLabel}` : ''}
+                작업 전 다 함께 외치는 안전구호{slide5SloganTrans ? ` · ${langLabel}` : ''}
               </span>
               <p className="text-[12.2px] font-extrabold leading-snug">“{c.worker_slogan}”</p>
-              {translations && (
+              {slide5SloganTrans && (
                 <p
                   className={`text-[10px] font-semibold leading-tight mt-1 ${
                     inkSaver ? 'text-slate-700' : 'text-amber-200'
                   }`}
                 >
-                  {translations.slogan}
+                  {slide5SloganTrans}
                 </p>
               )}
-              {!translations && seasonTrans && (
+              {!slide5SloganTrans && seasonTrans && (
                 <p className={`text-[9.5px] mt-0.5 ${inkSaver ? 'text-slate-700' : 'text-slate-300'}`}>
                   {seasonTrans}
                 </p>

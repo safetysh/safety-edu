@@ -134,7 +134,7 @@ const CLIENT_LANG_PATTERNS: Array<[Exclude<MediaLangCode, 'ko' | 'multi' | 'othe
   ['uz', /우즈베키스탄|우즈베크어?|우즈벡어?|uzbek/i],
 ];
 
-const CLIENT_MULTI_RE = /\d+\s*개국어|다국어|논버벌|non-?verbal/i;
+const CLIENT_MULTI_RE = /\d+\s*개국어|다국어|논버벌|non-?verbal|\(\s*외국어\s*OPL\s*\)|외국어\s*OPL/i;
 
 const CLIENT_OTHER_FOREIGN_RE =
   /필리핀어?|타갈로그|키르기스스탄|키르기스어?|파키스탄어?|우르두어?|인도네시아어?|네팔어?|미얀마어?|스리랑카어?|싱할라어?|몽골어?|방글라데시어?|벵골어?|동티모르어?|라오스어?|러시아어?|카자흐스탄|카자흐어?|일본어|일어판|\b(?:tagalog|kyrgyz|pakistan|urdu|indonesia|nepal|myanmar|sri\s*lanka|mongol|bangladesh|timor|laos|russian|kazakh)\b/i;
@@ -381,12 +381,29 @@ export function resolveLegalReferenceForCase(
 
   const equipText = `${primaryCase.sif_meta?.orgtNm || ''} ${primaryCase.equipment || ''}`.toLowerCase();
   const titleHazardText = `${primaryCase.title || ''} ${primaryCase.hazard_type || ''} ${primaryCase.high_risk_work || ''}`.toLowerCase();
+  const combinedEquipTitle = `${equipText} ${primaryCase.title || ''}`.toLowerCase();
+
+  // Reverse-misclassification guard:
+  // Priority 1: Mobile scaffold (이동식비계/BT비계/말비계) & ladders -> NEVER route to '시스템·강관·외부 비계 작업'
+  // Priority 2: System/steel/external/hanging scaffolds (not mobile/ladder) -> NEVER route to '이동식 비계·사다리 작업'
+  const isMobileScaffoldOrLadder =
+    /이동식\s*비계|이동식비계|b\/?t\s*비계|b\/?t\s*아시바|말비계|이동식\s*사다리|a형\s*사다리|a형사다리|사다리/i.test(
+      combinedEquipTitle
+    );
+  const isSystemOrExternalScaffold =
+    !isMobileScaffoldOrLadder &&
+    /시스템\s*비계|시스템비계|강관\s*비계|강관비계|외부\s*비계|외부비계|쌍줄\s*비계|틀비계|달비계|곤돌라|비계/.test(
+      combinedEquipTitle
+    );
 
   let bestKey: string | null = null;
   let bestScore = 0;
 
   for (let i = 0; i < groupKeys.length; i++) {
     const key = groupKeys[i];
+    if (isMobileScaffoldOrLadder && key === '시스템·강관·외부 비계 작업') continue;
+    if (isSystemOrExternalScaffold && key === '이동식 비계·사다리 작업') continue;
+
     const g = legalDb.groups[key];
     let score = 0;
 
