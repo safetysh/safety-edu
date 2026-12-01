@@ -84,7 +84,6 @@ import {
 import { getForeignLanguageNativeLabel } from './data/multilingualDict';
 import { SEASONAL_RISKS } from './data/seasonalRisks';
 import {
-  formatSourceHeaderBadge,
   getCaseOverviewVerbatim,
   getDisplaySourceRef,
   getSourceBrandStyle,
@@ -1185,7 +1184,6 @@ export default function App() {
       : null;
 
   const sourceBrand = getSourceBrandStyle(effectiveMaterial.primaryCase);
-  const sourceHeaderBadge = formatSourceHeaderBadge(effectiveMaterial.primaryCase);
 
   const formatBreadcrumbLabel =
     outputFormat === 'ops'
@@ -1239,7 +1237,7 @@ export default function App() {
             type="button"
             onClick={handleExportPptx}
             disabled={isExportingPptx}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-orange-600 hover:bg-orange-500 disabled:opacity-60 text-white text-[12px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-orange-700 hover:bg-orange-800 disabled:opacity-60 text-white text-[12px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {isExportingPptx ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -1256,7 +1254,7 @@ export default function App() {
                 onClick={handleCopyClipboardImage}
                 disabled={isCopyingClipboard}
                 title="카카오톡·밴드 단톡방에 바로 붙여넣기(Ctrl+V)용 이미지 복사"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-600 disabled:opacity-60 text-white text-[12px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 disabled:opacity-60 text-slate-100 text-[12px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 {isCopyingClipboard ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -1321,7 +1319,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setMobileTab('settings')}
-            className={`min-h-[44px] rounded-lg text-[13px] font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            className={`min-h-[44px] rounded-lg text-[13px] font-extrabold inline-flex items-center justify-center gap-1.5 transition-[color,background-color,box-shadow] cursor-pointer ${
               mobileTab === 'settings'
                 ? 'bg-slate-900 text-white shadow-xs'
                 : 'text-slate-600'
@@ -1333,7 +1331,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setMobileTab('preview')}
-            className={`min-h-[44px] rounded-lg text-[13px] font-extrabold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+            className={`min-h-[44px] rounded-lg text-[13px] font-extrabold inline-flex items-center justify-center gap-1.5 transition-[color,background-color,box-shadow] cursor-pointer ${
               mobileTab === 'preview'
                 ? 'bg-slate-900 text-white shadow-xs'
                 : 'text-slate-600'
@@ -1440,20 +1438,13 @@ export default function App() {
           }
         >
           {/* Desktop Status & Attribution Metadata Bar (>=1024px) */}
-          <div className="hidden lg:flex bg-white border-b border-slate-200 px-8 py-2.5 flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.8px] text-slate-700 tabular-nums">
-              <span
-                className="px-2 py-0.5 rounded-sm text-[10.8px] font-extrabold text-white"
-                style={{ backgroundColor: sourceBrand.primaryHex }}
-              >
-                {sourceHeaderBadge}
-              </span>
-              <span className="text-slate-300" aria-hidden="true">·</span>
-              <span className="font-semibold text-slate-800">{effectiveMaterial.perspectiveLabel}</span>
+          <div className="hidden lg:flex bg-white border-b border-slate-200 px-6 xl:px-8 py-2 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-slate-700 tabular-nums min-w-0">
+              <span className="font-bold text-slate-900">{effectiveMaterial.perspectiveLabel}</span>
               {siteInfo.inkSaverMode && (
                 <>
                   <span className="text-slate-300" aria-hidden="true">·</span>
-                  <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10.5px] font-bold">
+                  <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-bold">
                     흑백 토너 절약 ON
                   </span>
                 </>
@@ -1461,7 +1452,7 @@ export default function App() {
               {effectiveMaterial.isCustomEdited ? (
                 <>
                   <span className="text-slate-300" aria-hidden="true">·</span>
-                  <span className="px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 text-[10.8px] font-extrabold">
+                  <span className="px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold">
                     {hasOfficialKoshaMeasures(effectiveMaterial.primaryCase)
                       ? '공단 권고안 기반 · 현장 맞춤 편집됨'
                       : '표준 가이드 기반 · 현장 맞춤 반영'}
@@ -1501,19 +1492,19 @@ export default function App() {
               )}
             </div>
 
-            <div className="flex items-center gap-2.5 text-[11.8px]">
+            <div className="flex items-center gap-2.5 text-[12px] shrink-0">
+              <span className="text-slate-500 tabular-nums">
+                사례코드: <strong className="text-slate-800">{effectiveMaterial.primaryCase.id}</strong> ({effectiveMaterial.primaryCase.hazard_type})
+              </span>
               <button
                 type="button"
                 data-export-hide="true"
                 onClick={() => setLegalDrawerOpen(true)}
-                className="no-print inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11.2px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+                className="no-print inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
               >
                 <BookOpen className="w-3.5 h-3.5 text-orange-400 shrink-0" />
                 <span>법령·지침·영상 참고</span>
               </button>
-              <span className="text-slate-500">
-                사례코드: <strong className="text-slate-800">{effectiveMaterial.primaryCase.id}</strong> ({effectiveMaterial.primaryCase.hazard_type})
-              </span>
             </div>
           </div>
 
@@ -1583,7 +1574,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setMobileOpsPage('page1')}
-                      className={`min-h-[38px] px-3 rounded-full text-[12px] font-extrabold transition-all cursor-pointer ${
+                      className={`min-h-[38px] px-3 rounded-full text-[12px] font-extrabold transition-[color,background-color,box-shadow] cursor-pointer ${
                         mobileOpsPage === 'page1'
                           ? 'bg-slate-900 text-white shadow-xs'
                           : 'text-slate-700'
@@ -1594,7 +1585,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setMobileOpsPage('page2')}
-                      className={`min-h-[38px] px-3 rounded-full text-[12px] font-extrabold transition-all cursor-pointer ${
+                      className={`min-h-[38px] px-3 rounded-full text-[12px] font-extrabold transition-[color,background-color,box-shadow] cursor-pointer ${
                         mobileOpsPage === 'page2'
                           ? 'bg-slate-900 text-white shadow-xs'
                           : 'text-slate-700'
@@ -1767,7 +1758,7 @@ export default function App() {
               type="button"
               onClick={handleExportPptx}
               disabled={isExportingPptx}
-              className="min-h-[50px] rounded-xl bg-orange-600 active:bg-orange-700 disabled:opacity-60 text-white flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold cursor-pointer"
+              className="min-h-[50px] rounded-xl bg-orange-700 active:bg-orange-800 disabled:opacity-60 text-white flex flex-col items-center justify-center gap-0.5 text-[11px] font-extrabold transition-colors cursor-pointer"
             >
               {isExportingPptx ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -1938,7 +1929,7 @@ export default function App() {
             </div>
             <div className="p-4 space-y-2.5 text-[13px] text-slate-700 leading-relaxed keep-all">
               <p className="font-semibold text-slate-900">
-                현재 사례(<span className="font-mono text-[12px]">{effectiveMaterial.primaryCase.id}</span>)의
+                현재 사례(<span className="tabular-nums text-[12px]">{effectiveMaterial.primaryCase.id}</span>)의
                 예방대책 또는 TBM 점검표가 현장 맞춤 편집되어 있습니다.
               </p>
               <p>
@@ -1964,7 +1955,7 @@ export default function App() {
                   setPendingCaseSwitch(null);
                   confirmFn();
                 }}
-                className="min-h-[42px] px-4 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-[12.5px] font-extrabold cursor-pointer"
+                className="min-h-[42px] px-4 rounded-lg bg-orange-700 hover:bg-orange-800 text-white text-[12.5px] font-extrabold transition-colors cursor-pointer"
               >
                 계속 전환
               </button>

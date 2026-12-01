@@ -303,9 +303,13 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                 <h3 className="text-[20px] font-extrabold leading-snug tracking-tight [text-wrap:balance]">
                   {c.title}
                 </h3>
-                {season.id !== 'always' && (
+                {season.id !== 'always' ? (
                   <p className={`text-[11px] leading-snug ${inkSaver ? 'text-slate-700' : 'text-amber-200/95'}`}>
                     {season.extraRule}
+                  </p>
+                ) : (
+                  <p className={`text-[11.5px] font-semibold ${inkSaver ? 'text-slate-600' : 'text-slate-300'}`}>
+                    중점 기인물: {c.equipment} · {c.hazard_type}
                   </p>
                 )}
               </div>
@@ -373,24 +377,24 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
               <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />
             </div>
 
-            <div className="flex-1 px-5 py-3.5 flex flex-col justify-between gap-2.5 overflow-hidden">
-              <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-1">
-                <p className="text-[10.8px] font-bold text-slate-600">
+            <div className="flex-1 px-5 py-3.5 flex flex-col justify-start gap-3 overflow-hidden">
+              <div className="flex-1 rounded-md border border-slate-200 bg-slate-50 p-3.5 flex flex-col justify-center space-y-1.5 overflow-hidden">
+                <p className="text-[11px] font-bold text-slate-600 shrink-0">
                   기인물: {c.equipment}
                 </p>
-                <p className="text-[11.2px] text-slate-900 leading-snug font-medium">
+                <p className="text-[11.5px] text-slate-900 leading-relaxed font-medium">
                   {overviewFit.displayText}
                 </p>
               </div>
 
               <div
-                className="rounded-md border p-3 space-y-1.5"
+                className="rounded-md border p-3.5 space-y-1.5 shrink-0"
                 style={{
                   backgroundColor: inkSaver ? '#F8FAFC' : sourceBrand.softBgHex,
                   borderColor: inkSaver ? '#334155' : sourceBrand.borderHex,
                 }}
               >
-                <p className="text-[11.2px] font-extrabold" style={{ color: accentHex }}>
+                <p className="text-[11.5px] font-extrabold" style={{ color: accentHex }}>
                   {c.source_type === 'SIF' ? 'SIF 재해유발요인 (원문)' : '핵심 사고 원인 (절대 주의)'}
                 </p>
                 {c.source_type === 'SIF' && c.hazard_factor ? (

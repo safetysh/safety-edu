@@ -403,7 +403,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
         <button
           type="button"
           onClick={() => onChangeOutputFormat('ops')}
-          className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1 py-2 px-1.5 rounded-md text-[11.5px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+          className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1 py-2 px-1.5 rounded-md text-[12px] font-semibold transition-[color,background-color,box-shadow] whitespace-nowrap cursor-pointer ${
             outputFormat === 'ops'
               ? 'bg-white text-slate-900 shadow-xs'
               : 'text-slate-600 hover:text-slate-900'
@@ -415,7 +415,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
         <button
           type="button"
           onClick={() => onChangeOutputFormat('slides')}
-          className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1 py-2 px-1.5 rounded-md text-[11.5px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+          className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1 py-2 px-1.5 rounded-md text-[12px] font-semibold transition-[color,background-color,box-shadow] whitespace-nowrap cursor-pointer ${
             outputFormat === 'slides'
               ? 'bg-white text-slate-900 shadow-xs'
               : 'text-slate-600 hover:text-slate-900'
@@ -427,7 +427,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
         <button
           type="button"
           onClick={() => onChangeOutputFormat('cardnews')}
-          className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1 py-2 px-1.5 rounded-md text-[11.5px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+          className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1 py-2 px-1.5 rounded-md text-[12px] font-semibold transition-[color,background-color,box-shadow] whitespace-nowrap cursor-pointer ${
             outputFormat === 'cardnews'
               ? 'bg-white text-slate-900 shadow-xs'
               : 'text-slate-600 hover:text-slate-900'
@@ -450,7 +450,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
           id={selectId}
           value={variationOption}
           onChange={(e) => onChangeVariation(e.target.value as VariationOption)}
-          className="w-full min-h-[44px] lg:min-h-0 appearance-none rounded-lg border border-slate-300 bg-white px-3 py-2 pr-9 text-base lg:text-[12.5px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
+          className="w-full min-h-[44px] lg:min-h-0 appearance-none rounded-lg border border-slate-300 bg-white px-3 py-2 pr-9 text-base lg:text-[12px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
         >
           {VARIATION_CHOICES.map((opt) => (
             <option key={opt.id} value={opt.id}>
@@ -480,7 +480,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
               key={s.id}
               type="button"
               onClick={() => onUpdateSiteInfo({ seasonRisk: s.id as SeasonRiskId })}
-              className={`min-h-[40px] lg:min-h-0 py-1.5 px-1 rounded-md text-[11px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+              className={`min-h-[40px] lg:min-h-0 py-1.5 px-1 rounded-md text-[11px] font-semibold transition-[color,background-color,box-shadow] whitespace-nowrap cursor-pointer ${
                 active
                   ? 'bg-slate-900 text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -539,7 +539,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
           onChange={(e) =>
             onUpdateSiteInfo({ foreignLanguage: e.target.value as ForeignLanguageCode })
           }
-          className="w-full min-h-[44px] lg:min-h-0 appearance-none rounded-lg border border-slate-300 bg-white px-3 py-2 pr-9 text-base lg:text-[12.5px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
+          className="w-full min-h-[44px] lg:min-h-0 appearance-none rounded-lg border border-slate-300 bg-white px-3 py-2 pr-9 text-base lg:text-[12px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
         >
           {FOREIGN_LANGUAGE_OPTIONS.map((opt) => (
             <option key={opt.code} value={opt.code}>
@@ -557,7 +557,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
 
   const renderPrintLayoutSettings = () => (
     <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-      <span className="block text-[11.5px] font-extrabold text-slate-800">
+      <span className="block text-[12px] font-extrabold text-slate-800">
         인쇄 · 레이아웃 설정
       </span>
 
@@ -567,7 +567,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
           <span className="block text-[12px] font-bold text-slate-900">
             흑백 인쇄 (토너 절약) 모드
           </span>
-          <span className="block text-[10.5px] text-slate-500">
+          <span className="block text-[11px] text-slate-500">
             짙은 배경 제거 · 고대비 검정 선으로 인쇄·PNG·복사 출력
           </span>
         </div>
@@ -594,7 +594,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
           <span className="block text-[12px] font-semibold text-slate-800">
             TBM 교육 참석자 서명란 (10칸)
           </span>
-          <span className="block text-[10.5px] text-slate-500">
+          <span className="block text-[11px] text-slate-500">
             OPS/A4 인쇄 하단에 교육일자·강사·서명 표 추가
           </span>
         </div>
@@ -621,7 +621,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
           <span className="block text-[12px] font-semibold text-slate-800">
             유사공정 교차사례 포함
           </span>
-          <span className="block text-[10.5px] text-slate-500">
+          <span className="block text-[11px] text-slate-500">
             타 업종의 동일 위험 메커니즘 사례 함께 제시
           </span>
         </div>
@@ -650,7 +650,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
           <span className="block text-[12px] font-semibold text-slate-800">
             1면 법령·지침 요약 표기
           </span>
-          <span className="block text-[10.5px] text-slate-500">
+          <span className="block text-[11px] text-slate-500">
             OPS 1면 헤더에 필수 법령·권고 지침 번호 1줄 표기
           </span>
         </div>
@@ -680,7 +680,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
             <span className="block text-[12px] font-semibold text-slate-800">
               2면 참고 별지 출력 (법령·지침·영상 QR)
             </span>
-            <span className="block text-[10.5px] text-slate-500">
+            <span className="block text-[11px] text-slate-500">
               A4 2면 별지 및 PPTX 참고 슬라이드 자동 추가
             </span>
           </div>
@@ -704,7 +704,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
         </label>
 
         {siteInfo.showPage2Appendix && (
-          <div className="rounded-md border border-slate-200 bg-white px-2.5 py-2 space-y-1.5 text-[11.2px] text-slate-800">
+          <div className="rounded-md border border-slate-200 bg-white px-2.5 py-2 space-y-1.5 text-[11px] text-slate-800">
             <span className="block text-[10px] font-bold text-slate-500">
               2면 별지 포함 항목 선택
             </span>
@@ -794,7 +794,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
             value={siteInfo.siteName}
             onChange={(e) => onUpdateSiteInfo({ siteName: e.target.value })}
             placeholder="예: (주)대한건설 성수동 신축현장"
-            className="w-full rounded-md border border-slate-300 px-3 py-2 lg:py-1.5 text-base lg:text-[12px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900"
+            className="w-full rounded-md border border-slate-300 px-3 py-2 lg:py-1.5 text-base lg:text-[12px] text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-900"
           />
         </div>
 
@@ -808,7 +808,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
               type="date"
               value={siteInfo.educationDate}
               onChange={(e) => onUpdateSiteInfo({ educationDate: e.target.value })}
-              className="w-full rounded-md border border-slate-300 px-2.5 py-2 lg:py-1.5 text-base lg:text-[11.5px] text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900"
+              className="w-full rounded-md border border-slate-300 px-2.5 py-2 lg:py-1.5 text-base lg:text-[12px] text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-slate-900"
             />
           </div>
           <div>
@@ -821,7 +821,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
               value={siteInfo.instructorName}
               onChange={(e) => onUpdateSiteInfo({ instructorName: e.target.value })}
               placeholder="예: 김안전 과장"
-              className="w-full rounded-md border border-slate-300 px-2.5 py-2 lg:py-1.5 text-base lg:text-[12px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900"
+              className="w-full rounded-md border border-slate-300 px-2.5 py-2 lg:py-1.5 text-base lg:text-[12px] text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-900"
             />
           </div>
         </div>
@@ -880,7 +880,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
             <span className="text-[12px] font-bold text-slate-800">
               현장명(사업장명) 및 현장로고 등 삽입
             </span>
-            <span className="text-[10.5px] text-emerald-700 font-semibold">자동저장</span>
+            <span className="text-[11px] text-emerald-700 font-semibold">자동저장</span>
           </div>
           {fieldsContent}
         </div>
@@ -901,11 +901,11 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
               현장명(사업장명) 및 현장로고 등 삽입
             </span>
             <div className="inline-flex items-center gap-1.5 shrink-0">
-              <span className="text-[10.5px] text-emerald-700 font-semibold whitespace-nowrap">
+              <span className="text-[11px] text-emerald-700 font-semibold whitespace-nowrap">
                 자동저장
               </span>
               <span
-                className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border text-[10.5px] font-bold whitespace-nowrap transition-colors ${
+                className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md border text-[11px] font-bold whitespace-nowrap transition-colors ${
                   isOpen
                     ? 'border-slate-300 bg-slate-900 text-white'
                     : 'border-slate-200 bg-slate-100 text-slate-700'
@@ -956,7 +956,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
           <button
             type="button"
             onClick={() => handleSwitchSidebarTab('basic')}
-            className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[12px] font-bold transition-all whitespace-nowrap cursor-pointer ${
+            className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[12px] font-bold transition-[color,background-color,box-shadow] whitespace-nowrap cursor-pointer ${
               activeTab === 'basic'
                 ? 'bg-white text-slate-950 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -968,7 +968,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
           <button
             type="button"
             onClick={() => handleSwitchSidebarTab('search')}
-            className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[12px] font-bold transition-all whitespace-nowrap cursor-pointer ${
+            className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[12px] font-bold transition-[color,background-color,box-shadow] whitespace-nowrap cursor-pointer ${
               activeTab === 'search'
                 ? 'bg-white text-slate-950 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -978,7 +978,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
             <span>사례 검색</span>
             {pinnedCaseId && (
               <span
-                className="w-2 h-2 rounded-full bg-orange-600 shrink-0"
+                className="w-2 h-2 rounded-full bg-orange-700 shrink-0"
                 aria-label="검색 사례 적용 중"
               />
             )}
@@ -986,7 +986,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
           <button
             type="button"
             onClick={() => handleSwitchSidebarTab('site')}
-            className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[12px] font-bold transition-all whitespace-nowrap cursor-pointer ${
+            className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[12px] font-bold transition-[color,background-color,box-shadow] whitespace-nowrap cursor-pointer ${
               activeTab === 'site'
                 ? 'bg-white text-slate-950 shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
@@ -1011,9 +1011,9 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
             {/* Top 1~3 Recommendation Selection Block (visually dimmed when a searched case is pinned, yet remains 100% clickable) */}
             <div className="space-y-2.5">
               {pinnedCaseObj && (
-                <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-slate-100 border border-slate-200 text-[10.5px] font-bold text-slate-600">
+                <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-600">
                   <span className="inline-flex items-center gap-1 truncate">
-                    <Pin className="w-3 h-3 text-orange-600 shrink-0" />
+                    <Pin className="w-3 h-3 text-orange-700 shrink-0" />
                     <span className="truncate">검색 사례 고정 중 · 클릭 시 추천 전환</span>
                   </span>
                 </div>
@@ -1047,7 +1047,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                           key={item.id}
                           type="button"
                           onClick={() => onSelectIndustry(item.id)}
-                          className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1.5 py-2 px-2 rounded-md text-[12px] font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                          className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1.5 py-2 px-2 rounded-md text-[12px] font-semibold transition-[color,background-color,box-shadow] whitespace-nowrap cursor-pointer ${
                             active
                               ? 'bg-slate-900 text-white shadow-xs'
                               : 'text-slate-600 hover:text-slate-900'
@@ -1070,40 +1070,40 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                     <button
                       type="button"
                       onClick={() => onChangeSourceFilter('FATALITY')}
-                      className={`relative rounded-lg border px-2 py-2 text-left transition-all cursor-pointer ${
+                      className={`relative rounded-lg border px-2 py-2 text-left transition-[color,background-color,border-color,box-shadow] cursor-pointer ${
                         sourceFilter === 'FATALITY'
                           ? 'border-[#C62828] bg-[#FEF2F2] ring-1 ring-[#C62828]'
                           : 'border-slate-200 bg-white hover:border-slate-300'
                       }`}
                     >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-[11.2px] font-extrabold text-[#C62828] whitespace-nowrap">
-                          최신 사망속보
+                      <div className="text-[11px] font-extrabold text-[#C62828] whitespace-nowrap">
+                        최신 사망속보
+                      </div>
+                      <div className="flex items-center justify-between gap-1 mt-0.5">
+                        <span className="text-[11px] font-bold text-slate-600 tabular-nums">
+                          {sourceCounts.FATALITY.toLocaleString('ko-KR')}건
                         </span>
                         {hasRecentFatalityNewBadge && (
-                          <span className="px-1 py-0.2 rounded bg-[#C62828] text-white text-[8.5px] font-extrabold leading-tight">
+                          <span className="px-1 py-0.2 rounded bg-[#C62828] text-white text-[10px] font-extrabold leading-tight shrink-0">
                             NEW
                           </span>
                         )}
-                      </div>
-                      <div className="text-[10.5px] font-bold text-slate-600 tabular-nums mt-0.5">
-                        {sourceCounts.FATALITY.toLocaleString('ko-KR')}건
                       </div>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => onChangeSourceFilter('SIF')}
-                      className={`rounded-lg border px-2 py-2 text-left transition-all cursor-pointer ${
+                      className={`rounded-lg border px-2 py-2 text-left transition-[color,background-color,border-color,box-shadow] cursor-pointer ${
                         sourceFilter === 'SIF'
                           ? 'border-[#D97706] bg-[#FFFBEB] ring-1 ring-[#D97706]'
                           : 'border-slate-200 bg-white hover:border-slate-300'
                       }`}
                     >
-                      <div className="text-[11.2px] font-extrabold text-[#B45309] whitespace-nowrap">
+                      <div className="text-[11px] font-extrabold text-[#B45309] whitespace-nowrap">
                         SIF 공식 분석
                       </div>
-                      <div className="text-[10.5px] font-bold text-slate-600 tabular-nums mt-0.5">
+                      <div className="text-[11px] font-bold text-slate-600 tabular-nums mt-0.5">
                         {sourceCounts.SIF.toLocaleString('ko-KR')}건
                       </div>
                     </button>
@@ -1111,16 +1111,16 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                     <button
                       type="button"
                       onClick={() => onChangeSourceFilter('ALL')}
-                      className={`rounded-lg border px-2 py-2 text-left transition-all cursor-pointer ${
+                      className={`rounded-lg border px-2 py-2 text-left transition-[color,background-color,border-color,box-shadow] cursor-pointer ${
                         sourceFilter === 'ALL'
                           ? 'border-[#1E293B] bg-slate-100 ring-1 ring-[#1E293B]'
                           : 'border-slate-200 bg-white hover:border-slate-300'
                       }`}
                     >
-                      <div className="text-[11.2px] font-extrabold text-slate-900 whitespace-nowrap">
+                      <div className="text-[11px] font-extrabold text-slate-900 whitespace-nowrap">
                         전체 재해사례
                       </div>
-                      <div className="text-[10.5px] font-bold text-slate-600 tabular-nums mt-0.5">
+                      <div className="text-[11px] font-bold text-slate-600 tabular-nums mt-0.5">
                         {sourceCounts.ALL.toLocaleString('ko-KR')}건
                       </div>
                     </button>
@@ -1137,7 +1137,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                       id="work-type-select"
                       value={normalizeWorkTypeForIndustry(industry, workType)}
                       onChange={(e) => onSelectWorkType(e.target.value)}
-                      className="w-full min-h-[44px] lg:min-h-0 appearance-none rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-9 text-base lg:text-[12.5px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
+                      className="w-full min-h-[44px] lg:min-h-0 appearance-none rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-9 text-base lg:text-[12px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                     >
                       {workTypes.map((wt) => (
                         <option key={wt} value={wt}>
@@ -1153,7 +1153,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
 
             {/* Pinned Case Indicator (if active from Search tab) */}
             {pinnedCaseObj && (
-              <div className="rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 space-y-1.5 text-[11.2px]">
+              <div className="rounded-lg border border-orange-300 bg-orange-50 px-3 py-2 space-y-1.5 text-[11px]">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1 font-extrabold text-orange-800">
                     <Pin className="w-3 h-3 shrink-0" />
@@ -1162,7 +1162,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                   <button
                     type="button"
                     onClick={onClearPinnedCase}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-orange-300 text-orange-900 hover:bg-orange-100 text-[10.5px] font-extrabold shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-orange-300 text-orange-900 hover:bg-orange-100 text-[11px] font-extrabold shrink-0 cursor-pointer"
                   >
                     <RotateCcw className="w-2.5 h-2.5" />
                     <span>추천 사례로 전환</span>
@@ -1178,7 +1178,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
             <button
               type="button"
               onClick={onRegenerate}
-              className="w-full min-h-[46px] lg:min-h-0 py-2.5 px-4 rounded-lg bg-orange-600 hover:bg-orange-700 active:scale-[0.99] text-white font-bold text-[13px] flex items-center justify-center gap-2 shadow-xs transition-all cursor-pointer whitespace-nowrap"
+              className="w-full min-h-[46px] lg:min-h-0 py-2.5 px-4 rounded-lg bg-orange-700 hover:bg-orange-800 active:scale-[0.99] text-white font-bold text-[13px] flex items-center justify-center gap-2 shadow-xs transition-[background-color,transform,box-shadow] cursor-pointer whitespace-nowrap"
             >
               <RefreshCw className={`w-4 h-4 shrink-0 ${isShardLoading ? 'animate-spin' : ''}`} />
               <span>다른 사례로 새로운 교육자료 제작</span>
@@ -1228,7 +1228,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                   </h2>
                 </div>
                 {isSearchShardsLoading ? (
-                  <span className="inline-flex items-center gap-1 text-[10.5px] text-orange-700 font-bold shrink-0">
+                  <span className="inline-flex items-center gap-1 text-[11px] text-orange-700 font-bold shrink-0">
                     <Loader2 className="w-3 h-3 animate-spin" />
                     <span>전 업종 로드 중</span>
                   </span>
@@ -1238,7 +1238,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsSearchCollapsed(true)}
-                      className="inline-flex items-center gap-0.5 text-[10.5px] font-bold text-orange-700 hover:text-orange-900 shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-0.5 text-[11px] font-bold text-orange-700 hover:text-orange-900 shrink-0 cursor-pointer"
                     >
                       <span>요약으로 접기</span>
                       <ChevronUp className="w-3 h-3" />
@@ -1259,12 +1259,12 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                     >
                       <div className="flex items-center justify-between gap-1.5">
                         <div className="flex items-center gap-1 min-w-0">
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[9.5px] font-extrabold shrink-0">
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-extrabold shrink-0">
                             <CheckCircle2 className="w-2.5 h-2.5 shrink-0" />
                             <span>적용 중</span>
                           </span>
                           <span
-                            className="px-1.5 py-0.5 rounded text-[9.5px] font-extrabold text-white shrink-0"
+                            className="px-1.5 py-0.5 rounded text-[10px] font-extrabold text-white shrink-0"
                             style={{ backgroundColor: activeBadge.color }}
                           >
                             {activeBadge.label}
@@ -1312,7 +1312,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 px-0.5 text-[10.8px]">
+                  <div className="flex items-center justify-between gap-2 px-0.5 text-[11px]">
                     <span className="text-slate-600 font-semibold tabular-nums truncate">
                       {activeSearchIndex >= 0
                         ? `검색 결과 ${activeSearchIndex + 1} / ${filteredSearchResults.length.toLocaleString('ko-KR')}건`
@@ -1333,7 +1333,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                 /* Expanded Search Box + Industry/Source Chips + 5-item Paginated List (NO inner scroll trap) */
                 <div className="space-y-2.5">
                   <div className="relative">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       id="case-search-input"
                       type="text"
@@ -1343,7 +1343,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                         setSearchPage(1);
                       }}
                       placeholder="업종·기인물·작업·지역 검색 (예: 제조업 끼임, 비계)"
-                      className="w-full min-h-[44px] lg:min-h-0 rounded-lg border border-slate-300 bg-white pl-9 pr-8 py-2 text-base lg:text-[12.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900"
+                      className="w-full min-h-[44px] lg:min-h-0 rounded-lg border border-slate-300 bg-white pl-9 pr-8 py-2 text-base lg:text-[12px] text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-900"
                     />
                     {searchQuery && (
                       <button
@@ -1353,7 +1353,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                           setSearchPage(1);
                         }}
                         aria-label="검색어 지우기"
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800 cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -1377,9 +1377,9 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                           setSearchIndustryFilter(chip.id);
                           setSearchPage(1);
                         }}
-                        className={`px-2 py-1 rounded-md text-[10.8px] font-bold transition-colors cursor-pointer ${
+                        className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
                           searchIndustryFilter === chip.id
-                            ? 'bg-orange-600 text-white'
+                            ? 'bg-orange-700 text-white'
                             : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                         }`}
                       >
@@ -1405,7 +1405,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                           setSearchSourceFilter(chip.id);
                           setSearchPage(1);
                         }}
-                        className={`px-2.5 py-1 rounded-full text-[10.8px] font-bold transition-colors cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
                           searchSourceFilter === chip.id
                             ? 'bg-slate-900 text-white'
                             : 'bg-slate-200/70 text-slate-700 hover:bg-slate-200'
@@ -1441,7 +1441,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                             type="button"
                             onClick={() => handleSelectSearchCase(item)}
                             title={`${item.industry} · ${item.hazard_type} · ${item.equipment} — ${item.title}`}
-                            className={`w-full h-[74px] shrink-0 text-left rounded-lg border px-[10px] py-[7px] flex flex-col justify-center overflow-hidden transition-all cursor-pointer keep-all ${
+                            className={`w-full h-[74px] shrink-0 text-left rounded-lg border px-[10px] py-[7px] flex flex-col justify-center overflow-hidden transition-[color,background-color,border-color,box-shadow] cursor-pointer keep-all ${
                               isSelected
                                 ? 'border-orange-500 bg-orange-50/80 ring-1 ring-orange-500'
                                 : 'border-slate-200 bg-white hover:border-slate-400 hover:bg-slate-50/70'
@@ -1450,22 +1450,22 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                             <div className="flex items-center justify-between gap-1.5 h-[18px] mb-[4px] shrink-0">
                               <div className="flex items-center gap-1 min-w-0 flex-nowrap overflow-hidden">
                                 {isSelected && (
-                                  <span className="px-1.5 py-0.5 rounded-sm bg-emerald-700 text-white text-[9px] font-extrabold shrink-0">
+                                  <span className="px-1.5 py-0.5 rounded-sm bg-emerald-700 text-white text-[10px] font-extrabold shrink-0">
                                     ✓ 적용 중
                                   </span>
                                 )}
                                 <span
-                                  className="px-1.5 py-0.5 rounded-sm text-[9.5px] font-extrabold text-white shrink-0"
+                                  className="px-1.5 py-0.5 rounded-sm text-[10px] font-extrabold text-white shrink-0"
                                   style={{ backgroundColor: badge.color }}
                                 >
                                   {badge.label}
                                 </span>
                                 {isNew && (
-                                  <span className="px-1 py-0.5 rounded-sm bg-red-600 text-white text-[9px] font-extrabold shrink-0">
-                                    NEW
+                                  <span className="text-[10px] font-extrabold text-[#C62828] shrink-0">
+                                    · 최신
                                   </span>
                                 )}
-                                <span className="text-[10.2px] font-bold text-slate-600 truncate">
+                                <span className="text-[10px] font-bold text-slate-600 truncate">
                                   {item.industry} · {item.hazard_type} · {item.equipment}
                                 </span>
                               </div>
@@ -1475,7 +1475,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                                 </span>
                               )}
                             </div>
-                            <p className="text-[11.8px] font-bold text-slate-900 leading-[1.35] line-clamp-2">
+                            <p className="text-[12px] font-bold text-slate-900 leading-[1.35] line-clamp-2">
                               {item.title}
                             </p>
                           </button>
@@ -1493,12 +1493,12 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                         onClick={() =>
                           setSearchPage((p) => Math.max(1, Math.min(p, totalSearchPages) - 1))
                         }
-                        className="min-h-[44px] lg:min-h-[32px] inline-flex items-center gap-0.5 px-3 lg:px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-[12px] lg:text-[11.5px] font-bold text-slate-800 cursor-pointer"
+                        className="min-h-[44px] lg:min-h-[32px] inline-flex items-center gap-0.5 px-3 lg:px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-[12px] lg:text-[11px] font-bold text-slate-800 cursor-pointer"
                       >
                         <ChevronLeft className="w-3.5 h-3.5" />
                         <span>이전</span>
                       </button>
-                      <span className="text-[11.5px] font-extrabold text-slate-700 tabular-nums">
+                      <span className="text-[11px] font-extrabold text-slate-700 tabular-nums">
                         {safeSearchPage} / {totalSearchPages}
                       </span>
                       <button
@@ -1509,7 +1509,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                             Math.min(totalSearchPages, Math.min(p, totalSearchPages) + 1)
                           )
                         }
-                        className="min-h-[44px] lg:min-h-[32px] inline-flex items-center gap-0.5 px-3 lg:px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-[12px] lg:text-[11.5px] font-bold text-slate-800 cursor-pointer"
+                        className="min-h-[44px] lg:min-h-[32px] inline-flex items-center gap-0.5 px-3 lg:px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-[12px] lg:text-[11px] font-bold text-slate-800 cursor-pointer"
                       >
                         <span>다음</span>
                         <ChevronRight className="w-3.5 h-3.5" />
@@ -1518,7 +1518,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                   )}
 
                   {pinnedCaseId && (
-                    <div className="pt-1 border-t border-slate-200 flex items-center justify-between gap-2 text-[10.8px]">
+                    <div className="pt-1 border-t border-slate-200 flex items-center justify-between gap-2 text-[11px]">
                       <span className="text-slate-500 truncate">
                         사례 클릭 시 요약으로 자동 접힙니다.
                       </span>
@@ -1540,14 +1540,14 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
             <section aria-label="선택 사례 제작 옵션" className="space-y-3.5">
               <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-200">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="px-1.5 py-0.5 rounded bg-orange-600 text-white text-[10px] font-extrabold tracking-wide shrink-0">
+                  <span className="px-1.5 py-0.5 rounded bg-orange-700 text-white text-[10px] font-extrabold tracking-wide shrink-0">
                     STEP 2
                   </span>
-                  <h2 className="text-[12.5px] font-extrabold text-slate-900 truncate">
+                  <h2 className="text-[12px] font-extrabold text-slate-900 truncate">
                     선택 사례 제작 · 출력 옵션
                   </h2>
                 </div>
-                <span className="text-[10.2px] font-bold text-slate-500 truncate">
+                <span className="text-[10px] font-bold text-slate-500 truncate">
                   기준: {activeCase.industry} · {activeCase.hazard_type}
                 </span>
               </div>
@@ -1586,12 +1586,12 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                   자주 쓰는 현장 추가 대책 프리셋 ({measurePresets.length}건)
                 </span>
                 {totalPresetPages > 1 && (
-                  <span className="text-[10.5px] font-bold text-slate-500 tabular-nums">
+                  <span className="text-[11px] font-bold text-slate-500 tabular-nums">
                     {safePresetPage} / {totalPresetPages} 페이지
                   </span>
                 )}
               </div>
-              <p className="text-[10.8px] text-slate-500">
+              <p className="text-[11px] text-slate-500">
                 클릭하면 현재 교육자료의 예방대책 항목에 즉시 추가됩니다. (최대 50건 저장 · 5건씩 페이지 분할)
               </p>
 
@@ -1601,7 +1601,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                   return (
                     <div
                       key={`${absoluteIdx}-${preset.slice(0, 12)}`}
-                      className="flex items-center justify-between gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11.2px]"
+                      className="flex items-center justify-between gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px]"
                     >
                       <button
                         type="button"
@@ -1615,7 +1615,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                         type="button"
                         onClick={() => onRemoveMeasurePreset(absoluteIdx)}
                         aria-label="프리셋 삭제"
-                        className="text-slate-400 hover:text-red-600 p-0.5 shrink-0 cursor-pointer"
+                        className="text-slate-500 hover:text-red-700 p-0.5 shrink-0 transition-colors cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -1681,12 +1681,12 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                     }
                   }}
                   placeholder="현장 고유 안전수칙 프리셋 등록..."
-                  className="flex-1 min-w-0 min-h-[44px] lg:min-h-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-base lg:text-[11.5px] text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900"
+                  className="flex-1 min-w-0 min-h-[44px] lg:min-h-0 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-base lg:text-[12px] text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-slate-900"
                 />
                 <button
                   type="button"
                   onClick={handleSubmitNewPreset}
-                  className="shrink-0 min-h-[44px] lg:min-h-0 px-3 lg:px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-900 text-white text-[12px] lg:text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  className="shrink-0 min-h-[44px] lg:min-h-0 px-3 lg:px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-900 text-white text-[12px] lg:text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>저장</span>

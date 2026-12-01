@@ -543,7 +543,7 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                     className={`px-1.5 py-0.5 rounded-sm ${
                       inkSaver
                         ? 'border border-slate-900 text-slate-950'
-                        : 'bg-orange-600 text-white'
+                        : 'bg-orange-700 text-white'
                     }`}
                   >
                     참고 별지 (2/2면)

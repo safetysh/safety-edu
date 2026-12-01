@@ -176,7 +176,7 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
           <div className="h-3 w-full shrink-0" style={{ backgroundColor: accentHex }} />
           <div className="flex-1 grid grid-cols-12 overflow-hidden">
             <div className="col-span-9 p-7 flex flex-col justify-between gap-3">
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {season.id !== 'always' && (
                   <div
                     className="rounded-sm px-3 py-1.5 flex items-center gap-2 text-[11px] text-white"
@@ -190,7 +190,7 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
 
                 <div className="flex items-center flex-wrap gap-2">
                   <span
-                    className="px-3 py-1 rounded-sm text-[11.2px] font-extrabold text-white"
+                    className="px-3 py-1 rounded-sm text-[11px] font-extrabold text-white"
                     style={{ backgroundColor: accentHex }}
                   >
                     [{sourceBadgeLabel}] {material.selectedIndustry} · {material.selectedWorkType}
@@ -202,17 +202,22 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                     </span>
                   )}
                 </div>
+              </div>
 
+              <div className="my-auto py-1 space-y-2.5">
                 <h1
-                  className={`font-extrabold leading-tight tracking-tight [text-wrap:balance] keep-all pt-1 ${
+                  className={`font-extrabold leading-tight tracking-tight [text-wrap:balance] keep-all ${
                     season.id !== 'always' ? 'text-[24px]' : 'text-[27px]'
                   }`}
                 >
                   {c.title}
                 </h1>
 
-                <p className={`text-[12px] ${inkSaver ? 'text-slate-700' : 'text-slate-300'}`}>
-                  중점 기인물: {c.equipment} &nbsp;·&nbsp; 대책 기준: {measuresSourceLabel}
+                <div className="h-0.5 w-12" style={{ backgroundColor: accentHex }} />
+
+                <p className={`text-[12px] font-medium ${inkSaver ? 'text-slate-700' : 'text-slate-300'}`}>
+                  중점 기인물: <strong className={inkSaver ? 'text-slate-950' : 'text-white'}>{c.equipment}</strong>
+                  &nbsp;·&nbsp; 대책 기준: {measuresSourceLabel}
                 </p>
               </div>
 
@@ -263,22 +268,34 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                 </div>
               </div>
 
-              <dl className="space-y-2 text-[11px]">
-                <div>
-                  <dt className="text-slate-400 text-[9.5px]">재해유형</dt>
-                  <dd className="font-bold">{c.hazard_type}</dd>
+              <dl
+                className={`divide-y text-[11px] ${
+                  inkSaver ? 'divide-slate-200' : 'divide-slate-700/80'
+                }`}
+              >
+                <div className="pb-2">
+                  <dt className={`text-[10px] font-semibold ${inkSaver ? 'text-slate-600' : 'text-slate-300'}`}>
+                    재해유형
+                  </dt>
+                  <dd className="font-bold mt-0.5">{c.hazard_type}</dd>
                 </div>
-                <div>
-                  <dt className="text-slate-400 text-[9.5px]">현장명</dt>
-                  <dd className="font-bold break-words">{siteLabel}</dd>
+                <div className="py-2">
+                  <dt className={`text-[10px] font-semibold ${inkSaver ? 'text-slate-600' : 'text-slate-300'}`}>
+                    현장명
+                  </dt>
+                  <dd className="font-bold break-words mt-0.5">{siteLabel}</dd>
                 </div>
-                <div>
-                  <dt className="text-slate-400 text-[9.5px]">교육일자</dt>
-                  <dd className="font-bold tabular-nums">{dateLabel}</dd>
+                <div className="py-2">
+                  <dt className={`text-[10px] font-semibold ${inkSaver ? 'text-slate-600' : 'text-slate-300'}`}>
+                    교육일자
+                  </dt>
+                  <dd className="font-bold tabular-nums mt-0.5">{dateLabel}</dd>
                 </div>
-                <div>
-                  <dt className="text-slate-400 text-[9.5px]">교육강사</dt>
-                  <dd className="font-bold break-words">{instructorLabel}</dd>
+                <div className="pt-2">
+                  <dt className={`text-[10px] font-semibold ${inkSaver ? 'text-slate-600' : 'text-slate-300'}`}>
+                    교육강사
+                  </dt>
+                  <dd className="font-bold break-words mt-0.5">{instructorLabel}</dd>
                 </div>
               </dl>
 
@@ -823,7 +840,7 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                   <button
                     type="button"
                     onClick={onResetTbm}
-                    className="px-1.5 py-0.5 rounded bg-orange-500 hover:bg-orange-600 text-[10px] cursor-pointer"
+                    className="px-1.5 py-0.5 rounded bg-orange-700 hover:bg-orange-800 text-[10px] transition-colors cursor-pointer"
                   >
                     ↺ 복원
                   </button>
@@ -1051,7 +1068,7 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
               key={meta.num}
               type="button"
               onClick={() => onChangeSlide(idx)}
-              className={`group text-left rounded-md border p-1.5 sm:p-2 transition-all cursor-pointer ${
+              className={`group text-left rounded-md border p-1.5 sm:p-2 transition-[border-color,background-color,box-shadow] cursor-pointer ${
                 isActive
                   ? 'bg-white border-slate-900 ring-2 ring-slate-900/15'
                   : 'bg-white/80 border-slate-200 hover:border-slate-400'

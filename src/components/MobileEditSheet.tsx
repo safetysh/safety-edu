@@ -152,7 +152,7 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="min-h-[44px] min-w-[64px] px-3.5 rounded-lg bg-orange-600 hover:bg-orange-500 active:bg-orange-700 text-white text-[13.5px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer"
+              className="min-h-[44px] min-w-[64px] px-3.5 rounded-lg bg-orange-700 hover:bg-orange-800 active:bg-orange-900 text-white text-[13.5px] font-extrabold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
             >
               <Check className="w-4 h-4 shrink-0" />
               <span>완료</span>
@@ -287,7 +287,7 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
                       type="button"
                       onClick={() => handleMeasureDelete(idx)}
                       aria-label={`예방대책 ${idx + 1}번 삭제`}
-                      className="min-w-[44px] min-h-[44px] rounded-lg text-slate-400 hover:text-red-700 hover:bg-red-50 flex items-center justify-center shrink-0 cursor-pointer"
+                      className="min-w-[44px] min-h-[44px] rounded-lg text-slate-500 hover:text-red-700 hover:bg-red-50 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -344,7 +344,7 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
                       type="button"
                       onClick={() => handleTbmDelete(idx)}
                       aria-label={`TBM 점검항목 ${idx + 1}번 삭제`}
-                      className="min-w-[44px] min-h-[44px] rounded-lg text-slate-400 hover:text-red-700 hover:bg-red-50 flex items-center justify-center shrink-0 cursor-pointer"
+                      className="min-w-[44px] min-h-[44px] rounded-lg text-slate-500 hover:text-red-700 hover:bg-red-50 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
