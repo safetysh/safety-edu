@@ -1669,6 +1669,9 @@ export const EQUIPMENT_PRIORITY_GUIDES: EquipmentPriorityGuide[] = [
 const ROAD_PAVING_ROLLER_RE =
   /타이어\s*롤러|진동\s*롤러|로드\s*롤러|도로\s*롤러|도로포장용?\s*롤러|로울러|(?:아스콘|도로|포장|다짐).{0,24}롤러/;
 
+const HOT_WORK_OR_NON_ROTARY_RE =
+  /가스\s*절단기|산소\s*절단기|용접기|용단|가열·절단기구|공기\s*압축기|에어\s*컴프레서/;
+
 function matchEquipmentPriorityGuide(
   equipment: string,
   title: string,
@@ -1683,6 +1686,22 @@ function matchEquipmentPriorityGuide(
   const ov = (overview || '').trim();
   const eqTi = `${eq} ${ti}`;
   const eqTiOv = `${eqTi} ${ov}`;
+
+  // Priority 0-fire: Fire/explosion/burn accidents must use dedicated KOSHA T10 fire/explosion
+  // measures & slogans instead of being hijacked by unrelated mechanical/rotary/fall guides
+  // (only explicit electrical arc-flash/live-line fire cases route to the electrical profile).
+  if (/화재|폭발|화상/.test(hz)) {
+    const elecGuide = EQUIPMENT_PRIORITY_GUIDES.find((g) => g.id === 'electrical');
+    if (
+      elecGuide &&
+      ((eq && elecGuide.equipRe.test(eq)) || (ti && elecGuide.titleRe && elecGuide.titleRe.test(ti)))
+    ) {
+      return elecGuide;
+    }
+    return null;
+  }
+
+  const isHotWorkOrNonRotary = HOT_WORK_OR_NON_ROTARY_RE.test(eqTi);
 
   // Priority 0a: Road-paving roller negative guard (Condition 3) -> ALWAYS construction_machinery, NEVER conveyor_rotary
   const isRoadPavingRoller =
@@ -1736,6 +1755,7 @@ function matchEquipmentPriorityGuide(
     for (let i = 0; i < EQUIPMENT_PRIORITY_GUIDES.length; i++) {
       const g = EQUIPMENT_PRIORITY_GUIDES[i];
       if (g.id === 'vehicle_hydraulic_repair' && !hasRepairOrHydraulicCue) continue;
+      if (g.id === 'conveyor_rotary' && isHotWorkOrNonRotary) continue;
       if (g.equipRe.test(eq)) {
         if (g.id === 'confined_space' && /떨어짐|추락/.test(hz)) continue;
         return g;
@@ -1748,6 +1768,7 @@ function matchEquipmentPriorityGuide(
     for (let i = 0; i < EQUIPMENT_PRIORITY_GUIDES.length; i++) {
       const g = EQUIPMENT_PRIORITY_GUIDES[i];
       if (g.id === 'vehicle_hydraulic_repair' && !hasRepairOrHydraulicCue) continue;
+      if (g.id === 'conveyor_rotary' && isHotWorkOrNonRotary) continue;
       if (g.titleRe && g.titleRe.test(ti)) {
         if (g.id === 'confined_space' && /떨어짐|추락/.test(hz)) continue;
         return g;
