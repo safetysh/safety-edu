@@ -493,6 +493,11 @@ export function resolveLegalReferenceForCase(
     /시스템\s*비계|시스템비계|강관\s*비계|강관비계|외부\s*비계|외부비계|쌍줄\s*비계|틀비계|달비계|곤돌라|비계/.test(
       combinedEquipTitle
     );
+  const isHotWorkOrNonRotary =
+    /가스\s*절단기|산소\s*절단기|용접기|용단|가열·절단기구|공기\s*압축기|에어\s*컴프레서/.test(
+      combinedEquipTitle
+    );
+  const isFireExplosion = /화재|폭발/.test(primaryCase.hazard_type || '');
 
   if (!bestKey) {
     for (let i = 0; i < groupKeys.length; i++) {
@@ -501,6 +506,12 @@ export function resolveLegalReferenceForCase(
       if (isRoadPavingRoller && key === '컨베이어·회전체 점검/청소') continue;
       if (isMobileScaffoldOrLadder && key === '시스템·강관·외부 비계 작업') continue;
       if (isSystemOrExternalScaffold && key === '이동식 비계·사다리 작업') continue;
+      if (
+        (isHotWorkOrNonRotary || isFireExplosion) &&
+        (key === '컨베이어·회전체 점검/청소' || key === '프레스·절곡·전단기 작업')
+      ) {
+        continue;
+      }
 
       const g = legalDb.groups[key];
       let score = 0;
