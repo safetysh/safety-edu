@@ -276,7 +276,7 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
                     {idx + 1}
                   </span>
                   <textarea
-                    rows={3}
+                    rows={4}
                     value={item}
                     onChange={(e) => handleMeasureChange(idx, e.target.value)}
                     aria-label={`예방대책 ${idx + 1}번`}
@@ -333,7 +333,7 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
                     0{idx + 1}
                   </span>
                   <textarea
-                    rows={3}
+                    rows={4}
                     value={item}
                     onChange={(e) => handleTbmChange(idx, e.target.value)}
                     aria-label={`TBM 점검항목 ${idx + 1}번`}

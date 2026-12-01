@@ -493,6 +493,7 @@ export function resolveLegalReferenceForCase(
     /시스템\s*비계|시스템비계|강관\s*비계|강관비계|외부\s*비계|외부비계|쌍줄\s*비계|틀비계|달비계|곤돌라|비계/.test(
       combinedEquipTitle
     );
+  const isFireExplosionHazard = /화재|폭발/.test(primaryCase.hazard_type || '');
 
   if (!bestKey) {
     for (let i = 0; i < groupKeys.length; i++) {
@@ -501,6 +502,12 @@ export function resolveLegalReferenceForCase(
       if (isRoadPavingRoller && key === '컨베이어·회전체 점검/청소') continue;
       if (isMobileScaffoldOrLadder && key === '시스템·강관·외부 비계 작업') continue;
       if (isSystemOrExternalScaffold && key === '이동식 비계·사다리 작업') continue;
+      if (
+        isFireExplosionHazard &&
+        (key === '컨베이어·회전체 점검/청소' || key === '프레스·절곡·전단기 작업')
+      ) {
+        continue;
+      }
 
       const g = legalDb.groups[key];
       let score = 0;
@@ -517,6 +524,14 @@ export function resolveLegalReferenceForCase(
       }
 
       if (isRoadPavingRoller && key === '굴착·가시설 토목 작업') {
+        score += 48;
+      }
+      if (
+        isFireExplosionHazard &&
+        /폭발|잔류가스|유증기|인화성|화기|용단|가열로/.test(fullContextText) &&
+        !/주방|식당|음식점|조리실|튀김/.test(titleHazardText) &&
+        key === '화학물질·밀폐탱크 작업'
+      ) {
         score += 48;
       }
       if (score > 0 && g.industry === primaryCase.industry) {

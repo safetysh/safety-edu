@@ -1426,6 +1426,7 @@ export default function App() {
         */}
         <main
           aria-hidden={isMobileViewport && mobileTab === 'settings' ? true : undefined}
+          inert={isMobileViewport && mobileTab === 'settings' ? true : undefined}
           className={
             isMobileViewport && mobileTab === 'settings'
               ? 'fixed left-0 top-0 w-[794px] pointer-events-none -z-10'

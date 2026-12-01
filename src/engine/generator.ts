@@ -1539,7 +1539,7 @@ export const EQUIPMENT_PRIORITY_GUIDES: EquipmentPriorityGuide[] = [
   },
   {
     id: 'conveyor_rotary',
-    equipRe: /컨베이어|배합기|혼합기|파쇄기|분쇄기|압축기|선반|절단기|회전체/,
+    equipRe: /컨베이어|배합기|혼합기|파쇄기|분쇄기|압축기|선반|절단기(?!구)|회전체/,
     titleRe: /컨베이어|배합기|혼합기|파쇄기|분쇄기|압축기|회전체/,
     workTypeRe: /컨베이어|회전체|파쇄·압축기/,
     preventive_measures: [
@@ -1683,6 +1683,17 @@ function matchEquipmentPriorityGuide(
   const ov = (overview || '').trim();
   const eqTi = `${eq} ${ti}`;
   const eqTiOv = `${eqTi} ${ov}`;
+
+  // Priority 0: Fire & explosion cases should use dedicated fire/explosion template (T10)
+  // rather than being hijacked by mechanical/fall/vehicle guides (e.g. gas-cutter or press oil-vapor explosions),
+  // except genuine electrical arc-flash / short-circuit fires.
+  if (/화재|폭발/.test(hz)) {
+    if (/배전반|분전반|배전실|변압기|전로|누전|합선|단락|전기\s*불꽃|아크/.test(eqTiOv)) {
+      const elecGuide = EQUIPMENT_PRIORITY_GUIDES.find((g) => g.id === 'electrical');
+      if (elecGuide) return elecGuide;
+    }
+    return null;
+  }
 
   // Priority 0a: Road-paving roller negative guard (Condition 3) -> ALWAYS construction_machinery, NEVER conveyor_rotary
   const isRoadPavingRoller =
