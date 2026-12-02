@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   Loader2,
   ExternalLink,
+  Download,
 } from 'lucide-react';
 import {
   CustomSiteInfo,
@@ -601,9 +602,25 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                       A. 최신 강제 법령 핵심 조문 (1순위 · 산업안전보건기준에 관한 규칙)
                     </h3>
                   </div>
-                  <span className="text-[9.5px] font-semibold text-slate-600 tabular-nums shrink-0">
-                    최신 조문 확인: law.go.kr
-                  </span>
+                  {!isPrintClone && legalRef.lawPortalUrl ? (
+                    <a
+                      href={legalRef.lawPortalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title="국가법령정보센터(law.go.kr)에서 최신 조문 열람"
+                      className="inline-flex items-center gap-1 text-[9.5px] font-bold text-slate-800 hover:text-orange-700 hover:underline tabular-nums shrink-0 transition-colors"
+                    >
+                      <span>최신 조문 확인: law.go.kr</span>
+                      <ExternalLink
+                        data-export-hide="true"
+                        className="no-print w-2.5 h-2.5 text-orange-700 shrink-0"
+                      />
+                    </a>
+                  ) : (
+                    <span className="text-[9.5px] font-semibold text-slate-600 tabular-nums shrink-0">
+                      최신 조문 확인: law.go.kr
+                    </span>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -697,9 +714,18 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                       B. 관련 기술지원규정 (3순위 · KOSHA GUIDE 자율 권고)
                     </h3>
                   </div>
-                  <span className="text-[9.3px] font-medium text-slate-600">
-                    원문 PDF는 웹 ‘법령·지침·영상 참고’에서 다운로드
-                  </span>
+                  {!isPrintClone ? (
+                    <span
+                      data-export-hide="true"
+                      className="no-print text-[9.3px] font-medium text-slate-600 shrink-0"
+                    >
+                      항목 클릭 → 원문 PDF 즉시 다운로드
+                    </span>
+                  ) : (
+                    <span className="text-[9.3px] font-medium text-slate-600 shrink-0">
+                      원문 PDF는 웹 참고 별지·법령 탭에서 다운로드
+                    </span>
+                  )}
                 </div>
 
                 {legalRef.guides.length === 0 ? (
@@ -708,56 +734,90 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                   </p>
                 ) : (
                   <div className="space-y-1.5">
-                    {legalRef.guides.slice(0, 3).map((g) => (
-                      <div
-                        key={g.no}
-                        className={`rounded-md border px-3 py-2 keep-all space-y-1 ${
-                          inkSaver
-                            ? 'border-slate-800 bg-white'
-                            : g.staleness_level === 'critical'
-                              ? 'border-red-300 bg-red-50/50'
-                              : 'border-slate-200 bg-white'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span
-                              className={`px-1.5 py-0.5 rounded-sm text-[9.2px] font-extrabold tabular-nums shrink-0 border ${
-                                inkSaver
-                                  ? 'border-slate-900 text-slate-950 bg-white'
-                                  : 'border-slate-400 bg-slate-100 text-slate-900'
+                    {legalRef.guides.slice(0, 3).map((g) => {
+                      const canDownload = Boolean(!isPrintClone && g.download_url);
+                      const cardClassName = `group block rounded-md border px-3 py-2 keep-all space-y-1 ${
+                        canDownload
+                          ? 'cursor-pointer hover:border-slate-500 hover:bg-slate-50/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600'
+                          : ''
+                      } ${
+                        inkSaver
+                          ? 'border-slate-800 bg-white'
+                          : g.staleness_level === 'critical'
+                            ? 'border-red-300 bg-red-50/50'
+                            : 'border-slate-200 bg-white'
+                      }`;
+
+                      const cardInner = (
+                        <>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className={`px-1.5 py-0.5 rounded-sm text-[9.2px] font-extrabold tabular-nums shrink-0 border ${
+                                  inkSaver
+                                    ? 'border-slate-900 text-slate-950 bg-white'
+                                    : 'border-slate-400 bg-slate-100 text-slate-900'
+                                }`}
+                              >
+                                KOSHA GUIDE {g.no}
+                              </span>
+                              <span className="text-[10.4px] font-bold text-slate-950 truncate group-hover:text-orange-900 transition-colors">
+                                {g.name}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="text-[9.4px] font-semibold text-slate-600 tabular-nums">
+                                공표 {g.published_date || '-'}
+                              </span>
+                              {canDownload && (
+                                <span
+                                  data-export-hide="true"
+                                  className="no-print inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 group-hover:bg-orange-700 text-white text-[9.4px] font-bold transition-colors"
+                                >
+                                  <Download className="w-2.5 h-2.5 shrink-0" />
+                                  <span>PDF 원문</span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {g.staleness_level === 'critical' && g.staleness_note && (
+                            <div
+                              className={`text-[9.2px] font-bold flex items-start gap-1 leading-snug ${
+                                inkSaver ? 'text-slate-950' : 'text-red-900'
                               }`}
                             >
-                              KOSHA GUIDE {g.no}
-                            </span>
-                            <span className="text-[10.4px] font-bold text-slate-950 truncate">
-                              {g.name}
-                            </span>
-                          </div>
-                          <span className="text-[9.4px] font-semibold text-slate-600 tabular-nums shrink-0">
-                            공표 {g.published_date || '-'}
-                          </span>
+                              <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
+                              <span>[개정 법령 우선 확인] {g.staleness_note}</span>
+                            </div>
+                          )}
+
+                          {g.staleness_level === 'info' && g.staleness_note && (
+                            <div className="text-[9.1px] font-semibold text-slate-700 flex items-center gap-1">
+                              <Info className="w-3 h-3 shrink-0" />
+                              <span>{g.staleness_note}</span>
+                            </div>
+                          )}
+                        </>
+                      );
+
+                      return canDownload ? (
+                        <a
+                          key={g.no}
+                          href={g.download_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={`${g.name} PDF 원문 다운로드`}
+                          className={cardClassName}
+                        >
+                          {cardInner}
+                        </a>
+                      ) : (
+                        <div key={g.no} className={cardClassName}>
+                          {cardInner}
                         </div>
-
-                        {g.staleness_level === 'critical' && g.staleness_note && (
-                          <div
-                            className={`text-[9.2px] font-bold flex items-start gap-1 leading-snug ${
-                              inkSaver ? 'text-slate-950' : 'text-red-900'
-                            }`}
-                          >
-                            <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
-                            <span>[개정 법령 우선 확인] {g.staleness_note}</span>
-                          </div>
-                        )}
-
-                        {g.staleness_level === 'info' && g.staleness_note && (
-                          <div className="text-[9.1px] font-semibold text-slate-700 flex items-center gap-1">
-                            <Info className="w-3 h-3 shrink-0" />
-                            <span>{g.staleness_note}</span>
-                          </div>
-                        )}
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </section>
@@ -773,8 +833,14 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                       C. 근로자 현장 시청용 공단 공식 교육미디어 QR
                     </h3>
                   </div>
-                  <span className="text-[9.3px] font-medium text-slate-600">
-                    스마트폰 카메라 스캔 → 공단 포털 즉시 열람
+                  <span className="text-[9.3px] font-medium text-slate-600 shrink-0">
+                    <span>스마트폰 카메라 스캔 → 공단 포털 즉시 열람</span>
+                    {!isPrintClone && (
+                      <span data-export-hide="true" className="no-print">
+                        {' '}
+                        · 클릭 열람
+                      </span>
+                    )}
                   </span>
                 </div>
 
@@ -792,80 +858,79 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                           : 'grid-cols-4'
                     }`}
                   >
-                    {visibleQrItems.map((m) => (
-                      <div
-                        key={m.url}
-                        onClick={
-                          !isPrintClone
-                            ? () => window.open(m.url, '_blank', 'noopener,noreferrer')
-                            : undefined
-                        }
-                        role={!isPrintClone ? 'link' : undefined}
-                        tabIndex={!isPrintClone ? 0 : undefined}
-                        onKeyDown={
-                          !isPrintClone
-                            ? (e) => {
-                                if (e.key === 'Enter' || e.key === ' ') {
-                                  e.preventDefault();
-                                  window.open(m.url, '_blank', 'noopener,noreferrer');
-                                }
-                              }
-                            : undefined
-                        }
-                        className={`rounded-md border p-2 flex flex-col items-center text-center justify-between gap-1.5 keep-all ${
-                          !isPrintClone ? 'cursor-pointer hover:border-slate-500 transition-colors' : ''
-                        } ${
-                          inkSaver
-                            ? 'border-slate-900 bg-white'
-                            : 'border-slate-300 bg-slate-50/50'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block px-1.5 py-0.5 rounded-sm text-[8.8px] font-extrabold whitespace-nowrap shrink-0 ${
-                            inkSaver
-                              ? 'border border-slate-900 text-slate-950 bg-white'
-                              : siteInfo.foreignLanguage !== 'none' && inferMediaLang(m) !== 'ko'
-                                ? 'bg-orange-700 text-white'
-                                : 'bg-slate-900 text-white'
-                          }`}
-                        >
-                          {formatMediaQrBadgeLabel(m, siteInfo.foreignLanguage)}
-                        </span>
+                    {visibleQrItems.map((m) => {
+                      const qrCardClassName = `group rounded-md border p-2 flex flex-col items-center text-center justify-between gap-1.5 keep-all ${
+                        !isPrintClone
+                          ? 'cursor-pointer hover:border-slate-500 hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600'
+                          : ''
+                      } ${
+                        inkSaver
+                          ? 'border-slate-900 bg-white'
+                          : 'border-slate-300 bg-slate-50/50'
+                      }`;
 
-                        {/* Print-grade QR: Pure black #000 on #FFF, ~19mm (74px) + 2mm quiet zone */}
-                        <div className="bg-white p-[6px] rounded border border-slate-300 flex items-center justify-center">
-                          {qrMap[m.url] ? (
-                            <img
-                              src={qrMap[m.url]}
-                              alt={`${m.title} QR코드`}
-                              className="w-[74px] h-[74px] block"
-                            />
-                          ) : (
-                            <div className="w-[74px] h-[74px] flex items-center justify-center text-[9px] text-slate-400">
-                              QR 생성 중
-                            </div>
-                          )}
-                        </div>
-
-                        <p className="text-[9.3px] font-bold text-slate-950 leading-tight line-clamp-2 min-h-[24px]">
-                          {m.title}
-                        </p>
-
-                        {!isPrintClone && (
-                          <a
-                            href={m.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            data-export-hide="true"
-                            className="no-print inline-flex items-center gap-0.5 text-[8.8px] font-bold text-orange-700 hover:underline"
+                      const qrCardInner = (
+                        <>
+                          <span
+                            className={`inline-block px-1.5 py-0.5 rounded-sm text-[8.8px] font-extrabold whitespace-nowrap shrink-0 ${
+                              inkSaver
+                                ? 'border border-slate-900 text-slate-950 bg-white'
+                                : siteInfo.foreignLanguage !== 'none' && inferMediaLang(m) !== 'ko'
+                                  ? 'bg-orange-700 text-white'
+                                  : 'bg-slate-900 text-white'
+                            }`}
                           >
-                            <span>바로 열기</span>
-                            <ExternalLink className="w-2.5 h-2.5" />
-                          </a>
-                        )}
-                      </div>
-                    ))}
+                            {formatMediaQrBadgeLabel(m, siteInfo.foreignLanguage)}
+                          </span>
+
+                          {/* Print-grade QR: Pure black #000 on #FFF, ~19mm (74px) + 2mm quiet zone */}
+                          <div className="bg-white p-[6px] rounded border border-slate-300 flex items-center justify-center">
+                            {qrMap[m.url] ? (
+                              <img
+                                src={qrMap[m.url]}
+                                alt={`${m.title} QR코드`}
+                                className="w-[74px] h-[74px] block"
+                              />
+                            ) : (
+                              <div className="w-[74px] h-[74px] flex items-center justify-center text-[9px] text-slate-400">
+                                QR 생성 중
+                              </div>
+                            )}
+                          </div>
+
+                          <p className="text-[9.3px] font-bold text-slate-950 leading-tight line-clamp-2 min-h-[24px]">
+                            {m.title}
+                          </p>
+
+                          {!isPrintClone && (
+                            <span
+                              data-export-hide="true"
+                              className="no-print inline-flex items-center gap-0.5 text-[8.8px] font-bold text-orange-700 group-hover:underline"
+                            >
+                              <span>바로 열기</span>
+                              <ExternalLink className="w-2.5 h-2.5" />
+                            </span>
+                          )}
+                        </>
+                      );
+
+                      return !isPrintClone ? (
+                        <a
+                          key={m.url}
+                          href={m.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={`${m.title} 공단 포털 열기`}
+                          className={qrCardClassName}
+                        >
+                          {qrCardInner}
+                        </a>
+                      ) : (
+                        <div key={m.url} className={qrCardClassName}>
+                          {qrCardInner}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </section>

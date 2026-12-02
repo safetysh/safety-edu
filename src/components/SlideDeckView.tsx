@@ -412,7 +412,7 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                   </span>
                   <span className="text-slate-900 font-semibold truncate">
                     {isSif
-                      ? `${c.high_risk_work || c.work_type} — ${c.hazard_factor || c.direct_causes[0]}`
+                      ? `${c.high_risk_work || c.work_type} · ${c.hazard_factor || c.direct_causes[0]}`
                       : c.direct_causes.filter(Boolean).slice(0, 2).join(' · ')}
                   </span>
                 </div>

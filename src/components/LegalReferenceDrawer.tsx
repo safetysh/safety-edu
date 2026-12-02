@@ -267,7 +267,7 @@ export const LegalReferenceDrawer: React.FC<LegalReferenceDrawerProps> = ({
           ) : activeTab === 'guides' ? (
             <div className="space-y-3">
               <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-[11.2px] text-slate-700 keep-all">
-                <strong className="text-slate-900">3순위 자율 권고 지침 (KOSHA GUIDE)</strong> — 공단 기술지원규정 원문 PDF를 인증 없이 바로 내려받을 수 있습니다.
+                <strong className="text-slate-900">3순위 자율 권고 지침 (KOSHA GUIDE)</strong> · 공단 기술지원규정 원문 PDF를 인증 없이 바로 내려받을 수 있습니다.
               </div>
 
               {legalRef.guides.length === 0 ? (

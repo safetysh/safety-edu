@@ -1506,16 +1506,16 @@ export default function App() {
         >
           {/* Desktop Status & Attribution Metadata Bar (>=1024px) */}
           <div className="hidden lg:flex bg-white border-b border-slate-200 px-6 xl:px-8 py-2 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-slate-700 tabular-nums min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-slate-700 tabular-nums min-w-0">
               <span className="font-bold text-slate-900">{effectiveMaterial.perspectiveLabel}</span>
-              {effectiveMaterial.primaryCase.equip_group && (
+              {effectiveMaterial.primaryCase.trade_group && (
                 <>
                   <span className="hidden xl:inline text-slate-300" aria-hidden="true">·</span>
                   <span
-                    title={`세부공정: ${effectiveMaterial.primaryCase.sub_process || effectiveMaterial.primaryCase.work_type} | 기인물: ${getEquipGroupLabel(effectiveMaterial.primaryCase.equip_group)} | 위험요인: ${getRiskFactorLabel(effectiveMaterial.primaryCase.risk_factor_code)}`}
-                    className="hidden xl:inline-flex items-center px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold max-w-[175px] truncate"
+                    title={`세부공정: ${effectiveMaterial.primaryCase.sub_process || effectiveMaterial.primaryCase.work_type} | 위험요인: ${getRiskFactorLabel(effectiveMaterial.primaryCase.risk_factor_code)}`}
+                    className="hidden xl:inline text-[12.5px] font-semibold text-slate-600 max-w-[240px] truncate"
                   >
-                    {getEquipGroupLabel(effectiveMaterial.primaryCase.equip_group)}
+                    {effectiveMaterial.primaryCase.trade_group}
                   </span>
                 </>
               )}

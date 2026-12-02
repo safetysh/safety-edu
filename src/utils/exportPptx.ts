@@ -599,7 +599,7 @@ export async function downloadSafetyPptx(
     if (showOX) {
       const oxCausePrefix = isSif ? '[SIF 유발요인 원문]' : '[발생원인 원문 고정]';
       const oxCauseText = isSif
-        ? `${c.high_risk_work || c.work_type} — ${c.hazard_factor || c.direct_causes[0]}`
+        ? `${c.high_risk_work || c.work_type} · ${c.hazard_factor || c.direct_causes[0]}`
         : c.direct_causes.filter(Boolean).slice(0, 2).join(' · ');
 
       slide.addShape(pptx.ShapeType.rect, {

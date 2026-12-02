@@ -355,7 +355,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
             </span>
             <p className="text-slate-900 leading-snug min-w-0 flex-1">
               <strong className="font-bold text-slate-950">{c.high_risk_work || c.work_type}</strong>
-              {' — '}
+              {' · '}
               {factorSegments.map((seg, i) =>
                 seg.emphasized ? (
                   <strong

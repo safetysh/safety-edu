@@ -1219,8 +1219,8 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                 </div>
 
                 {/* 3. Equipment-First Primary Dropdown + Collapsible 3-Axis Precision Drill-Down (공종·세부공정·위험요인) */}
-                <div className="space-y-1.5">
-                  <label htmlFor="work-type-select" className="block text-[12px] font-bold text-slate-700">
+                <div className="space-y-2">
+                  <label htmlFor="work-type-select" className="block text-[13px] font-bold text-slate-800">
                     3. 기인물 기준 분류
                   </label>
                   <div className="relative">
@@ -1234,7 +1234,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                           equipGroup: e.target.value,
                         })
                       }
-                      className="w-full min-h-[44px] lg:min-h-0 appearance-none rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-9 text-base lg:text-[12px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
+                      className="w-full min-h-[44px] lg:min-h-0 appearance-none rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-9 text-base lg:text-[13px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                     >
                       <option value="">
                         전체 기인물 ({basicScopedCases.length.toLocaleString('ko-KR')}건)
@@ -1248,57 +1248,51 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                     <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
                   </div>
 
-                  {/* Collapsible 3-Axis Precision Drill-Down (공종·세부공정·핵심 위험요인) */}
+                  {/* Collapsible 3-Axis Precision Drill-Down (surface-tinted, zero card-in-card nesting) */}
                   {basicScopedCases.length > 0 && (
-                    <div className="rounded-lg border border-slate-200 bg-slate-50/70 overflow-hidden">
+                    <div className="rounded-lg bg-slate-50/90 border border-slate-200/90 overflow-hidden">
                       <button
                         type="button"
                         aria-expanded={basicTaxOpen}
                         aria-controls="basic-taxonomy-drilldown-panel"
                         onClick={() => setBasicTaxOpen((prev) => !prev)}
-                        className="w-full min-h-[38px] lg:min-h-0 px-2.5 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-slate-100/80 transition-colors cursor-pointer"
+                        className="w-full min-h-[40px] lg:min-h-0 px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-100/80 transition-colors cursor-pointer"
                       >
-                        <span className="inline-flex items-center gap-1.5 min-w-0 text-[11px] font-bold text-slate-700">
-                          <Filter className="w-3 h-3 text-orange-700 shrink-0" />
+                        <span className="inline-flex items-center gap-1.5 min-w-0 text-[12.5px] font-bold text-slate-800">
+                          <Filter className="w-3.5 h-3.5 text-orange-700 shrink-0" />
                           <span className="truncate">정밀 필터 (공종·세부공정·위험요인)</span>
                         </span>
                         <span className="inline-flex items-center gap-1.5 shrink-0">
                           {basicTaxActiveCount > 0 ? (
-                            <span className="px-1.5 py-0.5 rounded bg-orange-700 text-white text-[10px] font-extrabold tabular-nums">
+                            <span className="text-[12px] font-extrabold text-orange-800 tabular-nums">
                               {basicTaxActiveCount}개 · {basicFacets.matchedCount.toLocaleString('ko-KR')}건
                             </span>
                           ) : (
-                            <span className="text-[10px] font-semibold text-slate-500 tabular-nums">
+                            <span className="text-[12px] font-semibold text-slate-500 tabular-nums">
                               {basicFacets.matchedCount.toLocaleString('ko-KR')}건
                             </span>
                           )}
                           {basicTaxOpen ? (
-                            <ChevronUp className="w-3.5 h-3.5 text-slate-500" />
+                            <ChevronUp className="w-4 h-4 text-slate-500" />
                           ) : (
-                            <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+                            <ChevronDown className="w-4 h-4 text-slate-500" />
                           )}
                         </span>
                       </button>
 
                       {!basicTaxOpen && basicTaxActiveCount > 0 && (
-                        <div className="px-2.5 pb-2 pt-0.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-200/70">
-                          <div className="flex flex-wrap items-center gap-1 min-w-0">
-                            {taxonomyFilter.tradeGroup && (
-                              <span className="px-1.5 py-0.5 rounded bg-white border border-orange-300 text-orange-900 text-[10px] font-bold truncate max-w-[140px]">
-                                {taxonomyFilter.tradeGroup}
-                              </span>
-                            )}
-                            {taxonomyFilter.subProcess && (
-                              <span className="px-1.5 py-0.5 rounded bg-white border border-orange-300 text-orange-900 text-[10px] font-bold truncate max-w-[140px]">
-                                {taxonomyFilter.subProcess}
-                              </span>
-                            )}
-                            {taxonomyFilter.riskFactorCode && (
-                              <span className="px-1.5 py-0.5 rounded bg-white border border-orange-300 text-orange-900 text-[10px] font-bold truncate max-w-[140px]">
-                                {getRiskFactorLabel(taxonomyFilter.riskFactorCode)}
-                              </span>
-                            )}
-                          </div>
+                        <div className="px-3 py-2 flex items-start justify-between gap-2 border-t border-slate-200/80 bg-orange-50/40">
+                          <p className="text-[12px] font-semibold text-slate-800 leading-snug keep-all min-w-0">
+                            {[
+                              taxonomyFilter.tradeGroup ? `공종: ${taxonomyFilter.tradeGroup}` : '',
+                              taxonomyFilter.subProcess ? `세부공정: ${taxonomyFilter.subProcess}` : '',
+                              taxonomyFilter.riskFactorCode
+                                ? `위험요인: ${getRiskFactorLabel(taxonomyFilter.riskFactorCode)}`
+                                : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </p>
                           <button
                             type="button"
                             onClick={() =>
@@ -1307,7 +1301,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                                 equipGroup: taxonomyFilter.equipGroup,
                               })
                             }
-                            className="text-[10px] font-extrabold text-orange-800 hover:underline shrink-0 cursor-pointer"
+                            className="text-[12px] font-bold text-orange-800 hover:underline shrink-0 cursor-pointer"
                           >
                             초기화
                           </button>
@@ -1317,10 +1311,10 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                       {basicTaxOpen && (
                         <div
                           id="basic-taxonomy-drilldown-panel"
-                          className="px-2.5 pb-2.5 pt-2 border-t border-slate-200 space-y-2 bg-white"
+                          className="px-3 pb-3 pt-2.5 border-t border-slate-200/80 space-y-2.5"
                         >
                           <div className="space-y-1">
-                            <label htmlFor="tax-trade-select" className="block text-[11px] font-bold text-slate-700">
+                            <label htmlFor="tax-trade-select" className="block text-[12px] font-bold text-slate-700">
                               공종 (대분류)
                             </label>
                             <div className="relative">
@@ -1335,7 +1329,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                                     })
                                   )
                                 }
-                                className="w-full min-h-[40px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
+                                className="w-full min-h-[42px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-2 pr-8 text-base lg:text-[12.5px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                               >
                                 <option value="">전체 공종</option>
                                 {basicFacets.tradeGroups.map((opt) => (
@@ -1349,7 +1343,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                           </div>
 
                           <div className="space-y-1">
-                            <label htmlFor="tax-subproc-select" className="block text-[11px] font-bold text-slate-700">
+                            <label htmlFor="tax-subproc-select" className="block text-[12px] font-bold text-slate-700">
                               세부공정 · 단위작업
                             </label>
                             <div className="relative">
@@ -1364,7 +1358,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                                     })
                                   )
                                 }
-                                className="w-full min-h-[40px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
+                                className="w-full min-h-[42px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-2 pr-8 text-base lg:text-[12.5px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                               >
                                 <option value="">전체 세부공정</option>
                                 {basicFacets.subProcesses.map((opt) => (
@@ -1378,7 +1372,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                           </div>
 
                           <div className="space-y-1">
-                            <label htmlFor="tax-risk-select" className="block text-[11px] font-bold text-slate-700">
+                            <label htmlFor="tax-risk-select" className="block text-[12px] font-bold text-slate-700">
                               핵심 위험요인
                             </label>
                             <div className="relative">
@@ -1393,7 +1387,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                                     })
                                   )
                                 }
-                                className="w-full min-h-[40px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
+                                className="w-full min-h-[42px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-2 pr-8 text-base lg:text-[12.5px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                               >
                                 <option value="">전체 위험요인</option>
                                 {basicFacets.riskFactors.map((opt) => (
@@ -1406,7 +1400,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                             </div>
                           </div>
 
-                          <div className="pt-0.5 flex items-center justify-between gap-2 text-[11px]">
+                          <div className="pt-0.5 flex items-center justify-between gap-2 text-[12px]">
                             <span className="font-semibold text-slate-600 tabular-nums">
                               조건 일치 <strong className="text-slate-900">{basicFacets.matchedCount.toLocaleString('ko-KR')}건</strong>
                             </span>
@@ -1502,14 +1496,9 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
               className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5"
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="px-1.5 py-0.5 rounded bg-slate-900 text-white text-[10px] font-extrabold tracking-wide shrink-0">
-                    STEP 1
-                  </span>
-                  <h2 className="text-[12px] font-extrabold text-slate-900 truncate">
-                    전체 DB 검색 ({filteredSearchResults.length.toLocaleString('ko-KR')}건)
-                  </h2>
-                </div>
+                <h2 className="text-[13px] font-extrabold text-slate-900 truncate tabular-nums">
+                  전체 DB 검색 ({filteredSearchResults.length.toLocaleString('ko-KR')}건)
+                </h2>
                 {isSearchShardsLoading ? (
                   <span className="inline-flex items-center gap-1 text-[11px] text-orange-700 font-bold shrink-0">
                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -1643,8 +1632,8 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                     )}
                   </div>
 
-                  {/* Industry Scope Chips */}
-                  <div className="flex flex-wrap items-center gap-1">
+                  {/* Industry Scope Segmented Bar */}
+                  <div className="grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-slate-200/75">
                     {(
                       [
                         { id: 'ALL', label: '전체 업종' },
@@ -1660,10 +1649,10 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                           setSearchIndustryFilter(chip.id);
                           setSearchPage(1);
                         }}
-                        className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                        className={`py-1.5 px-1 rounded-md text-[12px] font-bold transition-[color,background-color,box-shadow] cursor-pointer truncate ${
                           searchIndustryFilter === chip.id
-                            ? 'bg-orange-700 text-white'
-                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                            ? 'bg-orange-700 text-white shadow-xs'
+                            : 'text-slate-700 hover:text-slate-950'
                         }`}
                       >
                         {chip.label}
@@ -1671,49 +1660,58 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                     ))}
                   </div>
 
-                  {/* Source Filter Chips + Compact Precision Taxonomy Filter Toggle */}
-                  <div className="flex flex-wrap items-center gap-1">
-                    {(
-                      [
-                        { id: 'ALL', label: '전체 출처' },
-                        { id: 'FATALITY', label: '사망속보' },
-                        { id: 'SIF', label: 'SIF 분석' },
-                        { id: 'CASE', label: '국내사례' },
-                      ] as const
-                    ).map((chip) => (
-                      <button
-                        key={chip.id}
-                        type="button"
-                        onClick={() => {
-                          setSearchSourceFilter(chip.id);
-                          setSearchPage(1);
-                        }}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
-                          searchSourceFilter === chip.id
-                            ? 'bg-slate-900 text-white'
-                            : 'bg-slate-200/70 text-slate-700 hover:bg-slate-200'
-                        }`}
-                      >
-                        {chip.label}
-                      </button>
-                    ))}
+                  {/* Source Filter Segmented Bar + Precision Filter Toggle */}
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-slate-200/75">
+                      {(
+                        [
+                          { id: 'ALL', label: '전체 출처' },
+                          { id: 'FATALITY', label: '사망속보' },
+                          { id: 'SIF', label: 'SIF 분석' },
+                          { id: 'CASE', label: '국내사례' },
+                        ] as const
+                      ).map((chip) => (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          onClick={() => {
+                            setSearchSourceFilter(chip.id);
+                            setSearchPage(1);
+                          }}
+                          className={`py-1.5 px-1 rounded-md text-[11.5px] font-bold transition-[color,background-color,box-shadow] cursor-pointer truncate ${
+                            searchSourceFilter === chip.id
+                              ? 'bg-slate-900 text-white shadow-xs'
+                              : 'text-slate-700 hover:text-slate-950'
+                          }`}
+                        >
+                          {chip.label}
+                        </button>
+                      ))}
+                    </div>
                     <button
                       type="button"
                       aria-expanded={searchTaxOpen}
                       aria-controls="search-taxonomy-panel"
                       onClick={() => setSearchTaxOpen((prev) => !prev)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                      className={`w-full inline-flex items-center justify-between gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-bold transition-colors cursor-pointer ${
                         searchPrecisionActiveCount > 0
                           ? 'bg-orange-700 text-white'
                           : searchTaxOpen
-                            ? 'bg-slate-800 text-white'
-                            : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-white border border-slate-300 text-slate-800 hover:bg-slate-100'
                       }`}
                     >
-                      <Filter className="w-3 h-3 shrink-0" />
-                      <span>
-                        정밀 필터{searchPrecisionActiveCount > 0 ? ` (${searchPrecisionActiveCount})` : ''}
+                      <span className="inline-flex items-center gap-1.5">
+                        <Filter className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          정밀 필터{searchPrecisionActiveCount > 0 ? ` (${searchPrecisionActiveCount})` : ''}
+                        </span>
                       </span>
+                      {searchTaxOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                      )}
                     </button>
                   </div>
 
@@ -1965,7 +1963,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                             key={item.id}
                             type="button"
                             onClick={() => handleSelectSearchCase(item)}
-                            title={`${item.industry} · ${item.sub_process || item.work_type} · ${getRiskFactorLabel(item.risk_factor_code) || item.hazard_type} · ${item.equipment} — ${item.title}`}
+                            title={`${item.industry} · ${item.sub_process || item.work_type} · ${getRiskFactorLabel(item.risk_factor_code) || item.hazard_type} · ${item.equipment} · ${item.title}`}
                             className={`w-full h-[74px] shrink-0 text-left rounded-lg border px-[10px] py-[7px] flex flex-col justify-center overflow-hidden transition-[color,background-color,border-color,box-shadow] cursor-pointer keep-all ${
                               isSelected
                                 ? 'border-orange-500 bg-orange-50/80 ring-1 ring-orange-500'
@@ -2068,17 +2066,12 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
 
             {/* STEP 2 inside Search Tab: Output Format / Variation / Print & Legal / Site / Season / Language */}
             <section aria-label="선택 사례 제작 옵션" className="space-y-3.5">
-              <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-200">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="px-1.5 py-0.5 rounded bg-orange-700 text-white text-[10px] font-extrabold tracking-wide shrink-0">
-                    STEP 2
-                  </span>
-                  <h2 className="text-[12px] font-extrabold text-slate-900 truncate">
-                    선택 사례 제작 · 출력 옵션
-                  </h2>
-                </div>
-                <span className="text-[10px] font-bold text-slate-500 truncate">
-                  기준: {activeCase.industry} · {activeCase.hazard_type}
+              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200">
+                <h2 className="text-[13px] font-extrabold text-slate-900 truncate">
+                  선택 사례 제작 · 출력 옵션
+                </h2>
+                <span className="text-[11.5px] font-semibold text-slate-500 truncate">
+                  {activeCase.industry} · {activeCase.hazard_type}
                 </span>
               </div>
 
