@@ -101,6 +101,57 @@ export function matchesTaxonomyFilter(
   return true;
 }
 
+/**
+ * Prunes any taxonomy axis whose value has 0 matching records under `scopedCases`
+ * (validating in priority order: equipGroup -> riskFactorCode -> subProcess),
+ * preventing stale hidden filters from trapping <select> controls in a 0-result state.
+ */
+export function pruneTaxonomyFilter(
+  scopedCases: AccidentCase[],
+  filter: TaxonomyFilter
+): TaxonomyFilter {
+  if (!hasActiveTaxonomyFilter(filter) || scopedCases.length === 0) {
+    return filter;
+  }
+
+  let nextEq = filter.equipGroup;
+  if (nextEq && !scopedCases.some((c) => c.equip_group === nextEq)) {
+    nextEq = '';
+  }
+
+  let nextRf = filter.riskFactorCode;
+  if (
+    nextRf &&
+    !scopedCases.some(
+      (c) => (!nextEq || c.equip_group === nextEq) && c.risk_factor_code === nextRf
+    )
+  ) {
+    nextRf = '';
+  }
+
+  let nextSp = filter.subProcess;
+  if (
+    nextSp &&
+    !scopedCases.some(
+      (c) =>
+        (!nextEq || c.equip_group === nextEq) &&
+        (!nextRf || c.risk_factor_code === nextRf) &&
+        c.sub_process === nextSp
+    )
+  ) {
+    nextSp = '';
+  }
+
+  if (
+    nextEq === filter.equipGroup &&
+    nextRf === filter.riskFactorCode &&
+    nextSp === filter.subProcess
+  ) {
+    return filter;
+  }
+  return { equipGroup: nextEq, riskFactorCode: nextRf, subProcess: nextSp };
+}
+
 export interface TaxonomyFacetOption {
   value: string;
   label: string;

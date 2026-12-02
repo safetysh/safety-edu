@@ -18,6 +18,7 @@ import {
   getTbmSourceCaption,
   hasOfficialKoshaMeasures,
   isOfficialKoshaApiCase,
+  isSifMatchedMeasures,
 } from '../utils/textFit';
 
 interface MobileEditSheetProps {
@@ -146,7 +147,13 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
                 className="min-h-[44px] px-2.5 rounded-lg border border-orange-400/70 bg-orange-500/20 text-orange-100 text-[12px] font-bold inline-flex items-center gap-1 active:bg-orange-500/35 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                <span>{hasOfficialMeasures ? '공단 원문 복원' : '표준 복원'}</span>
+                <span>
+                  {hasOfficialMeasures
+                    ? '공단 원문 복원'
+                    : isSifMatchedMeasures(c)
+                      ? '공단 권고안 복원'
+                      : '표준 복원'}
+                </span>
               </button>
             )}
             <button

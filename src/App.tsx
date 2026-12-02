@@ -95,6 +95,7 @@ import {
   getSourceBrandStyle,
   hasOfficialKoshaMeasures,
   isOfficialKoshaApiCase,
+  isSifMatchedMeasures,
   isStandardModelCase,
 } from './utils/textFit';
 
@@ -742,6 +743,7 @@ export default function App() {
     guardCaseSwitch(`계절 대표 재해(${safeWorkType})`, () => {
       setIndustry(targetIndustry);
       setWorkType(safeWorkType);
+      setTaxonomyFilter(EMPTY_TAXONOMY_FILTER);
       setPinnedCaseId(null);
       setActiveSlide(0);
 
@@ -755,6 +757,7 @@ export default function App() {
           db: latestDb,
           industry: targetIndustry,
           workType: safeWorkType,
+          taxonomyFilter: EMPTY_TAXONOMY_FILTER,
           pinnedCaseId: null,
           isRegenerate: false,
         });
@@ -840,6 +843,7 @@ export default function App() {
   const handleResetMeasures = useCallback(() => {
     const caseId = material.primaryCase.id;
     const hasOfficialMeasures = hasOfficialKoshaMeasures(material.primaryCase);
+    const isSifMatched = isSifMatchedMeasures(material.primaryCase);
     setCaseEditsMap((prev) => {
       const current = prev[caseId];
       if (!current) return prev;
@@ -855,7 +859,9 @@ export default function App() {
       'success',
       hasOfficialMeasures
         ? '예방대책을 공단 공식 원문으로 복원했습니다.'
-        : '예방대책을 기인물 표준 가이드로 복원했습니다.'
+        : isSifMatched
+          ? '예방대책을 공단 SIF 유사공정 권고안으로 복원했습니다.'
+          : '예방대책을 기인물 표준 가이드로 복원했습니다.'
     );
   }, [material.primaryCase, showToast]);
 
@@ -892,6 +898,7 @@ export default function App() {
   const handleResetAllEditsForCurrentCase = () => {
     const caseId = material.primaryCase.id;
     const hasOfficialMeasures = hasOfficialKoshaMeasures(material.primaryCase);
+    const isSifMatched = isSifMatchedMeasures(material.primaryCase);
     setCaseEditsMap((prev) => {
       const next = { ...prev };
       delete next[caseId];
@@ -901,7 +908,9 @@ export default function App() {
       'success',
       hasOfficialMeasures
         ? '대책 및 점검표를 모두 공단 원문·표준 기준으로 복원했습니다.'
-        : '대책 및 점검표를 모두 기인물 표준 가이드로 복원했습니다.'
+        : isSifMatched
+          ? '대책 및 점검표를 모두 공단 SIF 권고·표준 기준으로 복원했습니다.'
+          : '대책 및 점검표를 모두 기인물 표준 가이드로 복원했습니다.'
     );
   };
 
@@ -1502,7 +1511,9 @@ export default function App() {
                   <span className="px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold">
                     {hasOfficialKoshaMeasures(effectiveMaterial.primaryCase)
                       ? '공단 권고안 기반 · 현장 맞춤 편집됨'
-                      : '표준 가이드 기반 · 현장 맞춤 반영'}
+                      : isSifMatchedMeasures(effectiveMaterial.primaryCase)
+                        ? '공단 SIF 권고 기반 · 현장 맞춤 편집됨'
+                        : '표준 가이드 기반 · 현장 맞춤 반영'}
                   </span>
                   <button
                     type="button"
@@ -1513,7 +1524,9 @@ export default function App() {
                     <span>
                       {hasOfficialKoshaMeasures(effectiveMaterial.primaryCase)
                         ? '공단 원문 전체 복원'
-                        : '표준 가이드 전체 복원'}
+                        : isSifMatchedMeasures(effectiveMaterial.primaryCase)
+                          ? '공단 권고안 전체 복원'
+                          : '표준 가이드 전체 복원'}
                     </span>
                   </button>
                 </>
@@ -1610,7 +1623,9 @@ export default function App() {
                   <span>
                     {hasOfficialKoshaMeasures(effectiveMaterial.primaryCase)
                       ? '공단 원문 복원'
-                      : '표준 복원'}
+                      : isSifMatchedMeasures(effectiveMaterial.primaryCase)
+                        ? '공단 권고안 복원'
+                        : '표준 복원'}
                   </span>
                 </button>
               )}

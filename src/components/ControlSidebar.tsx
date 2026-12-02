@@ -56,6 +56,7 @@ import {
   getRiskFactorLabel,
   hasActiveTaxonomyFilter,
   matchesTaxonomyFilter,
+  pruneTaxonomyFilter,
 } from '../data/taxonomyDict';
 import {
   formatOccurredDateLabel,
@@ -338,22 +339,30 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
     return out;
   }, [activeTab, searchableDateSorted, searchSourceFilter, searchMeasureFilter]);
 
-  const searchFacets = useMemo(
+  const effectiveSearchTaxFilter = useMemo(
     () =>
       activeTab === 'search'
-        ? computeTaxonomyFacets(searchFacetBaseCases, searchTaxFilter, 35)
-        : { equipGroups: [], riskFactors: [], subProcesses: [], matchedCount: 0 },
+        ? pruneTaxonomyFilter(searchFacetBaseCases, searchTaxFilter)
+        : EMPTY_TAXONOMY_FILTER,
     [activeTab, searchFacetBaseCases, searchTaxFilter]
   );
 
+  const searchFacets = useMemo(
+    () =>
+      activeTab === 'search'
+        ? computeTaxonomyFacets(searchFacetBaseCases, effectiveSearchTaxFilter, 35)
+        : { equipGroups: [], riskFactors: [], subProcesses: [], matchedCount: 0 },
+    [activeTab, searchFacetBaseCases, effectiveSearchTaxFilter]
+  );
+
   const searchPrecisionActiveCount =
-    countActiveTaxonomyFilters(searchTaxFilter) + (searchMeasureFilter !== 'ALL' ? 1 : 0);
+    countActiveTaxonomyFilters(effectiveSearchTaxFilter) + (searchMeasureFilter !== 'ALL' ? 1 : 0);
 
   const filteredSearchResults = useMemo(() => {
     if (activeTab !== 'search') return [];
     const q = deferredSearchQuery.trim().toLowerCase();
     const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
-    const taxActive = hasActiveTaxonomyFilter(searchTaxFilter);
+    const taxActive = hasActiveTaxonomyFilter(effectiveSearchTaxFilter);
 
     if (tokens.length === 0) {
       if (searchSourceFilter === 'ALL') {
@@ -361,7 +370,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
         const others: AccidentCase[] = [];
         for (let i = 0; i < searchFacetBaseCases.length; i++) {
           const c = searchFacetBaseCases[i];
-          if (taxActive && !matchesTaxonomyFilter(c, searchTaxFilter)) continue;
+          if (taxActive && !matchesTaxonomyFilter(c, effectiveSearchTaxFilter)) continue;
           if (c.source_type === 'FATALITY') {
             fatalities.push(c);
           } else {
@@ -375,7 +384,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
       const out: AccidentCase[] = [];
       for (let i = 0; i < searchFacetBaseCases.length; i++) {
         const c = searchFacetBaseCases[i];
-        if (matchesTaxonomyFilter(c, searchTaxFilter)) {
+        if (matchesTaxonomyFilter(c, effectiveSearchTaxFilter)) {
           out.push(c);
         }
       }
@@ -387,7 +396,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
     const bodyHits: AccidentCase[] = [];
     for (let i = 0; i < searchFacetBaseCases.length; i++) {
       const c = searchFacetBaseCases[i];
-      if (taxActive && !matchesTaxonomyFilter(c, searchTaxFilter)) {
+      if (taxActive && !matchesTaxonomyFilter(c, effectiveSearchTaxFilter)) {
         continue;
       }
       const head = getSearchHead(c);
@@ -413,7 +422,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
     }
 
     return [...headHits, ...bodyHits];
-  }, [activeTab, searchFacetBaseCases, deferredSearchQuery, searchSourceFilter, searchTaxFilter]);
+  }, [activeTab, searchFacetBaseCases, deferredSearchQuery, searchSourceFilter, effectiveSearchTaxFilter]);
 
   const totalSearchPages = Math.max(1, Math.ceil(filteredSearchResults.length / SEARCH_PAGE_SIZE));
   const safeSearchPage = Math.min(searchPage, totalSearchPages);
@@ -1303,10 +1312,12 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                                 id="tax-equip-select"
                                 value={taxonomyFilter.equipGroup}
                                 onChange={(e) =>
-                                  onChangeTaxonomyFilter({
-                                    ...taxonomyFilter,
-                                    equipGroup: e.target.value,
-                                  })
+                                  onChangeTaxonomyFilter(
+                                    pruneTaxonomyFilter(basicScopedCases, {
+                                      ...taxonomyFilter,
+                                      equipGroup: e.target.value,
+                                    })
+                                  )
                                 }
                                 className="w-full min-h-[40px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                               >
@@ -1332,10 +1343,12 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                                 id="tax-risk-select"
                                 value={taxonomyFilter.riskFactorCode}
                                 onChange={(e) =>
-                                  onChangeTaxonomyFilter({
-                                    ...taxonomyFilter,
-                                    riskFactorCode: e.target.value,
-                                  })
+                                  onChangeTaxonomyFilter(
+                                    pruneTaxonomyFilter(basicScopedCases, {
+                                      ...taxonomyFilter,
+                                      riskFactorCode: e.target.value,
+                                    })
+                                  )
                                 }
                                 className="w-full min-h-[40px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                               >
@@ -1359,10 +1372,12 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                                 id="tax-subproc-select"
                                 value={taxonomyFilter.subProcess}
                                 onChange={(e) =>
-                                  onChangeTaxonomyFilter({
-                                    ...taxonomyFilter,
-                                    subProcess: e.target.value,
-                                  })
+                                  onChangeTaxonomyFilter(
+                                    pruneTaxonomyFilter(basicScopedCases, {
+                                      ...taxonomyFilter,
+                                      subProcess: e.target.value,
+                                    })
+                                  )
                                 }
                                 className="w-full min-h-[40px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                               >
@@ -1692,19 +1707,19 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                             {MEASURE_SOURCE_FILTER_OPTIONS.find((o) => o.id === searchMeasureFilter)?.label}
                           </span>
                         )}
-                        {searchTaxFilter.equipGroup && (
+                        {effectiveSearchTaxFilter.equipGroup && (
                           <span className="px-1.5 py-0.5 rounded bg-white border border-orange-300 text-orange-900 text-[10px] font-bold truncate max-w-[140px]">
-                            {getEquipGroupLabel(searchTaxFilter.equipGroup)}
+                            {getEquipGroupLabel(effectiveSearchTaxFilter.equipGroup)}
                           </span>
                         )}
-                        {searchTaxFilter.riskFactorCode && (
+                        {effectiveSearchTaxFilter.riskFactorCode && (
                           <span className="px-1.5 py-0.5 rounded bg-white border border-orange-300 text-orange-900 text-[10px] font-bold truncate max-w-[140px]">
-                            {getRiskFactorLabel(searchTaxFilter.riskFactorCode)}
+                            {getRiskFactorLabel(effectiveSearchTaxFilter.riskFactorCode)}
                           </span>
                         )}
-                        {searchTaxFilter.subProcess && (
+                        {effectiveSearchTaxFilter.subProcess && (
                           <span className="px-1.5 py-0.5 rounded bg-white border border-orange-300 text-orange-900 text-[10px] font-bold truncate max-w-[140px]">
-                            {searchTaxFilter.subProcess}
+                            {effectiveSearchTaxFilter.subProcess}
                           </span>
                         )}
                       </div>
@@ -1758,12 +1773,14 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                           <select
                             id="search-tax-equip-select"
                             aria-label="검색 기인물 그룹 필터"
-                            value={searchTaxFilter.equipGroup}
+                            value={effectiveSearchTaxFilter.equipGroup}
                             onChange={(e) => {
-                              setSearchTaxFilter((prev) => ({
-                                ...prev,
-                                equipGroup: e.target.value,
-                              }));
+                              setSearchTaxFilter(
+                                pruneTaxonomyFilter(searchFacetBaseCases, {
+                                  ...effectiveSearchTaxFilter,
+                                  equipGroup: e.target.value,
+                                })
+                              );
                               setSearchPage(1);
                             }}
                             className="w-full min-h-[38px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
@@ -1784,12 +1801,14 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                           <select
                             id="search-tax-risk-select"
                             aria-label="검색 위험요인 필터"
-                            value={searchTaxFilter.riskFactorCode}
+                            value={effectiveSearchTaxFilter.riskFactorCode}
                             onChange={(e) => {
-                              setSearchTaxFilter((prev) => ({
-                                ...prev,
-                                riskFactorCode: e.target.value,
-                              }));
+                              setSearchTaxFilter(
+                                pruneTaxonomyFilter(searchFacetBaseCases, {
+                                  ...effectiveSearchTaxFilter,
+                                  riskFactorCode: e.target.value,
+                                })
+                              );
                               setSearchPage(1);
                             }}
                             className="w-full min-h-[38px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
@@ -1808,12 +1827,14 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                           <select
                             id="search-tax-subproc-select"
                             aria-label="검색 세부공정 필터"
-                            value={searchTaxFilter.subProcess}
+                            value={effectiveSearchTaxFilter.subProcess}
                             onChange={(e) => {
-                              setSearchTaxFilter((prev) => ({
-                                ...prev,
-                                subProcess: e.target.value,
-                              }));
+                              setSearchTaxFilter(
+                                pruneTaxonomyFilter(searchFacetBaseCases, {
+                                  ...effectiveSearchTaxFilter,
+                                  subProcess: e.target.value,
+                                })
+                              );
                               setSearchPage(1);
                             }}
                             className="w-full min-h-[38px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
