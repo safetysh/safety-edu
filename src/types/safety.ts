@@ -112,6 +112,18 @@ export interface AccidentCase {
   sif_match_score?: number;
 }
 
+export type MeasureSourceFilter =
+  | 'ALL'
+  | 'kosha_sif_official'
+  | 'kosha_sif_matched'
+  | 'equip_standard';
+
+export interface TaxonomyFilter {
+  equipGroup: string;
+  riskFactorCode: string;
+  subProcess: string;
+}
+
 export interface CaseEditableOverride {
   preventive_measures?: string[];
   tbm_checklist?: string[];

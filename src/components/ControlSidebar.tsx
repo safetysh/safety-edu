@@ -25,6 +25,7 @@ import {
   Loader2,
   CheckCircle2,
   RotateCcw,
+  Filter,
 } from 'lucide-react';
 import {
   AccidentCase,
@@ -32,6 +33,7 @@ import {
   ForeignLanguageCode,
   INDUSTRY_WORK_TYPES,
   IndustryType,
+  MeasureSourceFilter,
   MetaSummaryData,
   OutputFormat,
   SeasonRiskId,
@@ -39,11 +41,22 @@ import {
   SOURCE_BRAND_STYLES,
   SourceFilterTab,
   SourceType,
+  TaxonomyFilter,
   VariationOption,
   normalizeWorkTypeForIndustry,
 } from '../types/safety';
 import { FOREIGN_LANGUAGE_OPTIONS } from '../data/multilingualDict';
 import { SEASONAL_RISKS, SEASONAL_RISK_LIST } from '../data/seasonalRisks';
+import {
+  EMPTY_TAXONOMY_FILTER,
+  MEASURE_SOURCE_FILTER_OPTIONS,
+  computeTaxonomyFacets,
+  countActiveTaxonomyFilters,
+  getEquipGroupLabel,
+  getRiskFactorLabel,
+  hasActiveTaxonomyFilter,
+  matchesTaxonomyFilter,
+} from '../data/taxonomyDict';
 import {
   formatOccurredDateLabel,
   isOccurredWithinDays,
@@ -65,7 +78,7 @@ function getSearchHead(c: AccidentCase): string {
 function getSearchBody(c: AccidentCase): string {
   let body = searchBodyCache.get(c);
   if (body === undefined) {
-    body = `${c.industry} ${c.hazard_type} ${c.work_type} ${c.region || ''} ${c.overview_raw || ''} ${c.high_risk_work || ''}`.toLowerCase();
+    body = `${c.industry} ${c.hazard_type} ${c.work_type} ${c.sub_process || ''} ${getEquipGroupLabel(c.equip_group)} ${getRiskFactorLabel(c.risk_factor_code)} ${c.legal_group_key || ''} ${c.region || ''} ${c.overview_raw || ''} ${c.high_risk_work || ''}`.toLowerCase();
     searchBodyCache.set(c, body);
   }
   return body;
@@ -75,6 +88,7 @@ interface ControlSidebarProps {
   industry: IndustryType;
   workType: string;
   sourceFilter: SourceFilterTab;
+  taxonomyFilter: TaxonomyFilter;
   pinnedCaseId: string | null;
   activeCase: AccidentCase;
   activeCaseId: string;
@@ -91,6 +105,7 @@ interface ControlSidebarProps {
   onSelectIndustry: (industry: IndustryType) => void;
   onSelectWorkType: (workType: string) => void;
   onChangeSourceFilter: (tab: SourceFilterTab) => void;
+  onChangeTaxonomyFilter: (next: TaxonomyFilter) => void;
   onPinCase: (caseItem: AccidentCase, onApplied?: () => void) => void;
   onClearPinnedCase: () => void;
   onApplyRecommendedCase: (industry: IndustryType, workType: string) => void;
@@ -143,6 +158,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
   industry,
   workType,
   sourceFilter,
+  taxonomyFilter,
   pinnedCaseId,
   activeCase,
   activeCaseId,
@@ -157,6 +173,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
   onSelectIndustry,
   onSelectWorkType,
   onChangeSourceFilter,
+  onChangeTaxonomyFilter,
   onPinCase,
   onClearPinnedCase,
   onApplyRecommendedCase,
@@ -175,11 +192,17 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
   // Preserve original 3-tab navigation: 제작 설정 / 사례 검색 / 출력 옵션
   const [activeTab, setActiveTab] = useState<SidebarTabId>('basic');
 
+  // 5-axis taxonomy drill-down accordion state (collapsed by default -> zero initial clutter)
+  const [basicTaxOpen, setBasicTaxOpen] = useState(false);
+
   // Search tab state (preserved across tab switches & auto-collapse/reopen)
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [searchIndustryFilter, setSearchIndustryFilter] = useState<'ALL' | IndustryType>('ALL');
   const [searchSourceFilter, setSearchSourceFilter] = useState<'ALL' | SourceType>('ALL');
+  const [searchMeasureFilter, setSearchMeasureFilter] = useState<MeasureSourceFilter>('ALL');
+  const [searchTaxFilter, setSearchTaxFilter] = useState<TaxonomyFilter>(EMPTY_TAXONOMY_FILTER);
+  const [searchTaxOpen, setSearchTaxOpen] = useState(false);
   const [searchPage, setSearchPage] = useState(1);
   const [isSearchCollapsed, setIsSearchCollapsed] = useState(false);
 
@@ -202,6 +225,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
   );
 
   const workTypes = INDUSTRY_WORK_TYPES[industry];
+  const normalizedWorkType = normalizeWorkTypeForIndustry(industry, workType);
   const activeSeason = SEASONAL_RISKS[siteInfo.seasonRisk];
 
   const { industryApiCases } = useMemo(() => {
@@ -214,6 +238,28 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
     }
     return { industryApiCases: apiForInd };
   }, [casesPool, industry]);
+
+  // Scoped cases for TAB 1 Step 3 precision drill-down (industry + sourceFilter + workType)
+  const basicScopedCases = useMemo(() => {
+    const out: AccidentCase[] = [];
+    for (let i = 0; i < industryApiCases.length; i++) {
+      const c = industryApiCases[i];
+      if (sourceFilter !== 'ALL' && (c.source_type || 'CASE') !== sourceFilter) {
+        continue;
+      }
+      if (c.work_type === normalizedWorkType) {
+        out.push(c);
+      }
+    }
+    return out;
+  }, [industryApiCases, sourceFilter, normalizedWorkType]);
+
+  const basicFacets = useMemo(
+    () => computeTaxonomyFacets(basicScopedCases, taxonomyFilter, 25),
+    [basicScopedCases, taxonomyFilter]
+  );
+
+  const basicTaxActiveCount = countActiveTaxonomyFilters(taxonomyFilter);
 
   const sourceCounts = useMemo(() => {
     const shardMeta = metaSummary?.industry_source_counts?.[industry];
@@ -272,17 +318,50 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
     });
   }, [activeTab, casesPool, searchIndustryFilter]);
 
+  // Scoped base for TAB 2 taxonomy facets (reflects industry + source + measureSource)
+  const searchFacetBaseCases = useMemo(() => {
+    if (activeTab !== 'search') return [];
+    if (searchSourceFilter === 'ALL' && searchMeasureFilter === 'ALL') {
+      return searchableDateSorted;
+    }
+    const out: AccidentCase[] = [];
+    for (let i = 0; i < searchableDateSorted.length; i++) {
+      const c = searchableDateSorted[i];
+      if (searchSourceFilter !== 'ALL' && (c.source_type || 'CASE') !== searchSourceFilter) {
+        continue;
+      }
+      if (searchMeasureFilter !== 'ALL' && (c.measure_source || 'equip_standard') !== searchMeasureFilter) {
+        continue;
+      }
+      out.push(c);
+    }
+    return out;
+  }, [activeTab, searchableDateSorted, searchSourceFilter, searchMeasureFilter]);
+
+  const searchFacets = useMemo(
+    () =>
+      activeTab === 'search'
+        ? computeTaxonomyFacets(searchFacetBaseCases, searchTaxFilter, 35)
+        : { equipGroups: [], riskFactors: [], subProcesses: [], matchedCount: 0 },
+    [activeTab, searchFacetBaseCases, searchTaxFilter]
+  );
+
+  const searchPrecisionActiveCount =
+    countActiveTaxonomyFilters(searchTaxFilter) + (searchMeasureFilter !== 'ALL' ? 1 : 0);
+
   const filteredSearchResults = useMemo(() => {
     if (activeTab !== 'search') return [];
     const q = deferredSearchQuery.trim().toLowerCase();
     const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+    const taxActive = hasActiveTaxonomyFilter(searchTaxFilter);
 
     if (tokens.length === 0) {
       if (searchSourceFilter === 'ALL') {
         const fatalities: AccidentCase[] = [];
         const others: AccidentCase[] = [];
-        for (let i = 0; i < searchableDateSorted.length; i++) {
-          const c = searchableDateSorted[i];
+        for (let i = 0; i < searchFacetBaseCases.length; i++) {
+          const c = searchFacetBaseCases[i];
+          if (taxActive && !matchesTaxonomyFilter(c, searchTaxFilter)) continue;
           if (c.source_type === 'FATALITY') {
             fatalities.push(c);
           } else {
@@ -292,22 +371,23 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
         return [...fatalities, ...others];
       }
 
+      if (!taxActive) return searchFacetBaseCases;
       const out: AccidentCase[] = [];
-      for (let i = 0; i < searchableDateSorted.length; i++) {
-        const c = searchableDateSorted[i];
-        if ((c.source_type || 'CASE') === searchSourceFilter) {
+      for (let i = 0; i < searchFacetBaseCases.length; i++) {
+        const c = searchFacetBaseCases[i];
+        if (matchesTaxonomyFilter(c, searchTaxFilter)) {
           out.push(c);
         }
       }
       return out;
     }
 
-    // Multi-token AND match (e.g. "제조업 끼임") with title/equipment head-hit priority
+    // Multi-token AND match (e.g. "제조업 끼임", "유압 정비") with title/equipment head-hit priority
     const headHits: AccidentCase[] = [];
     const bodyHits: AccidentCase[] = [];
-    for (let i = 0; i < searchableDateSorted.length; i++) {
-      const c = searchableDateSorted[i];
-      if (searchSourceFilter !== 'ALL' && (c.source_type || 'CASE') !== searchSourceFilter) {
+    for (let i = 0; i < searchFacetBaseCases.length; i++) {
+      const c = searchFacetBaseCases[i];
+      if (taxActive && !matchesTaxonomyFilter(c, searchTaxFilter)) {
         continue;
       }
       const head = getSearchHead(c);
@@ -333,7 +413,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
     }
 
     return [...headHits, ...bodyHits];
-  }, [activeTab, searchableDateSorted, deferredSearchQuery, searchSourceFilter]);
+  }, [activeTab, searchFacetBaseCases, deferredSearchQuery, searchSourceFilter, searchTaxFilter]);
 
   const totalSearchPages = Math.max(1, Math.ceil(filteredSearchResults.length / SEARCH_PAGE_SIZE));
   const safeSearchPage = Math.min(searchPage, totalSearchPages);
@@ -1127,7 +1207,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                   </div>
                 </div>
 
-                {/* 3. Work Type Dropdown */}
+                {/* 3. Work Type Dropdown + Optional Collapsible 5-Axis Precision Drill-Down */}
                 <div className="space-y-1.5">
                   <label htmlFor="work-type-select" className="block text-[12px] font-bold text-slate-700">
                     3. 세부 작업유형
@@ -1135,7 +1215,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                   <div className="relative">
                     <select
                       id="work-type-select"
-                      value={normalizeWorkTypeForIndustry(industry, workType)}
+                      value={normalizedWorkType}
                       onChange={(e) => onSelectWorkType(e.target.value)}
                       className="w-full min-h-[44px] lg:min-h-0 appearance-none rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-9 text-base lg:text-[12px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                     >
@@ -1147,6 +1227,175 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                     </select>
                     <ChevronDown className="w-4 h-4 text-slate-500 pointer-events-none absolute right-3 top-1/2 -translate-y-1/2" />
                   </div>
+
+                  {/* Collapsible 5-Axis Precision Drill-Down (collapsed by default -> 0 initial clutter) */}
+                  {basicScopedCases.length > 0 && (
+                    <div className="rounded-lg border border-slate-200 bg-slate-50/70 overflow-hidden">
+                      <button
+                        type="button"
+                        aria-expanded={basicTaxOpen}
+                        aria-controls="basic-taxonomy-drilldown-panel"
+                        onClick={() => setBasicTaxOpen((prev) => !prev)}
+                        className="w-full min-h-[38px] lg:min-h-0 px-2.5 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-slate-100/80 transition-colors cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-1.5 min-w-0 text-[11px] font-bold text-slate-700">
+                          <Filter className="w-3 h-3 text-orange-700 shrink-0" />
+                          <span className="truncate">정밀 필터 (기인물·위험요인·세부공정)</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 shrink-0">
+                          {basicTaxActiveCount > 0 ? (
+                            <span className="px-1.5 py-0.5 rounded bg-orange-700 text-white text-[10px] font-extrabold tabular-nums">
+                              {basicTaxActiveCount}개 · {basicFacets.matchedCount.toLocaleString('ko-KR')}건
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-semibold text-slate-500 tabular-nums">
+                              {basicScopedCases.length.toLocaleString('ko-KR')}건
+                            </span>
+                          )}
+                          {basicTaxOpen ? (
+                            <ChevronUp className="w-3.5 h-3.5 text-slate-500" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+                          )}
+                        </span>
+                      </button>
+
+                      {!basicTaxOpen && basicTaxActiveCount > 0 && (
+                        <div className="px-2.5 pb-2 pt-0.5 flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-200/70">
+                          <div className="flex flex-wrap items-center gap-1 min-w-0">
+                            {taxonomyFilter.equipGroup && (
+                              <span className="px-1.5 py-0.5 rounded bg-white border border-orange-300 text-orange-900 text-[10px] font-bold truncate max-w-[140px]">
+                                {getEquipGroupLabel(taxonomyFilter.equipGroup)}
+                              </span>
+                            )}
+                            {taxonomyFilter.riskFactorCode && (
+                              <span className="px-1.5 py-0.5 rounded bg-white border border-orange-300 text-orange-900 text-[10px] font-bold truncate max-w-[140px]">
+                                {getRiskFactorLabel(taxonomyFilter.riskFactorCode)}
+                              </span>
+                            )}
+                            {taxonomyFilter.subProcess && (
+                              <span className="px-1.5 py-0.5 rounded bg-white border border-orange-300 text-orange-900 text-[10px] font-bold truncate max-w-[140px]">
+                                {taxonomyFilter.subProcess}
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onChangeTaxonomyFilter(EMPTY_TAXONOMY_FILTER)}
+                            className="text-[10px] font-extrabold text-orange-800 hover:underline shrink-0 cursor-pointer"
+                          >
+                            초기화
+                          </button>
+                        </div>
+                      )}
+
+                      {basicTaxOpen && (
+                        <div
+                          id="basic-taxonomy-drilldown-panel"
+                          className="px-2.5 pb-2.5 pt-2 border-t border-slate-200 space-y-2 bg-white"
+                        >
+                          <div className="space-y-1">
+                            <label htmlFor="tax-equip-select" className="block text-[11px] font-bold text-slate-700">
+                              기인물 그룹
+                            </label>
+                            <div className="relative">
+                              <select
+                                id="tax-equip-select"
+                                value={taxonomyFilter.equipGroup}
+                                onChange={(e) =>
+                                  onChangeTaxonomyFilter({
+                                    ...taxonomyFilter,
+                                    equipGroup: e.target.value,
+                                  })
+                                }
+                                className="w-full min-h-[40px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
+                              >
+                                <option value="">
+                                  전체 기인물 ({basicScopedCases.length.toLocaleString('ko-KR')}건)
+                                </option>
+                                {basicFacets.equipGroups.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label} ({opt.count.toLocaleString('ko-KR')}건)
+                                  </option>
+                                ))}
+                              </select>
+                              <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                            </div>
+                          </div>
+
+                          <div className="space-y-1">
+                            <label htmlFor="tax-risk-select" className="block text-[11px] font-bold text-slate-700">
+                              핵심 위험요인
+                            </label>
+                            <div className="relative">
+                              <select
+                                id="tax-risk-select"
+                                value={taxonomyFilter.riskFactorCode}
+                                onChange={(e) =>
+                                  onChangeTaxonomyFilter({
+                                    ...taxonomyFilter,
+                                    riskFactorCode: e.target.value,
+                                  })
+                                }
+                                className="w-full min-h-[40px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
+                              >
+                                <option value="">전체 위험요인</option>
+                                {basicFacets.riskFactors.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label} ({opt.count.toLocaleString('ko-KR')}건)
+                                  </option>
+                                ))}
+                              </select>
+                              <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                            </div>
+                          </div>
+
+                          <div className="space-y-1">
+                            <label htmlFor="tax-subproc-select" className="block text-[11px] font-bold text-slate-700">
+                              세부공정
+                            </label>
+                            <div className="relative">
+                              <select
+                                id="tax-subproc-select"
+                                value={taxonomyFilter.subProcess}
+                                onChange={(e) =>
+                                  onChangeTaxonomyFilter({
+                                    ...taxonomyFilter,
+                                    subProcess: e.target.value,
+                                  })
+                                }
+                                className="w-full min-h-[40px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
+                              >
+                                <option value="">전체 세부공정</option>
+                                {basicFacets.subProcesses.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label} ({opt.count.toLocaleString('ko-KR')}건)
+                                  </option>
+                                ))}
+                              </select>
+                              <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                            </div>
+                          </div>
+
+                          <div className="pt-0.5 flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-semibold text-slate-600 tabular-nums">
+                              조건 일치 <strong className="text-slate-900">{basicFacets.matchedCount.toLocaleString('ko-KR')}건</strong>
+                            </span>
+                            {basicTaxActiveCount > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => onChangeTaxonomyFilter(EMPTY_TAXONOMY_FILTER)}
+                                className="inline-flex items-center gap-1 text-orange-800 hover:underline font-bold cursor-pointer"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                <span>필터 초기화</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -1388,7 +1637,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                     ))}
                   </div>
 
-                  {/* Source Filter Chips */}
+                  {/* Source Filter Chips + Compact Precision Taxonomy Filter Toggle */}
                   <div className="flex flex-wrap items-center gap-1">
                     {(
                       [
@@ -1414,7 +1663,193 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                         {chip.label}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      aria-expanded={searchTaxOpen}
+                      aria-controls="search-taxonomy-panel"
+                      onClick={() => setSearchTaxOpen((prev) => !prev)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                        searchPrecisionActiveCount > 0
+                          ? 'bg-orange-700 text-white'
+                          : searchTaxOpen
+                            ? 'bg-slate-800 text-white'
+                            : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <Filter className="w-3 h-3 shrink-0" />
+                      <span>
+                        정밀 필터{searchPrecisionActiveCount > 0 ? ` (${searchPrecisionActiveCount})` : ''}
+                      </span>
+                    </button>
                   </div>
+
+                  {/* Active Search Precision Filter Summary Strip (when collapsed) */}
+                  {!searchTaxOpen && searchPrecisionActiveCount > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-orange-200 bg-orange-50/70 px-2.5 py-1.5">
+                      <div className="flex flex-wrap items-center gap-1 min-w-0">
+                        {searchMeasureFilter !== 'ALL' && (
+                          <span className="px-1.5 py-0.5 rounded bg-white border border-orange-300 text-orange-900 text-[10px] font-bold">
+                            {MEASURE_SOURCE_FILTER_OPTIONS.find((o) => o.id === searchMeasureFilter)?.label}
+                          </span>
+                        )}
+                        {searchTaxFilter.equipGroup && (
+                          <span className="px-1.5 py-0.5 rounded bg-white border border-orange-300 text-orange-900 text-[10px] font-bold truncate max-w-[140px]">
+                            {getEquipGroupLabel(searchTaxFilter.equipGroup)}
+                          </span>
+                        )}
+                        {searchTaxFilter.riskFactorCode && (
+                          <span className="px-1.5 py-0.5 rounded bg-white border border-orange-300 text-orange-900 text-[10px] font-bold truncate max-w-[140px]">
+                            {getRiskFactorLabel(searchTaxFilter.riskFactorCode)}
+                          </span>
+                        )}
+                        {searchTaxFilter.subProcess && (
+                          <span className="px-1.5 py-0.5 rounded bg-white border border-orange-300 text-orange-900 text-[10px] font-bold truncate max-w-[140px]">
+                            {searchTaxFilter.subProcess}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchTaxFilter(EMPTY_TAXONOMY_FILTER);
+                          setSearchMeasureFilter('ALL');
+                          setSearchPage(1);
+                        }}
+                        className="text-[10px] font-extrabold text-orange-800 hover:underline shrink-0 cursor-pointer"
+                      >
+                        초기화
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Collapsible 4-Axis Search Precision Filter Panel */}
+                  {searchTaxOpen && (
+                    <div
+                      id="search-taxonomy-panel"
+                      className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-2"
+                    >
+                      <div className="space-y-1">
+                        <span className="block text-[10.5px] font-bold text-slate-600">
+                          대책 출처 기준
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {MEASURE_SOURCE_FILTER_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                setSearchMeasureFilter(opt.id);
+                                setSearchPage(1);
+                              }}
+                              className={`px-2 py-0.5 rounded text-[10.5px] font-bold transition-colors cursor-pointer ${
+                                searchMeasureFilter === opt.id
+                                  ? 'bg-emerald-700 text-white'
+                                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-1.5">
+                        <div className="relative">
+                          <select
+                            id="search-tax-equip-select"
+                            aria-label="검색 기인물 그룹 필터"
+                            value={searchTaxFilter.equipGroup}
+                            onChange={(e) => {
+                              setSearchTaxFilter((prev) => ({
+                                ...prev,
+                                equipGroup: e.target.value,
+                              }));
+                              setSearchPage(1);
+                            }}
+                            className="w-full min-h-[38px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
+                          >
+                            <option value="">
+                              기인물 그룹: 전체 ({searchFacetBaseCases.length.toLocaleString('ko-KR')}건)
+                            </option>
+                            {searchFacets.equipGroups.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label} ({opt.count.toLocaleString('ko-KR')}건)
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                        </div>
+
+                        <div className="relative">
+                          <select
+                            id="search-tax-risk-select"
+                            aria-label="검색 위험요인 필터"
+                            value={searchTaxFilter.riskFactorCode}
+                            onChange={(e) => {
+                              setSearchTaxFilter((prev) => ({
+                                ...prev,
+                                riskFactorCode: e.target.value,
+                              }));
+                              setSearchPage(1);
+                            }}
+                            className="w-full min-h-[38px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
+                          >
+                            <option value="">핵심 위험요인: 전체</option>
+                            {searchFacets.riskFactors.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label} ({opt.count.toLocaleString('ko-KR')}건)
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                        </div>
+
+                        <div className="relative">
+                          <select
+                            id="search-tax-subproc-select"
+                            aria-label="검색 세부공정 필터"
+                            value={searchTaxFilter.subProcess}
+                            onChange={(e) => {
+                              setSearchTaxFilter((prev) => ({
+                                ...prev,
+                                subProcess: e.target.value,
+                              }));
+                              setSearchPage(1);
+                            }}
+                            className="w-full min-h-[38px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
+                          >
+                            <option value="">세부공정: 전체</option>
+                            {searchFacets.subProcesses.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label} ({opt.count.toLocaleString('ko-KR')}건)
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-500 pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
+                        <span className="font-semibold text-slate-600 tabular-nums">
+                          필터 일치 <strong className="text-slate-900">{filteredSearchResults.length.toLocaleString('ko-KR')}건</strong>
+                        </span>
+                        {searchPrecisionActiveCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchTaxFilter(EMPTY_TAXONOMY_FILTER);
+                              setSearchMeasureFilter('ALL');
+                              setSearchPage(1);
+                            }}
+                            className="inline-flex items-center gap-1 text-orange-800 hover:underline font-bold cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>정밀 필터 초기화</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
 
                   {/* 5-per-page Fixed-Height Compact Result Cards (exact px math, immune to rem zoom, zero button shift) */}
                   <div
@@ -1423,8 +1858,30 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                     }`}
                   >
                     {visibleSearchResults.length === 0 ? (
-                      <div className="rounded-lg border border-dashed border-slate-300 bg-white p-4 text-center text-[12px] text-slate-500">
-                        검색 조건과 일치하는 사례가 없습니다.
+                      <div className="rounded-lg border border-dashed border-slate-300 bg-white p-4 text-center space-y-2">
+                        <p className="text-[12px] text-slate-600 font-medium">
+                          검색 조건과 일치하는 사례가 없습니다.
+                        </p>
+                        {(searchQuery.trim() ||
+                          searchIndustryFilter !== 'ALL' ||
+                          searchSourceFilter !== 'ALL' ||
+                          searchPrecisionActiveCount > 0) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchQuery('');
+                              setSearchIndustryFilter('ALL');
+                              setSearchSourceFilter('ALL');
+                              setSearchMeasureFilter('ALL');
+                              setSearchTaxFilter(EMPTY_TAXONOMY_FILTER);
+                              setSearchPage(1);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-slate-50 hover:bg-slate-100 text-[11px] font-bold text-slate-800 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>검색·정밀 필터 초기화</span>
+                          </button>
+                        )}
                       </div>
                     ) : (
                       visibleSearchResults.map((item) => {
@@ -1434,13 +1891,15 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                         const isSelected = item.id === activeCaseId;
                         const isNew =
                           !isStd && st === 'FATALITY' && isOccurredWithinDays(item.occurred_date, 30);
+                        const isSifMatchedFatal =
+                          !isStd && st === 'FATALITY' && item.measure_source === 'kosha_sif_matched';
 
                         return (
                           <button
                             key={item.id}
                             type="button"
                             onClick={() => handleSelectSearchCase(item)}
-                            title={`${item.industry} · ${item.hazard_type} · ${item.equipment} — ${item.title}`}
+                            title={`${item.industry} · ${item.sub_process || item.work_type} · ${getRiskFactorLabel(item.risk_factor_code) || item.hazard_type} · ${item.equipment} — ${item.title}`}
                             className={`w-full h-[74px] shrink-0 text-left rounded-lg border px-[10px] py-[7px] flex flex-col justify-center overflow-hidden transition-[color,background-color,border-color,box-shadow] cursor-pointer keep-all ${
                               isSelected
                                 ? 'border-orange-500 bg-orange-50/80 ring-1 ring-orange-500'
@@ -1460,6 +1919,11 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                                 >
                                   {badge.label}
                                 </span>
+                                {isSifMatchedFatal && (
+                                  <span className="px-1 py-0.5 rounded-sm bg-emerald-100 text-emerald-900 border border-emerald-300 text-[9.5px] font-extrabold shrink-0">
+                                    SIF권고
+                                  </span>
+                                )}
                                 {isNew && (
                                   <span className="text-[10px] font-extrabold text-[#C62828] shrink-0">
                                     · 최신

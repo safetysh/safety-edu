@@ -14,9 +14,11 @@ import {
   SifMetadata,
   SourceFilterTab,
   SourceType,
+  TaxonomyFilter,
   TimelineStep,
   VariationOption,
 } from '../types/safety';
+import { hasActiveTaxonomyFilter, matchesTaxonomyFilter } from '../data/taxonomyDict';
 import { isStandardModelCase } from '../utils/textFit';
 
 export interface GenerationHistoryState {
@@ -734,6 +736,7 @@ export function generateEducationMaterial(params: {
   industry: IndustryType;
   workType: string;
   sourceFilter?: SourceFilterTab;
+  taxonomyFilter?: TaxonomyFilter | null;
   pinnedCaseId?: string | null;
   variationOption: VariationOption;
   includeCrossProcess: boolean;
@@ -747,6 +750,7 @@ export function generateEducationMaterial(params: {
     industry,
     workType,
     sourceFilter = 'ALL',
+    taxonomyFilter = null,
     pinnedCaseId = null,
     variationOption,
     includeCrossProcess,
@@ -756,6 +760,7 @@ export function generateEducationMaterial(params: {
     regenNonce = 0,
   } = params;
 
+  const isTaxonomyActive = hasActiveTaxonomyFilter(taxonomyFilter);
   const shouldPreserve = preservePrimaryCase && !isRegenerate;
   const nextVersion =
     shouldPreserve && history.version > 0 ? history.version : history.version + 1;
@@ -764,6 +769,10 @@ export function generateEducationMaterial(params: {
 
   const index = getOrCreateCasesIndex(allCases);
   const pools = getCachedPrimaryPools(allCases, index, industry, workType, sourceFilter);
+
+  const exactTaxonomyPool = isTaxonomyActive
+    ? pools.exactPool.filter((s) => matchesTaxonomyFilter(s.item, taxonomyFilter))
+    : pools.exactPool;
 
   const recentPrimary =
     history.recentPrimaryIds ?? (history.lastPrimaryCaseId ? [history.lastPrimaryCaseId] : []);
@@ -783,10 +792,12 @@ export function generateEducationMaterial(params: {
       : undefined;
   const preservedValidForSource =
     preservedItem &&
-    (sourceFilter === 'ALL' || (preservedItem.source_type || 'CASE') === sourceFilter);
+    (sourceFilter === 'ALL' || (preservedItem.source_type || 'CASE') === sourceFilter) &&
+    (!isTaxonomyActive || matchesTaxonomyFilter(preservedItem, taxonomyFilter));
 
   const widenPoolIfSingleOnRegen = (initialPool: ScoredCase[]): ScoredCase[] => {
     if (!isRegenerate) return initialPool;
+    if (isTaxonomyActive && initialPool.length > 0) return initialPool;
     if (initialPool.length > 1) return initialPool;
     if (initialPool.length === 1 && initialPool[0].item.id !== history.lastPrimaryCaseId) {
       return initialPool;
@@ -814,10 +825,30 @@ export function generateEducationMaterial(params: {
     };
   } else if (preservedValidForSource && preservedItem) {
     chosen = scoreCaseMatch(preservedItem, industry, workType);
-  } else if (pools.exactPool.length > 0) {
-    const primaryPool = widenPoolIfSingleOnRegen(pools.exactPool);
+  } else if (exactTaxonomyPool.length > 0) {
+    const primaryPool = widenPoolIfSingleOnRegen(exactTaxonomyPool);
     chosen = pickCaseFromPool(
       primaryPool,
+      recentPrimary,
+      recentPrimaryTitles,
+      history.lastPrimaryCaseId,
+      history.lastPrimaryTitle,
+      isRegenerate,
+      seedHash,
+      regenNonce
+    );
+  } else if (isTaxonomyActive) {
+    const fallbackTaxPool = pools.sameIndustryFallback.filter((s) =>
+      matchesTaxonomyFilter(s.item, taxonomyFilter)
+    );
+    const activePool =
+      fallbackTaxPool.length > 0
+        ? fallbackTaxPool
+        : pools.exactPool.length > 0
+          ? widenPoolIfSingleOnRegen(pools.exactPool)
+          : widenPoolIfSingleOnRegen(pools.similarPool);
+    chosen = pickCaseFromPool(
+      activePool,
       recentPrimary,
       recentPrimaryTitles,
       history.lastPrimaryCaseId,

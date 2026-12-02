@@ -33,10 +33,16 @@ import {
   RefsLegalData,
   RefsMediaI18nData,
   SourceFilterTab,
+  TaxonomyFilter,
   TimelineStep,
   VariationOption,
   normalizeWorkTypeForIndustry,
 } from './types/safety';
+import {
+  EMPTY_TAXONOMY_FILTER,
+  getEquipGroupLabel,
+  getRiskFactorLabel,
+} from './data/taxonomyDict';
 import {
   GenerationHistoryState,
   generateEducationMaterial,
@@ -125,6 +131,7 @@ export default function App() {
   const [industry, setIndustry] = useState<IndustryType>('건설현장');
   const [workType, setWorkType] = useState<string>(INDUSTRY_WORK_TYPES['건설현장'][0]);
   const [sourceFilter, setSourceFilter] = useState<SourceFilterTab>('ALL');
+  const [taxonomyFilter, setTaxonomyFilter] = useState<TaxonomyFilter>(EMPTY_TAXONOMY_FILTER);
   const [pinnedCaseId, setPinnedCaseId] = useState<string | null>(null);
   const [outputFormat, setOutputFormat] = useState<OutputFormat>('ops');
   const [variationOption, setVariationOption] = useState<VariationOption>('auto');
@@ -260,6 +267,7 @@ export default function App() {
     industry,
     workType,
     sourceFilter,
+    taxonomyFilter,
     pinnedCaseId,
     variationOption,
     includeCrossProcess: siteInfo.includeCrossProcess,
@@ -274,6 +282,7 @@ export default function App() {
     industry,
     workType,
     sourceFilter,
+    taxonomyFilter,
     pinnedCaseId,
     variationOption,
     includeCrossProcess: siteInfo.includeCrossProcess,
@@ -356,6 +365,7 @@ export default function App() {
           industry: snap.industry,
           workType: snap.workType,
           sourceFilter: snap.sourceFilter,
+          taxonomyFilter: snap.taxonomyFilter,
           pinnedCaseId: snap.pinnedCaseId,
           variationOption: snap.variationOption,
           includeCrossProcess: snap.includeCrossProcess,
@@ -554,6 +564,7 @@ export default function App() {
       industry?: IndustryType;
       workType?: string;
       sourceFilter?: SourceFilterTab;
+      taxonomyFilter?: TaxonomyFilter;
       pinnedCaseId?: string | null;
       variationOption?: VariationOption;
       includeCrossProcess?: boolean;
@@ -569,6 +580,7 @@ export default function App() {
         overrides.workType ?? snap.workType
       );
       const targetSourceFilter = overrides.sourceFilter ?? snap.sourceFilter;
+      const targetTaxonomyFilter = overrides.taxonomyFilter ?? snap.taxonomyFilter;
       const targetPinned =
         overrides.pinnedCaseId !== undefined ? overrides.pinnedCaseId : snap.pinnedCaseId;
       const targetVariation = overrides.variationOption ?? snap.variationOption;
@@ -579,6 +591,7 @@ export default function App() {
         industry: targetIndustry,
         workType: targetWorkType,
         sourceFilter: targetSourceFilter,
+        taxonomyFilter: targetTaxonomyFilter,
         pinnedCaseId: targetPinned,
         variationOption: targetVariation,
         includeCrossProcess: targetCross,
@@ -594,6 +607,7 @@ export default function App() {
         industry: targetIndustry,
         workType: targetWorkType,
         sourceFilter: targetSourceFilter,
+        taxonomyFilter: targetTaxonomyFilter,
         pinnedCaseId: targetPinned,
         variationOption: targetVariation,
         includeCrossProcess: targetCross,
@@ -614,6 +628,7 @@ export default function App() {
       const firstWorkType = INDUSTRY_WORK_TYPES[nextIndustry][0];
       setIndustry(nextIndustry);
       setWorkType(firstWorkType);
+      setTaxonomyFilter(EMPTY_TAXONOMY_FILTER);
       setPinnedCaseId(null);
       setActiveSlide(0);
 
@@ -627,6 +642,7 @@ export default function App() {
           db: latestDb,
           industry: nextIndustry,
           workType: firstWorkType,
+          taxonomyFilter: EMPTY_TAXONOMY_FILTER,
           pinnedCaseId: null,
           isRegenerate: false,
         });
@@ -639,10 +655,12 @@ export default function App() {
   const handleSelectWorkType = (nextWorkType: string) => {
     guardCaseSwitch(`「${nextWorkType}」 추천 사례`, () => {
       setWorkType(nextWorkType);
+      setTaxonomyFilter(EMPTY_TAXONOMY_FILTER);
       setPinnedCaseId(null);
       setActiveSlide(0);
       runGeneration({
         workType: nextWorkType,
+        taxonomyFilter: EMPTY_TAXONOMY_FILTER,
         pinnedCaseId: null,
         isRegenerate: false,
       });
@@ -654,10 +672,25 @@ export default function App() {
       nextTab === 'FATALITY' ? '최신 사망속보' : nextTab === 'SIF' ? 'SIF 공식 분석' : '전체 재해사례';
     guardCaseSwitch(`「${label}」 추천 사례`, () => {
       setSourceFilter(nextTab);
+      setTaxonomyFilter(EMPTY_TAXONOMY_FILTER);
       setPinnedCaseId(null);
       setActiveSlide(0);
       runGeneration({
         sourceFilter: nextTab,
+        taxonomyFilter: EMPTY_TAXONOMY_FILTER,
+        pinnedCaseId: null,
+        isRegenerate: false,
+      });
+    });
+  };
+
+  const handleChangeTaxonomyFilter = (nextFilter: TaxonomyFilter) => {
+    guardCaseSwitch('정밀 필터 맞춤 사례', () => {
+      setTaxonomyFilter(nextFilter);
+      setPinnedCaseId(null);
+      setActiveSlide(0);
+      runGeneration({
+        taxonomyFilter: nextFilter,
         pinnedCaseId: null,
         isRegenerate: false,
       });
@@ -1386,6 +1419,7 @@ export default function App() {
           industry={industry}
           workType={workType}
           sourceFilter={sourceFilter}
+          taxonomyFilter={taxonomyFilter}
           pinnedCaseId={pinnedCaseId}
           activeCase={effectiveMaterial.primaryCase}
           activeCaseId={effectiveMaterial.primaryCase.id}
@@ -1402,6 +1436,7 @@ export default function App() {
           onSelectIndustry={handleSelectIndustry}
           onSelectWorkType={handleSelectWorkType}
           onChangeSourceFilter={handleChangeSourceFilter}
+          onChangeTaxonomyFilter={handleChangeTaxonomyFilter}
           onPinCase={handlePinCase}
           onClearPinnedCase={handleClearPinnedCase}
           onApplyRecommendedCase={handleApplyRecommendedCase}
@@ -1442,6 +1477,17 @@ export default function App() {
           <div className="hidden lg:flex bg-white border-b border-slate-200 px-6 xl:px-8 py-2 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-slate-700 tabular-nums min-w-0">
               <span className="font-bold text-slate-900">{effectiveMaterial.perspectiveLabel}</span>
+              {effectiveMaterial.primaryCase.equip_group && (
+                <>
+                  <span className="hidden xl:inline text-slate-300" aria-hidden="true">·</span>
+                  <span
+                    title={`세부공정: ${effectiveMaterial.primaryCase.sub_process || effectiveMaterial.primaryCase.work_type} | 기인물: ${getEquipGroupLabel(effectiveMaterial.primaryCase.equip_group)} | 위험요인: ${getRiskFactorLabel(effectiveMaterial.primaryCase.risk_factor_code)}`}
+                    className="hidden xl:inline-flex items-center px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-semibold max-w-[175px] truncate"
+                  >
+                    {getEquipGroupLabel(effectiveMaterial.primaryCase.equip_group)}
+                  </span>
+                </>
+              )}
               {siteInfo.inkSaverMode && (
                 <>
                   <span className="text-slate-300" aria-hidden="true">·</span>
@@ -1473,8 +1519,10 @@ export default function App() {
                 </>
               ) : (
                 <>
-                  <span className="text-slate-300" aria-hidden="true">·</span>
-                  <span className="text-slate-500">대책·점검표 클릭 시 현장 맞춤 편집 가능</span>
+                  <span className="hidden 2xl:inline text-slate-300" aria-hidden="true">·</span>
+                  <span className="hidden 2xl:inline text-slate-500">대책·점검표 클릭 시 현장 맞춤 편집 가능</span>
+                  <span className="inline 2xl:hidden text-slate-300" aria-hidden="true">·</span>
+                  <span className="inline 2xl:hidden text-slate-500">대책·점검표 클릭 편집</span>
                 </>
               )}
               {activeSeason.id !== 'always' && (
