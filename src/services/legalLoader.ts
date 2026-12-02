@@ -407,7 +407,10 @@ function resolveLegalGroupFromProfileId(
     case 'crane':
       return '타워크레인·양중 작업';
     case 'cargo_vehicle':
-      if (/이륜차|오토바이|배달/.test(combinedText)) {
+      if (
+        primaryCase.equip_group === 'motorcycle_delivery' ||
+        /이륜차|오토바이|배달/.test(combinedText)
+      ) {
         return '배달·이륜차 운행 작업';
       }
       return '화물차·트레일러·운반차량 작업';

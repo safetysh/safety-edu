@@ -18,7 +18,11 @@ import {
   TimelineStep,
   VariationOption,
 } from '../types/safety';
-import { hasActiveTaxonomyFilter, matchesTaxonomyFilter } from '../data/taxonomyDict';
+import {
+  getEquipGroupLabel,
+  hasActiveTaxonomyFilter,
+  matchesTaxonomyFilter,
+} from '../data/taxonomyDict';
 import { isStandardModelCase } from '../utils/textFit';
 
 export interface GenerationHistoryState {
@@ -427,17 +431,18 @@ function getCachedPrimaryPools(
   const hit = index.primaryPools.get(cacheKey);
   if (hit) return hit;
 
-  // Fast O(bucket) lookup instead of scanning all 7,555 cases across every industry
+  // Fast O(bucket) lookup instead of scanning all cases across every industry
+  const isAllWorkType = !workType || workType === 'ALL';
   const sameIndApi = index.apiByIndustrySource.get(`${industry}|${sourceFilter}`) ?? [];
   const exactSameIndApi: ScoredCase[] = [];
   for (let i = 0; i < sameIndApi.length; i++) {
     const c = sameIndApi[i];
-    if (c.work_type === workType) {
+    if (isAllWorkType || c.work_type === workType) {
       exactSameIndApi.push({
         item: c,
         score: 120,
         isExact: true,
-        reason: '선택 작업유형 정확 일치',
+        reason: isAllWorkType ? '선택 업종·기인물 기준 일치' : '선택 작업유형 정확 일치',
       });
     }
   }
@@ -448,15 +453,17 @@ function getCachedPrimaryPools(
   if (exactPool.length === 0) {
     const allApiForSource = index.apiBySource[sourceFilter];
     const exactOtherIndApi: ScoredCase[] = [];
-    for (let i = 0; i < allApiForSource.length; i++) {
-      const c = allApiForSource[i];
-      if (c.industry !== industry && c.work_type === workType) {
-        exactOtherIndApi.push({
-          item: c,
-          score: 100,
-          isExact: true,
-          reason: '선택 작업유형 정확 일치',
-        });
+    if (!isAllWorkType) {
+      for (let i = 0; i < allApiForSource.length; i++) {
+        const c = allApiForSource[i];
+        if (c.industry !== industry && c.work_type === workType) {
+          exactOtherIndApi.push({
+            item: c,
+            score: 100,
+            isExact: true,
+            reason: '선택 작업유형 정확 일치',
+          });
+        }
       }
     }
     if (exactOtherIndApi.length > 0) {
@@ -467,12 +474,12 @@ function getCachedPrimaryPools(
       const exactSameFb: ScoredCase[] = [];
       for (let i = 0; i < sameIndFb.length; i++) {
         const c = sameIndFb[i];
-        if (c.work_type === workType) {
+        if (isAllWorkType || c.work_type === workType) {
           exactSameFb.push({
             item: c,
             score: 120,
             isExact: true,
-            reason: '선택 작업유형 정확 일치',
+            reason: isAllWorkType ? '선택 업종·기인물 기준 일치' : '선택 작업유형 정확 일치',
           });
         }
       }
@@ -768,7 +775,8 @@ export function generateEducationMaterial(params: {
     nextVersion * 37 + workType.length * 13 + industry.length * 7 + (regenNonce % 997);
 
   const index = getOrCreateCasesIndex(allCases);
-  const pools = getCachedPrimaryPools(allCases, index, industry, workType, sourceFilter);
+  const poolWorkType = taxonomyFilter?.equipGroup ? 'ALL' : workType;
+  const pools = getCachedPrimaryPools(allCases, index, industry, poolWorkType, sourceFilter);
 
   const exactTaxonomyPool = isTaxonomyActive
     ? pools.exactPool.filter((s) => matchesTaxonomyFilter(s.item, taxonomyFilter))
@@ -944,8 +952,19 @@ export function generateEducationMaterial(params: {
       ? [...recentRelated.slice(-24), relatedCase.id]
       : recentRelated;
 
-  const baseWorkType = pinnedMatch ? chosen.item.work_type : workType;
-  const displayWorkType = getDisplayWorkTypeForCase(chosen.item, baseWorkType);
+  const baseWorkType = pinnedMatch
+    ? chosen.item.work_type
+    : taxonomyFilter?.equipGroup
+      ? getEquipGroupLabel(taxonomyFilter.equipGroup)
+      : !workType || workType === 'ALL'
+        ? chosen.item.equip_group
+          ? getEquipGroupLabel(chosen.item.equip_group)
+          : chosen.item.work_type
+        : workType;
+  const displayWorkType =
+    !pinnedMatch && (taxonomyFilter?.equipGroup || !workType || workType === 'ALL')
+      ? baseWorkType
+      : getDisplayWorkTypeForCase(chosen.item, baseWorkType);
 
   const material: GeneratedMaterial = {
     version: nextVersion,
@@ -1825,6 +1844,8 @@ function resolveEquipmentProfileFromTaxonomy(
       return /달비계|곤돌라/.test(`${equipment} ${title} ${overview}`)
         ? byId('hanging_scaffold')
         : byId('system_scaffold');
+    case 'hanging_scaffold':
+      return byId('hanging_scaffold');
     case 'mobile_scaffold':
       return byId('mobile_scaffold');
     case 'ladder':
@@ -1833,26 +1854,32 @@ function resolveEquipmentProfileFromTaxonomy(
       return byId('awp');
     case 'roof_skylight':
       return byId('roof_skylight');
+    case 'steel_structure':
     case 'edge_opening':
       return byId('edge_opening');
     case 'vehicle_hydraulic_repair':
       return byId('vehicle_hydraulic_repair');
     case 'crane_rigging':
+    case 'overhead_hoist':
+    case 'elevator_lift':
       return byId('crane');
     case 'forklift':
       return byId('forklift');
     case 'cargo_vehicle':
+    case 'motorcycle_delivery':
       return byId('cargo_vehicle');
     case 'excavator':
       return byId('excavator');
     case 'construction_machinery':
       return byId('construction_machinery');
     case 'excavation_shoring':
+    case 'formwork_shoring':
       return byId('excavation_shoring');
     case 'press_forming':
       return byId('press');
     case 'waste_crusher':
     case 'conveyor_rotary':
+    case 'mixer_machine_tool':
       return byId('conveyor_rotary');
     case 'confined_space':
       return byId('confined_space');
@@ -2418,6 +2445,7 @@ export function parseCasesData(
       (sourceType === 'FATALITY' ? `${industry} · ${workType}` : '');
     const subProcessVal =
       (isV3Format ? lookupDictString(entry.sp) : '') || highRiskWorkVal || workType;
+    const tradeGroupVal = isV3Format ? lookupDictString(entry.tg) : '';
     const legalGroupKeyVal =
       (isV3Format ? lookupDictString(entry.lg) : '') || (isV3Format && equipGroupVal ? workType : '');
 
@@ -2486,6 +2514,7 @@ export function parseCasesData(
       source,
       has_official_measures: hasOfficialMeasures,
       matched_profile_id: eqPriorityGuide?.id,
+      trade_group: tradeGroupVal || undefined,
       sub_process: subProcessVal || undefined,
       equip_group: equipGroupVal || undefined,
       risk_factor_code: riskFactorCodeVal || undefined,

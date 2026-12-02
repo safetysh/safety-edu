@@ -24,7 +24,7 @@ export const scenario05SeasonalAndI18n = {
       );
     }
 
-    api.step('대표 계절재해 바로 적용 CTA 동작 검증 (동절기 -> 밀폐공간·양생 작업)');
+    api.step('대표 계절재해 바로 적용 CTA 동작 검증 (동절기 -> 밀폐공간·저장탱크·맨홀)');
     await aside.getByRole('button', { name: '동절기', exact: true }).click();
     await page.waitForTimeout(150);
     const applySeasonBtn = aside.getByRole('button', { name: /대표 계절재해.*바로 적용/ });
@@ -33,14 +33,14 @@ export const scenario05SeasonalAndI18n = {
       await page.waitForTimeout(300);
       const wtVal = await page.locator('#work-type-select').inputValue();
       api.assert(
-        wtVal === '밀폐공간·양생 작업',
-        '동절기 대표 계절재해 CTA 클릭 시 작업유형「밀폐공간·양생 작업」 적용',
-        { detail: `wt=${wtVal}` }
+        wtVal === 'confined_space',
+        '동절기 대표 계절재해 CTA 클릭 시 기인물「밀폐공간·저장탱크·맨홀」(confined_space) 적용',
+        { detail: `eq=${wtVal}` }
       );
     } else {
       api.assert(
-        (await page.locator('#work-type-select').inputValue()) === '밀폐공간·양생 작업',
-        '이미 동절기 대표 계절재해 작업유형 적용 상태'
+        (await page.locator('#work-type-select').inputValue()) === 'confined_space',
+        '이미 동절기 대표 계절재해 기인물 적용 상태'
       );
     }
 

@@ -103,6 +103,7 @@ export interface AccidentCase {
   /** Canonical equipment priority profile ID resolved in parseCasesData() (Single Source of Truth shared with Page 2 legalLoader). */
   matched_profile_id?: string;
   /** Structured 5-axis taxonomy metadata from kosha-shard-v4 pipeline (UI-ready, zero verbatim fact mutation). */
+  trade_group?: string;
   sub_process?: string;
   equip_group?: string;
   risk_factor_code?: string;
@@ -120,6 +121,7 @@ export type MeasureSourceFilter =
 
 export interface TaxonomyFilter {
   equipGroup: string;
+  tradeGroup: string;
   riskFactorCode: string;
   subProcess: string;
 }
@@ -454,6 +456,7 @@ export function normalizeWorkTypeForIndustry(
 ): string {
   const validList = INDUSTRY_WORK_TYPES[industry];
   const trimmed = (rawWorkType || '').trim();
+  if (trimmed === 'ALL') return 'ALL';
   if (!trimmed) return validList[0];
 
   const aliased = LEGACY_WORK_TYPE_ALIASES[trimmed] ?? trimmed;

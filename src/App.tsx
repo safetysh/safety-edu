@@ -130,7 +130,7 @@ export default function App() {
   const [isShardLoading, setIsShardLoading] = useState<boolean>(false);
 
   const [industry, setIndustry] = useState<IndustryType>('건설현장');
-  const [workType, setWorkType] = useState<string>(INDUSTRY_WORK_TYPES['건설현장'][0]);
+  const [workType, setWorkType] = useState<string>('ALL');
   const [sourceFilter, setSourceFilter] = useState<SourceFilterTab>('ALL');
   const [taxonomyFilter, setTaxonomyFilter] = useState<TaxonomyFilter>(EMPTY_TAXONOMY_FILTER);
   const [pinnedCaseId, setPinnedCaseId] = useState<string | null>(null);
@@ -626,9 +626,8 @@ export default function App() {
 
   const handleSelectIndustry = (nextIndustry: IndustryType) => {
     guardCaseSwitch(`「${nextIndustry}」 추천 사례`, () => {
-      const firstWorkType = INDUSTRY_WORK_TYPES[nextIndustry][0];
       setIndustry(nextIndustry);
-      setWorkType(firstWorkType);
+      setWorkType('ALL');
       setTaxonomyFilter(EMPTY_TAXONOMY_FILTER);
       setPinnedCaseId(null);
       setActiveSlide(0);
@@ -642,7 +641,7 @@ export default function App() {
         runGeneration({
           db: latestDb,
           industry: nextIndustry,
-          workType: firstWorkType,
+          workType: 'ALL',
           taxonomyFilter: EMPTY_TAXONOMY_FILTER,
           pinnedCaseId: null,
           isRegenerate: false,
@@ -686,11 +685,16 @@ export default function App() {
   };
 
   const handleChangeTaxonomyFilter = (nextFilter: TaxonomyFilter) => {
-    guardCaseSwitch('정밀 필터 맞춤 사례', () => {
+    const scopeLabel = nextFilter.equipGroup
+      ? getEquipGroupLabel(nextFilter.equipGroup)
+      : '정밀 필터 맞춤 사례';
+    guardCaseSwitch(scopeLabel, () => {
+      setWorkType('ALL');
       setTaxonomyFilter(nextFilter);
       setPinnedCaseId(null);
       setActiveSlide(0);
       runGeneration({
+        workType: 'ALL',
         taxonomyFilter: nextFilter,
         pinnedCaseId: null,
         isRegenerate: false,
@@ -727,23 +731,41 @@ export default function App() {
   };
 
   const handleClearPinnedCase = () => {
-    guardCaseSwitch(`「${industry} · ${workType}」 추천 사례`, () => {
+    const scopeLabel = taxonomyFilter.equipGroup
+      ? getEquipGroupLabel(taxonomyFilter.equipGroup)
+      : workType === 'ALL'
+        ? '전체 기인물'
+        : workType;
+    guardCaseSwitch(`「${industry} · ${scopeLabel}」 추천 사례`, () => {
       setPinnedCaseId(null);
       setActiveSlide(0);
       runGeneration({
         pinnedCaseId: null,
         isRegenerate: false,
       });
-      showToast('success', `기본 추천 사례(${industry} · ${workType})로 전환했습니다.`);
+      showToast('success', `기본 추천 사례(${industry} · ${scopeLabel})로 전환했습니다.`);
     });
   };
 
   const handleApplyRecommendedCase = (targetIndustry: IndustryType, targetWorkType: string) => {
     const safeWorkType = normalizeWorkTypeForIndustry(targetIndustry, targetWorkType);
-    guardCaseSwitch(`계절 대표 재해(${safeWorkType})`, () => {
+    const seasonalEquipMap: Record<string, string> = {
+      '밀폐공간·양생 작업': 'confined_space',
+      '굴착·가시설 토목 작업': 'excavation_shoring',
+      '철골·지붕 고소 작업': 'roof_skylight',
+      '물류창고 상하차·지게차 작업': 'forklift',
+    };
+    const mappedEquip = seasonalEquipMap[safeWorkType] || '';
+    const nextTaxFilter: TaxonomyFilter = mappedEquip
+      ? { ...EMPTY_TAXONOMY_FILTER, equipGroup: mappedEquip }
+      : EMPTY_TAXONOMY_FILTER;
+    const nextWorkType = mappedEquip ? 'ALL' : safeWorkType;
+    const displayLabel = mappedEquip ? getEquipGroupLabel(mappedEquip) : safeWorkType;
+
+    guardCaseSwitch(`계절 대표 재해(${displayLabel})`, () => {
       setIndustry(targetIndustry);
-      setWorkType(safeWorkType);
-      setTaxonomyFilter(EMPTY_TAXONOMY_FILTER);
+      setWorkType(nextWorkType);
+      setTaxonomyFilter(nextTaxFilter);
       setPinnedCaseId(null);
       setActiveSlide(0);
 
@@ -756,15 +778,15 @@ export default function App() {
         runGeneration({
           db: latestDb,
           industry: targetIndustry,
-          workType: safeWorkType,
-          taxonomyFilter: EMPTY_TAXONOMY_FILTER,
+          workType: nextWorkType,
+          taxonomyFilter: nextTaxFilter,
           pinnedCaseId: null,
           isRegenerate: false,
         });
       } else {
         setIsShardLoading(true);
       }
-      showToast('success', `계절 대표 재해 작업유형(${safeWorkType})을 적용했습니다.`);
+      showToast('success', `계절 대표 재해(${displayLabel})를 적용했습니다.`);
     });
   };
 

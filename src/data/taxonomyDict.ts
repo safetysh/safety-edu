@@ -6,20 +6,27 @@ import { AccidentCase, MeasureSourceFilter, TaxonomyFilter } from '../types/safe
  */
 export const EQUIP_GROUP_LABELS: Record<string, string> = {
   system_scaffold: '시스템·강관·외부 비계',
+  hanging_scaffold: '달비계·곤돌라·외벽 로프',
   mobile_scaffold: '이동식 비계·말비계',
   ladder: '이동식·A형 사다리',
   awp: '고소작업대·스카이차',
   roof_skylight: '지붕·채광창·패널',
-  edge_opening: '단부·개구부·철골 구조물',
-  crane_rigging: '크레인·호이스트·달기구',
+  steel_structure: '철골·H형강·데크플레이트',
+  edge_opening: '단부·개구부·작업발판',
+  crane_rigging: '타워·이동식 크레인·줄걸이',
+  overhead_hoist: '천장크레인·호이스트·윈치',
+  elevator_lift: '승강기·건설용·주차 리프트',
   forklift: '지게차·물류 하역장비',
-  cargo_vehicle: '화물차·트레일러·운반차량',
+  cargo_vehicle: '화물차·트레일러·덤프트럭',
+  motorcycle_delivery: '이륜차·배달·오토바이',
   vehicle_hydraulic_repair: '차량·기계 유압 정비·리프트',
   excavator: '굴착기·토공 장비',
   construction_machinery: '도로·항타·건설기계',
-  excavation_shoring: '굴착사면·흙막이·거푸집·동바리',
+  excavation_shoring: '굴착사면·흙막이·관로',
+  formwork_shoring: '거푸집·동바리·철근',
   press_forming: '프레스·사출·절곡·전단기',
-  conveyor_rotary: '컨베이어·혼합기·회전체',
+  conveyor_rotary: '컨베이어·이송설비',
+  mixer_machine_tool: '혼합기·로봇·공작·절단기',
   waste_crusher: '폐기물 파쇄·압축·선별기',
   confined_space: '밀폐공간·저장탱크·맨홀',
   hot_work_fire: '화기·용접·가열설비·인화물',
@@ -62,6 +69,7 @@ export const MEASURE_SOURCE_FILTER_OPTIONS: Array<{
 
 export const EMPTY_TAXONOMY_FILTER: TaxonomyFilter = {
   equipGroup: '',
+  tradeGroup: '',
   riskFactorCode: '',
   subProcess: '',
 };
@@ -78,15 +86,28 @@ export function getRiskFactorLabel(code?: string): string {
 
 export function hasActiveTaxonomyFilter(filter?: TaxonomyFilter | null): boolean {
   if (!filter) return false;
-  return Boolean(filter.equipGroup || filter.riskFactorCode || filter.subProcess);
+  return Boolean(
+    filter.equipGroup || filter.tradeGroup || filter.riskFactorCode || filter.subProcess
+  );
 }
 
 export function countActiveTaxonomyFilters(filter?: TaxonomyFilter | null): number {
   if (!filter) return 0;
   let n = 0;
   if (filter.equipGroup) n += 1;
+  if (filter.tradeGroup) n += 1;
   if (filter.riskFactorCode) n += 1;
   if (filter.subProcess) n += 1;
+  return n;
+}
+
+/** Counts active secondary precision filter axes (tradeGroup, subProcess, riskFactorCode) excluding primary equipGroup. */
+export function countPrecisionSubFilters(filter?: TaxonomyFilter | null): number {
+  if (!filter) return 0;
+  let n = 0;
+  if (filter.tradeGroup) n += 1;
+  if (filter.subProcess) n += 1;
+  if (filter.riskFactorCode) n += 1;
   return n;
 }
 
@@ -96,6 +117,7 @@ export function matchesTaxonomyFilter(
 ): boolean {
   if (!filter) return true;
   if (filter.equipGroup && c.equip_group !== filter.equipGroup) return false;
+  if (filter.tradeGroup && c.trade_group !== filter.tradeGroup) return false;
   if (filter.riskFactorCode && c.risk_factor_code !== filter.riskFactorCode) return false;
   if (filter.subProcess && c.sub_process !== filter.subProcess) return false;
   return true;
@@ -103,7 +125,7 @@ export function matchesTaxonomyFilter(
 
 /**
  * Prunes any taxonomy axis whose value has 0 matching records under `scopedCases`
- * (validating in priority order: equipGroup -> riskFactorCode -> subProcess),
+ * (validating in priority order: equipGroup -> tradeGroup -> subProcess -> riskFactorCode),
  * preventing stale hidden filters from trapping <select> controls in a 0-result state.
  */
 export function pruneTaxonomyFilter(
@@ -119,14 +141,14 @@ export function pruneTaxonomyFilter(
     nextEq = '';
   }
 
-  let nextRf = filter.riskFactorCode;
+  let nextTg = filter.tradeGroup;
   if (
-    nextRf &&
+    nextTg &&
     !scopedCases.some(
-      (c) => (!nextEq || c.equip_group === nextEq) && c.risk_factor_code === nextRf
+      (c) => (!nextEq || c.equip_group === nextEq) && c.trade_group === nextTg
     )
   ) {
-    nextRf = '';
+    nextTg = '';
   }
 
   let nextSp = filter.subProcess;
@@ -135,21 +157,41 @@ export function pruneTaxonomyFilter(
     !scopedCases.some(
       (c) =>
         (!nextEq || c.equip_group === nextEq) &&
-        (!nextRf || c.risk_factor_code === nextRf) &&
+        (!nextTg || c.trade_group === nextTg) &&
         c.sub_process === nextSp
     )
   ) {
     nextSp = '';
   }
 
+  let nextRf = filter.riskFactorCode;
+  if (
+    nextRf &&
+    !scopedCases.some(
+      (c) =>
+        (!nextEq || c.equip_group === nextEq) &&
+        (!nextTg || c.trade_group === nextTg) &&
+        (!nextSp || c.sub_process === nextSp) &&
+        c.risk_factor_code === nextRf
+    )
+  ) {
+    nextRf = '';
+  }
+
   if (
     nextEq === filter.equipGroup &&
+    nextTg === filter.tradeGroup &&
     nextRf === filter.riskFactorCode &&
     nextSp === filter.subProcess
   ) {
     return filter;
   }
-  return { equipGroup: nextEq, riskFactorCode: nextRf, subProcess: nextSp };
+  return {
+    equipGroup: nextEq,
+    tradeGroup: nextTg,
+    riskFactorCode: nextRf,
+    subProcess: nextSp,
+  };
 }
 
 export interface TaxonomyFacetOption {
@@ -160,6 +202,7 @@ export interface TaxonomyFacetOption {
 
 export interface ComputedTaxonomyFacets {
   equipGroups: TaxonomyFacetOption[];
+  tradeGroups: TaxonomyFacetOption[];
   riskFactors: TaxonomyFacetOption[];
   subProcesses: TaxonomyFacetOption[];
   matchedCount: number;
@@ -176,6 +219,7 @@ export function computeTaxonomyFacets(
   maxSubProcesses = 30
 ): ComputedTaxonomyFacets {
   const eqCounts = new Map<string, number>();
+  const tgCounts = new Map<string, number>();
   const rfCounts = new Map<string, number>();
   const spCounts = new Map<string, number>();
   let matchedCount = 0;
@@ -183,25 +227,33 @@ export function computeTaxonomyFacets(
   for (let i = 0; i < scopedCases.length; i++) {
     const c = scopedCases[i];
     const matchEq = !filter.equipGroup || c.equip_group === filter.equipGroup;
+    const matchTg = !filter.tradeGroup || c.trade_group === filter.tradeGroup;
     const matchRf = !filter.riskFactorCode || c.risk_factor_code === filter.riskFactorCode;
     const matchSp = !filter.subProcess || c.sub_process === filter.subProcess;
 
-    if (matchEq && matchRf && matchSp) {
+    if (matchEq && matchTg && matchRf && matchSp) {
       matchedCount += 1;
     }
-    if (matchRf && matchSp && c.equip_group) {
+    if (matchTg && matchRf && matchSp && c.equip_group) {
       eqCounts.set(c.equip_group, (eqCounts.get(c.equip_group) || 0) + 1);
     }
-    if (matchEq && matchSp && c.risk_factor_code) {
+    if (matchEq && matchRf && matchSp && c.trade_group) {
+      tgCounts.set(c.trade_group, (tgCounts.get(c.trade_group) || 0) + 1);
+    }
+    if (matchEq && matchTg && matchSp && c.risk_factor_code) {
       rfCounts.set(c.risk_factor_code, (rfCounts.get(c.risk_factor_code) || 0) + 1);
     }
-    if (matchEq && matchRf && c.sub_process) {
+    if (matchEq && matchTg && matchRf && c.sub_process) {
       spCounts.set(c.sub_process, (spCounts.get(c.sub_process) || 0) + 1);
     }
   }
 
   const equipGroups = Array.from(eqCounts.entries())
     .map(([value, count]) => ({ value, label: getEquipGroupLabel(value), count }))
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'ko'));
+
+  const tradeGroups = Array.from(tgCounts.entries())
+    .map(([value, count]) => ({ value, label: value, count }))
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'ko'));
 
   const riskFactors = Array.from(rfCounts.entries())
@@ -223,5 +275,5 @@ export function computeTaxonomyFacets(
     }
   }
 
-  return { equipGroups, riskFactors, subProcesses, matchedCount };
+  return { equipGroups, tradeGroups, riskFactors, subProcesses, matchedCount };
 }

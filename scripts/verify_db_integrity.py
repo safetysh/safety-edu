@@ -153,6 +153,9 @@ def run_checks(compare_ref: str = "", min_ratio: float = 0.85) -> int:
             check_idx(c.get("h"), s_dict, used_s, "h", cid)
             check_idx(c.get("rg"), s_dict, used_s, "rg", cid)
             check_idx(c.get("sp"), s_dict, used_s, "sp", cid)
+            tg_val = check_idx(c.get("tg"), s_dict, used_s, "tg", cid)
+            if not tg_val:
+                errors.append(f"[4. MissingTG] {fname}:{cid}.tg 누락")
             eg_val = check_idx(c.get("eg"), s_dict, used_s, "eg", cid)
             rf_val = check_idx(c.get("rf"), s_dict, used_s, "rf", cid)
             lg_val = check_idx(c.get("lg"), s_dict, used_s, "lg", cid) or w_val

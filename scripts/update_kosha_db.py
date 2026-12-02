@@ -1964,6 +1964,8 @@ def _encode_v4_shard_payload(industry, updated_at, cases_list, templates_out):
         sp_str = (rec.get("sub_process") or "").strip()
         if sp_str and sp_str != hw_str and sp_str != wt_str:
             row["sp"] = intern_s(sp_str)
+        if rec.get("trade_grp"):
+            row["tg"] = intern_s(rec["trade_grp"])
         if rec.get("eq_grp"):
             row["eg"] = intern_s(rec["eq_grp"])
         if rec.get("rf_cat"):
