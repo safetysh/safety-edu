@@ -1876,7 +1876,9 @@ export function parseCasesData(
       ? (parsed as Record<string, unknown>)
       : null;
 
-  const isV3Format = Boolean(rootObj && rootObj.format === 'kosha-shard-v3');
+  const isV3Format = Boolean(
+    rootObj && (rootObj.format === 'kosha-shard-v3' || rootObj.format === 'kosha-shard-v4')
+  );
   const isLiteFormat = Boolean(
     rootObj &&
       (isV3Format ||
@@ -1887,8 +1889,14 @@ export function parseCasesData(
 
   const sDict: string[] =
     isV3Format && Array.isArray(rootObj?.s_dict) ? (rootObj.s_dict as string[]) : [];
+  const fDict: string[] =
+    isV3Format && Array.isArray(rootObj?.f_dict) ? (rootObj.f_dict as string[]) : [];
   const mDict: string[] =
     isV3Format && Array.isArray(rootObj?.m_dict) ? (rootObj.m_dict as string[]) : [];
+  const imgPrefix: string =
+    isV3Format && typeof rootObj?.img_prefix === 'string' && rootObj.img_prefix
+      ? rootObj.img_prefix
+      : 'https://portal.kosha.or.kr/api/compn24/auth/stdtboard/getImage.do?bbsId=B2025021314108&pstNo=';
   const rootIndustryDefault =
     typeof rootObj?.industry === 'string' && rootObj.industry.trim()
       ? rootObj.industry.trim()
@@ -1897,6 +1905,13 @@ export function parseCasesData(
   const lookupDictString = (val: unknown): string => {
     if (typeof val === 'number' && val >= 0 && val < sDict.length) {
       return sDict[val];
+    }
+    return typeof val === 'string' ? val.trim() : '';
+  };
+
+  const lookupFactorString = (val: unknown): string => {
+    if (typeof val === 'number' && val >= 0 && val < fDict.length) {
+      return fDict[val];
     }
     return typeof val === 'string' ? val.trim() : '';
   };
@@ -1976,8 +1991,12 @@ export function parseCasesData(
         : undefined;
     const tpl: Record<string, unknown> = preTpl ? preTpl.raw : {};
 
+    const hazardFactorVal = isV3Format
+      ? lookupFactorString(entry.hf) || pickString(entry.hazard_factor, undefined, '')
+      : pickString(entry.hazard_factor, undefined, '');
+
     const title = isV3Format
-      ? pickString(entry.ti, entry.title, '')
+      ? lookupFactorString(entry.ti) || pickString(entry.title, undefined, '') || hazardFactorVal
       : pickString(entry.title, tpl.title, '');
     const workType = isV3Format
       ? lookupDictString(entry.w) || pickString(entry.work_type, tpl.work_type, '')
@@ -2021,11 +2040,6 @@ export function parseCasesData(
     const highRiskWorkVal = isV3Format
       ? lookupDictString(entry.hw) || pickString(entry.high_risk_work, undefined, '')
       : pickString(entry.high_risk_work, undefined, '');
-    const hazardFactorVal = pickString(
-      isV3Format ? (entry.hf ?? entry.hazard_factor) : entry.hazard_factor,
-      undefined,
-      ''
-    );
 
     let summary_3lines: [string, string, string];
     if (entrySummaryRaw.length >= 3) {
@@ -2077,6 +2091,8 @@ export function parseCasesData(
 
     let preventive_measures: string[];
     let hasOfficialMeasures = false;
+    let measureSource: 'kosha_sif_official' | 'kosha_sif_matched' | 'equip_standard' =
+      'equip_standard';
     if (isV3Format && Array.isArray(entry.pm) && entry.pm.length > 0) {
       const decodedPm: string[] = [];
       for (let mIdx = 0; mIdx < entry.pm.length; mIdx++) {
@@ -2089,7 +2105,13 @@ export function parseCasesData(
       }
       if (decodedPm.length > 0) {
         preventive_measures = decodedPm;
-        hasOfficialMeasures = true;
+        if (entry.ms === 'M' || (sourceType === 'FATALITY' && entry.ms !== 'O')) {
+          measureSource = 'kosha_sif_matched';
+          hasOfficialMeasures = false;
+        } else {
+          measureSource = 'kosha_sif_official';
+          hasOfficialMeasures = true;
+        }
       } else {
         preventive_measures = eqPriorityGuide
           ? eqPriorityGuide.preventive_measures
@@ -2102,6 +2124,7 @@ export function parseCasesData(
       if (p.length > 0) {
         preventive_measures = p;
         hasOfficialMeasures = source === 'builtin' && sourceType !== 'FATALITY';
+        measureSource = hasOfficialMeasures ? 'kosha_sif_official' : 'equip_standard';
       } else {
         preventive_measures = eqPriorityGuide
           ? eqPriorityGuide.preventive_measures
@@ -2277,7 +2300,40 @@ export function parseCasesData(
         ? '※ 위 내용은 신고 및 현재 파악된 내용으로 조사결과에 따라 변경될 수 있습니다.'
         : '';
 
-    const imgRaw = isV3Format ? (entry.img ?? entry.source_image_url) : entry.source_image_url;
+    const iaToken = isV3Format && typeof entry.ia === 'string' && entry.ia ? entry.ia : '';
+    const imgRaw = isV3Format
+      ? (entry.img ??
+        (iaToken ? `${imgPrefix}${idVal.replace(/^FATAL-/, '')}&bbsAtcflNo=${iaToken}` : undefined) ??
+        entry.source_image_url)
+      : entry.source_image_url;
+
+    const ptArr = isV3Format && Array.isArray(entry.pt) ? (entry.pt as unknown[]) : null;
+    const p1Val = ptArr ? lookupDictString(ptArr[0]) : isV3Format ? lookupDictString(entry.p1) : '';
+    const p2Val = ptArr ? lookupDictString(ptArr[1]) : isV3Format ? lookupDictString(entry.p2) : '';
+    const p3Val = ptArr ? lookupDictString(ptArr[2]) : isV3Format ? lookupDictString(entry.p3) : '';
+    const rebuiltProcessVal =
+      processVal ||
+      [p1Val, p2Val, p3Val].filter(Boolean).join(' > ') ||
+      (sourceType === 'FATALITY' ? `${industry} · ${workType}` : '');
+    const subProcessVal =
+      (isV3Format ? lookupDictString(entry.sp) : '') || highRiskWorkVal || workType;
+    const equipGroupVal = isV3Format ? lookupDictString(entry.eg) : '';
+    const riskFactorCodeVal = isV3Format ? lookupDictString(entry.rf) : '';
+    const legalGroupKeyVal =
+      (isV3Format ? lookupDictString(entry.lg) : '') || (isV3Format && equipGroupVal ? workType : '');
+
+    const hydratedSifMeta: SifMetadata | undefined =
+      entry.sif_meta && typeof entry.sif_meta === 'object'
+        ? (entry.sif_meta as SifMetadata)
+        : sourceType === 'SIF' && (p1Val || p2Val || p3Val)
+          ? {
+              sifLclsfNm: p1Val || undefined,
+              sifMclsfNm: p2Val || undefined,
+              sifSclsfNm: p3Val || undefined,
+              orgtNm: equipmentVal || undefined,
+              situation: highRiskWorkVal || null,
+            }
+          : undefined;
 
     normalized.push({
       id: idVal,
@@ -2289,7 +2345,7 @@ export function parseCasesData(
       sort_ts: pickString(isV3Format ? (entry.ts ?? entry.sort_ts) : entry.sort_ts, undefined, ''),
       region: regionVal,
       industry,
-      process: processVal,
+      process: rebuiltProcessVal,
       work_type: workType,
       equipment: equipmentVal,
       hazard_type: hazardType,
@@ -2299,10 +2355,7 @@ export function parseCasesData(
       overview_raw: overviewVerbatim || undefined,
       high_risk_work: highRiskWorkVal || undefined,
       hazard_factor: hazardFactorVal || undefined,
-      sif_meta:
-        entry.sif_meta && typeof entry.sif_meta === 'object'
-          ? (entry.sif_meta as SifMetadata)
-          : undefined,
+      sif_meta: hydratedSifMeta,
       summary_3lines,
       timeline,
       direct_causes,
@@ -2334,6 +2387,13 @@ export function parseCasesData(
       source,
       has_official_measures: hasOfficialMeasures,
       matched_profile_id: eqPriorityGuide?.id,
+      sub_process: subProcessVal || undefined,
+      equip_group: equipGroupVal || undefined,
+      risk_factor_code: riskFactorCodeVal || undefined,
+      legal_group_key: legalGroupKeyVal || undefined,
+      measure_source: measureSource,
+      sif_match_ref: typeof entry.sr_id === 'string' ? entry.sr_id : undefined,
+      sif_match_score: typeof entry.sc === 'number' ? entry.sc : undefined,
     });
   }
 

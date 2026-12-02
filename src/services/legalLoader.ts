@@ -463,16 +463,22 @@ export function resolveLegalReferenceForCase(
   let bestScore = 0;
   let matchedBy: ResolvedLegalReference['matchedBy'] = 'case_keyword';
 
-  // Priority 0: Single Source of Truth from Page 1 equipment profile
-  const profileHintKey = resolveLegalGroupFromProfileId(
-    primaryCase.matched_profile_id,
-    primaryCase,
-    fullContextText
-  );
-  if (profileHintKey && legalDb.groups[profileHintKey]) {
-    bestKey = profileHintKey;
-    bestScore = 999;
+  // Priority 0: Single Source of Truth from build-time 5-axis taxonomy (`legal_group_key`) or Page 1 profile (`matched_profile_id`)
+  if (primaryCase.legal_group_key && legalDb.groups[primaryCase.legal_group_key]) {
+    bestKey = primaryCase.legal_group_key;
+    bestScore = 1000;
     matchedBy = 'profile_hint';
+  } else {
+    const profileHintKey = resolveLegalGroupFromProfileId(
+      primaryCase.matched_profile_id,
+      primaryCase,
+      fullContextText
+    );
+    if (profileHintKey && legalDb.groups[profileHintKey]) {
+      bestKey = profileHintKey;
+      bestScore = 999;
+      matchedBy = 'profile_hint';
+    }
   }
 
   // Reverse-misclassification & negative guards (applied when Priority 0 did not match)

@@ -242,10 +242,16 @@ export function isOfficialKoshaApiCase(c: AccidentCase): boolean {
  */
 export function hasOfficialKoshaMeasures(c: AccidentCase): boolean {
   if (!isOfficialKoshaApiCase(c)) return false;
+  if (c.measure_source === 'kosha_sif_official') return true;
+  if (c.measure_source === 'kosha_sif_matched' || c.measure_source === 'equip_standard') return false;
   if (typeof c.has_official_measures === 'boolean') {
     return c.has_official_measures;
   }
   return c.source_type === 'SIF';
+}
+
+export function isSifMatchedMeasures(c: AccidentCase): boolean {
+  return isOfficialKoshaApiCase(c) && c.measure_source === 'kosha_sif_matched';
 }
 
 export function getMeasuresSourceCaption(c: AccidentCase, isEdited: boolean): string {
@@ -253,12 +259,15 @@ export function getMeasuresSourceCaption(c: AccidentCase, isEdited: boolean): st
     if (isEdited) return '공단 권고안 기반 · 현장 맞춤 반영';
     return c.source_type === 'SIF' ? '공단 원문 (SIF 위험성감소대책)' : '공단 원문 가이드';
   }
+  if (isSifMatchedMeasures(c)) {
+    return isEdited ? '공단 SIF 권고 기반 · 현장 맞춤 반영' : '공단 SIF 유사공정 권고 기반';
+  }
   return isEdited ? '표준 가이드 기반 · 현장 맞춤 반영' : '기인물 표준 안전가이드';
 }
 
 export function getTbmSourceCaption(c: AccidentCase, isEdited: boolean): string {
   if (isEdited) {
-    return hasOfficialKoshaMeasures(c)
+    return hasOfficialKoshaMeasures(c) || isSifMatchedMeasures(c)
       ? '공단 권고안 기반 · 현장 맞춤 반영'
       : '표준 가이드 기반 · 현장 맞춤 반영';
   }
@@ -271,6 +280,11 @@ export function getFooterSourceCaption(c: AccidentCase, isCustomEdited: boolean)
       ? '대책: 공단 권고안 기반 · 현장 맞춤 반영'
       : '사실·대책: 공단 공식 원문 기준';
   }
+  if (isSifMatchedMeasures(c)) {
+    return isCustomEdited
+      ? '사실: 공단 원문 · 대책: 현장 맞춤 반영'
+      : '사실: 공단 원문 · 대책: 공단 SIF 유사공정 권고';
+  }
   if (isOfficialKoshaApiCase(c)) {
     return isCustomEdited
       ? '사실: 공단 원문 · 대책: 현장 맞춤 반영'
@@ -282,7 +296,9 @@ export function getFooterSourceCaption(c: AccidentCase, isCustomEdited: boolean)
 }
 
 export function getResetMeasuresLabel(c: AccidentCase): string {
-  return hasOfficialKoshaMeasures(c) ? '↺ 공단 원문 복원' : '↺ 표준 가이드 복원';
+  if (hasOfficialKoshaMeasures(c)) return '↺ 공단 원문 복원';
+  if (isSifMatchedMeasures(c)) return '↺ 공단 권고안 복원';
+  return '↺ 표준 가이드 복원';
 }
 
 /**

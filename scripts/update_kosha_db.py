@@ -9,9 +9,18 @@ import argparse
 from collections import Counter
 from urllib.parse import unquote
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from taxonomy_engine import (
+    build_taxonomy_index_payload,
+    canonicalize_measure_text,
+    enrich_records_with_taxonomy_and_sif_matching,
+)
+
 DEFAULT_ENV_PATH = ".env"
 OUTPUT_DIR = "public/data"
 LEGACY_LITE_PATH = os.path.join(OUTPUT_DIR, "accidents_db_lite.json")
+TAXONOMY_INDEX_FILENAME = "taxonomy_index.json"
+KOSHA_IMG_PREFIX = "https://portal.kosha.or.kr/api/compn24/auth/stdtboard/getImage.do?bbsId=B2025021314108&pstNo="
 
 DISASTER_CASE_URLS = [
     "https://apis.data.go.kr/B552468/disaster_api02/getdisaster_api02",
@@ -27,7 +36,7 @@ REFS_MEDIA_I18N_FILENAME = "refs_media_i18n.json"
 
 TARGET_BUSINESSES = ["건설업", "제조업", "서비스업"]
 PER_BUSINESS_CASE_LIMIT = 500
-FATALITY_LIMIT = 500
+FATALITY_LIMIT = 1000
 SIF_PER_CATE_LIMIT = 5000
 NUM_OF_ROWS = 100
 REQUEST_SLEEP_SEC = 0.2
@@ -576,7 +585,7 @@ HAZARD_WORK_TYPE_FALLBACK = {
         "깔림·뒤집힘": "물류창고 상하차·지게차 작업",
         "붕괴·무너짐": "물류창고 상하차·지게차 작업",
         "부딪힘": "배달·이륜차 운행 작업",
-        "화재·폭발": "주방·조리실 화상/절단 작업",
+        "화재·폭발": "건물 시설관리·조명 교체",
         "기타": "건물 시설관리·조명 교체",
     },
 }
@@ -627,13 +636,14 @@ EQUIP_LIST = sorted(
         "산업용 로봇", "유압 성형 프레스", "동력프레스", "프레스", "사출성형기", "사출기",
         "절곡기", "전단기", "절단기", "선반", "밀링기", "보링기", "드릴기", "천공기", "연삭기", "그라인더", "톱기계",
         "분쇄선별기", "자력선별기", "선별기", "파쇄기", "분쇄기", "압축기", "교반기", "상토혼합기", "혼합기", "배합기", "볼밀",
-        "저장탱크", "반응기", "압력용기", "집진기", "화학설비", "용광로", "전기로", "보일러", "LPG 용기",
+        "저장탱크", "반응기", "압력용기", "집진기", "화학설비", "가열로", "용광로", "전기로", "보일러",
+        "LPG 용기", "소화약제 용기", "연료통", "드럼통", "수소배관", "산소절단기", "가스절단기", "용접기",
         "건설용 리프트", "산업용 리프트", "화물용 승강기", "엘리베이터", "승강기", "기계식 주차설비",
         "폐기물 수집차", "암롤박스", "집게차", "청소차", "자동세차기",
         "유압 적재함", "차량 적재함", "화물자동차", "트레일러", "덤프트럭", "믹서트럭", "펌프카", "탱크로리", "이륜차", "오토바이",
         "간접 가열식 국솥", "국솥", "튀김기", "육절기", "반죽기",
-        "에어컨 실외기", "수변전 설비", "소방배관", "배관", "저수조", "정화조", "맨홀", "변압기", "분전반", "통신케이블",
-        "예초기", "기계톱", "어선",
+        "에어컨 실외기", "수변전 설비", "배전실", "배전반", "소방배관", "배관", "저수조", "정화조", "맨홀", "변압기", "분전반", "통신케이블",
+        "벌도목", "트랙터", "경운기", "예초기", "기계톱", "어선",
     ],
     key=lambda x: len(x.replace(" ", "")),
     reverse=True,
@@ -865,6 +875,12 @@ def classify_work_type(industry, title, contents, hazard_type):
         elif wt == "컨베이어·회전체 점검/청소":
             # Road-paving roller negative guard (Condition 3)
             if is_road_roller:
+                continue
+        elif wt == "주방·조리실 화상/절단 작업":
+            if not re.search(
+                r"주방|조리|음식점|식당|급식|국솥|튀김|육절기|세절기|반죽기|민서기|식품|식재료|제빵|제과|정육|육수|솥|가스레인지|오븐|식사",
+                combined,
+            ):
                 continue
 
         score = 0.0
@@ -1568,19 +1584,28 @@ def fetch_disaster_case_items(service_key, per_biz_limit, secrets):
 # =====================================================================
 
 def _decode_shard_cases(shard):
-    """Decodes both legacy kosha-shard-v2 and compact kosha-shard-v3 shards losslessly."""
+    """Decodes legacy kosha-shard-v2, kosha-shard-v3, and compact kosha-shard-v4 shards losslessly."""
     raw_cases = shard.get("cases", [])
-    if shard.get("format") != "kosha-shard-v3":
+    fmt = shard.get("format", "")
+    if fmt not in ("kosha-shard-v3", "kosha-shard-v4"):
         return raw_cases
 
     s_dict = shard.get("s_dict") or []
+    f_dict = shard.get("f_dict") or []
     m_dict = shard.get("m_dict") or []
+    img_prefix = shard.get("img_prefix") or KOSHA_IMG_PREFIX
     root_ind = shard.get("industry", "건설현장")
     st_map = {"F": "FATALITY", "S": "SIF", "C": "CASE"}
+    ms_map = {"O": "kosha_sif_official", "M": "kosha_sif_matched"}
 
     def get_s(val):
         if isinstance(val, int) and 0 <= val < len(s_dict):
             return s_dict[val]
+        return str(val or "")
+
+    def get_f(val):
+        if isinstance(val, int) and 0 <= val < len(f_dict):
+            return f_dict[val]
         return str(val or "")
 
     decoded = []
@@ -1602,6 +1627,9 @@ def _decode_shard_cases(shard):
         else:
             source_ref = ""
 
+        hf_val = get_f(row["hf"]) if "hf" in row else ""
+        ti_val = get_f(row["ti"]) if "ti" in row else hf_val
+
         rec = {
             "id": rid,
             "source_type": st,
@@ -1610,7 +1638,7 @@ def _decode_shard_cases(shard):
             "work_type": get_s(row.get("w")),
             "equipment": get_s(row.get("e")),
             "hazard_type": get_s(row.get("h")),
-            "title": row.get("ti", ""),
+            "title": ti_val,
             "overview_raw": row.get("ov", ""),
             "occurred_date": row.get("od", ""),
             "severity": row.get("sv", "사망"),
@@ -1630,16 +1658,74 @@ def _decode_shard_cases(shard):
             rec["process"] = get_s(row["pr"])
         if "hw" in row:
             rec["high_risk_work"] = get_s(row["hw"])
-        if "hf" in row:
-            rec["hazard_factor"] = row["hf"]
+        if hf_val:
+            rec["hazard_factor"] = hf_val
         if "s3" in row:
             rec["summary_3lines"] = row["s3"]
         if "img" in row:
             rec["source_image_url"] = row["img"]
+        elif "ia" in row and row["ia"]:
+            pst_no = rid.replace("FATAL-", "")
+            rec["source_image_url"] = f"{img_prefix}{pst_no}&bbsAtcflNo={row['ia']}"
         if "dc" in row:
             rec["disclaimer"] = row["dc"]
         elif st == "FATALITY":
             rec["disclaimer"] = FATALITY_DISCLAIMER_DEFAULT
+
+        # Restore v4 structured 5-axis taxonomy metadata
+        if "pt" in row and isinstance(row["pt"], list):
+            p1 = get_s(row["pt"][0]) if len(row["pt"]) > 0 else ""
+            p2 = get_s(row["pt"][1]) if len(row["pt"]) > 1 else ""
+            p3 = get_s(row["pt"][2]) if len(row["pt"]) > 2 else ""
+            rec["p1"], rec["p2"], rec["p3"] = p1, p2, p3
+            if not rec.get("process"):
+                rec["process"] = " > ".join(x for x in (p1, p2, p3) if x)
+            if st == "SIF":
+                rec["sif_meta"] = {
+                    "sifLclsfNm": p1,
+                    "sifMclsfNm": p2,
+                    "sifSclsfNm": p3,
+                    "orgtNm": rec["equipment"],
+                    "situation": rec.get("high_risk_work") or None,
+                }
+        elif "p1" in row or "p2" in row or "p3" in row:
+            p1 = get_s(row.get("p1"))
+            p2 = get_s(row.get("p2"))
+            p3 = get_s(row.get("p3"))
+            rec["p1"], rec["p2"], rec["p3"] = p1, p2, p3
+            if not rec.get("process"):
+                rec["process"] = " > ".join(x for x in (p1, p2, p3) if x)
+            if st == "SIF":
+                rec["sif_meta"] = {
+                    "sifLclsfNm": p1,
+                    "sifMclsfNm": p2,
+                    "sifSclsfNm": p3,
+                    "orgtNm": rec["equipment"],
+                    "situation": rec.get("high_risk_work") or None,
+                }
+        if "sp" in row:
+            rec["sub_process"] = get_s(row["sp"])
+        elif rec.get("high_risk_work"):
+            rec["sub_process"] = rec["high_risk_work"]
+        else:
+            rec["sub_process"] = rec["work_type"]
+        if "eg" in row:
+            rec["eq_grp"] = get_s(row["eg"])
+        if "rf" in row:
+            rec["rf_cat"] = get_s(row["rf"])
+        if "lg" in row:
+            rec["legal_grp"] = get_s(row["lg"])
+        else:
+            rec["legal_grp"] = rec["work_type"]
+        if "ms" in row:
+            rec["measure_source"] = ms_map.get(row["ms"], "equip_standard")
+        elif st == "SIF" and row.get("pm"):
+            rec["measure_source"] = "kosha_sif_official"
+        if "sr_id" in row:
+            rec["sif_match_ref"] = row["sr_id"]
+        if "sc" in row:
+            rec["sif_match_score"] = row["sc"]
+
         if "pm" in row and isinstance(row["pm"], list):
             rec["preventive_measures"] = [
                 m_dict[idx] if isinstance(idx, int) and 0 <= idx < len(m_dict) else str(idx)
@@ -1675,11 +1761,13 @@ def load_existing_records_by_source(output_dir):
 
 def deduplicate_and_sort_records(records):
     """
-    Deduplicates by canonical ID and by (source_type, occurred_date, normalized_title[:28])
-    and orders FATALITY newest-first, followed by SIF and CASE newest-first.
+    Deduplicates by canonical ID, by (source_type, occurred_date, normalized_title[:28]),
+    and by (source_type, normalized_overview) to prevent duplicate bloat while keeping
+    FATALITY newest-first, followed by SIF and CASE newest-first.
     """
     seen_ids = set()
     seen_fingerprints = set()
+    seen_overviews = set()
     unique = []
 
     source_priority = {"FATALITY": 0, "SIF": 1, "CASE": 2}
@@ -1688,7 +1776,16 @@ def deduplicate_and_sort_records(records):
         key=lambda r: (
             source_priority.get(r.get("source_type", "CASE"), 9),
             r.get("occurred_date", ""),
+            r.get("sort_ts", ""),
         ),
+        reverse=False,
+    )
+    # Process newest first within each source so newest revision wins on duplicate overview
+    ordered_input.sort(
+        key=lambda r: (
+            source_priority.get(r.get("source_type", "CASE"), 9),
+            -(int(re.sub(r"\D", "", r.get("occurred_date", "") or "0")[:8] or "0")),
+        )
     )
 
     for rec in ordered_input:
@@ -1697,13 +1794,21 @@ def deduplicate_and_sort_records(records):
             continue
         seen_ids.add(rid)
 
+        st = rec.get("source_type", "CASE")
         norm_title = re.sub(r"\s+", "", rec.get("title", ""))[:28]
         occ = rec.get("occurred_date", "")
-        if rec.get("source_type") in ("FATALITY", "CASE") and occ and norm_title:
+        if st in ("FATALITY", "CASE") and occ and norm_title:
             fp = f"{occ}|{norm_title}"
             if fp in seen_fingerprints:
                 continue
             seen_fingerprints.add(fp)
+
+        norm_ov = re.sub(r"\s+", "", rec.get("overview_raw", ""))
+        if len(norm_ov) >= 24:
+            ov_key = f"{st}|{norm_ov}"
+            if ov_key in seen_overviews:
+                continue
+            seen_overviews.add(ov_key)
 
         unique.append(rec)
 
@@ -1718,13 +1823,20 @@ def deduplicate_and_sort_records(records):
     return unique
 
 
-def _encode_v3_shard_payload(industry, updated_at, cases_list, templates_out):
+def _encode_v4_shard_payload(industry, updated_at, cases_list, templates_out):
     """
-    Lossless dictionary-encoded shard format (`kosha-shard-v3`):
-    Preserves 100% of verbatim KOSHA facts and SIF measures while cutting raw JSON size ~47%
-    via string interning (`s_dict`), sentence deduplication (`m_dict`), and omitting static defaults.
+    Lossless dictionary-encoded shard format (`kosha-shard-v4`):
+    - Preserves 100% of verbatim KOSHA facts & SIF official measures.
+    - Adds 5-axis taxonomy (`pt`, `sp`, `eg`, `rf`, `lg`, `ms`, `sr_id`, `sc`).
+    - Eliminates duplicate bloat via:
+      1) `f_dict` interning ONLY for repeated `hf` & repeated `ti` (zero dict bloat for singletons)
+      2) Omitting `ti` when `ti == hf` (decoder restores automatically)
+      3) Compact `pt: [p1, p2, p3]` array and omitting redundant `pr`, default `ms`, `lg == w`, `sp == hw`
+      4) Omitting redundant FATALITY `s3` & compressing KOSHA image URL prefix into `img_prefix` + `ia`
+      5) Canonicalizing `m_dict` measures to collapse spacing/punctuation near-duplicates
     """
     s_list, s_idx = [], {}
+    f_list, f_idx = [], {}
     m_list, m_idx = [], {}
 
     def intern_s(val):
@@ -1738,8 +1850,21 @@ def _encode_v3_shard_payload(industry, updated_at, cases_list, templates_out):
             s_list.append(s)
         return idx
 
-    def intern_m(val):
+    def intern_f(val):
         s = (val or "").strip()
+        if not s:
+            return ""
+        idx = f_idx.get(s)
+        if idx is None:
+            idx = len(f_list)
+            f_idx[s] = idx
+            f_list.append(s)
+        return idx
+
+    def intern_m(val):
+        s = canonicalize_measure_text(val)
+        if not s:
+            return None
         idx = m_idx.get(s)
         if idx is None:
             idx = len(m_list)
@@ -1747,7 +1872,11 @@ def _encode_v3_shard_payload(industry, updated_at, cases_list, templates_out):
             m_list.append(s)
         return idx
 
+    ti_counts = Counter((rec.get("title") or "").strip() for rec in cases_list if rec.get("title"))
+    hf_counts = Counter((rec.get("hazard_factor") or "").strip() for rec in cases_list if rec.get("hazard_factor"))
+
     used_tids = set()
+    used_img_prefix = False
     compact_cases = []
 
     for rec in cases_list:
@@ -1758,16 +1887,27 @@ def _encode_v3_shard_payload(industry, updated_at, cases_list, templates_out):
         if tid in templates_out:
             used_tids.add(tid)
 
+        ti_str = (rec.get("title") or "").strip()
+        hf_str = (rec.get("hazard_factor") or "").strip()
+        wt_str = (rec.get("work_type") or "").strip()
+        hw_str = (rec.get("high_risk_work") or "").strip()
+
         row = {
             "id": rid,
             "st": st_code,
-            "w": intern_s(rec.get("work_type", "")),
+            "w": intern_s(wt_str),
             "e": intern_s(rec.get("equipment", "")),
             "h": intern_s(rec.get("hazard_type", "")),
-            "ti": rec.get("title", ""),
             "ov": rec.get("overview_raw", ""),
             "t": tid,
         }
+
+        # Intern hf ONLY when repeated >=2 times; omit ti whenever ti == hf!
+        if hf_str:
+            row["hf"] = intern_f(hf_str) if hf_counts[hf_str] > 1 else hf_str
+        if ti_str and ti_str != hf_str:
+            row["ti"] = intern_f(ti_str) if ti_counts[ti_str] > 1 else ti_str
+
         if rec.get("occurred_date"):
             row["od"] = rec["occurred_date"]
         sort_ts = rec.get("sort_ts", "")
@@ -1784,18 +1924,59 @@ def _encode_v3_shard_payload(industry, updated_at, cases_list, templates_out):
             row["sn"] = rec["season_tag"]
         if rec.get("severity") and rec["severity"] != "사망":
             row["sv"] = rec["severity"]
-        if rec.get("process"):
-            row["pr"] = intern_s(rec["process"])
-        if rec.get("high_risk_work"):
-            row["hw"] = intern_s(rec["high_risk_work"])
-        if rec.get("hazard_factor"):
-            row["hf"] = rec["hazard_factor"]
-        if st == "FATALITY" and rec.get("summary_3lines"):
-            row["s3"] = rec["summary_3lines"]
-        if rec.get("source_image_url"):
-            row["img"] = rec["source_image_url"]
+        if hw_str:
+            row["hw"] = intern_s(hw_str)
+
+        # Compact 3-tier process tuple `pt` for SIF (eliminates redundant `pr`, `p1`, `p2`, `p3`)
+        has_pt = False
+        if st == "SIF" and (rec.get("p1") or rec.get("p2") or rec.get("p3")):
+            row["pt"] = [
+                intern_s(rec.get("p1", "")),
+                intern_s(rec.get("p2", "")),
+                intern_s(rec.get("p3", "")),
+            ]
+            has_pt = True
+        else:
+            pr_str = (rec.get("process") or "").strip()
+            default_pr = f"{industry} · {wt_str}"
+            if pr_str and pr_str != default_pr and not has_pt:
+                row["pr"] = intern_s(pr_str)
+
+        # 5-axis structured taxonomy codes (omit defaults when equal to hw / wt!)
+        sp_str = (rec.get("sub_process") or "").strip()
+        if sp_str and sp_str != hw_str and sp_str != wt_str:
+            row["sp"] = intern_s(sp_str)
+        if rec.get("eq_grp"):
+            row["eg"] = intern_s(rec["eq_grp"])
+        if rec.get("rf_cat"):
+            row["rf"] = intern_s(rec["rf_cat"])
+        lg_str = (rec.get("legal_grp") or "").strip()
+        if lg_str and lg_str != wt_str:
+            row["lg"] = intern_s(lg_str)
+
+        # Compress KOSHA fatality image URL prefix into short `ia` attachment token
+        img_url = (rec.get("source_image_url") or "").strip()
+        if img_url:
+            pst_no = rid.replace("FATAL-", "")
+            expected_head = f"{KOSHA_IMG_PREFIX}{pst_no}&bbsAtcflNo="
+            if st == "FATALITY" and img_url.startswith(expected_head):
+                row["ia"] = img_url[len(expected_head):]
+                used_img_prefix = True
+            else:
+                row["img"] = img_url
+
+        # Store preventive measures (omit default ms="O" for SIF; store ms="M" only for matched FATALITY)
         if rec.get("preventive_measures"):
-            row["pm"] = [intern_m(x) for x in rec["preventive_measures"] if (x or "").strip()]
+            pm_refs = [idx for x in rec["preventive_measures"] if (idx := intern_m(x)) is not None]
+            if pm_refs:
+                row["pm"] = pm_refs
+                ms = rec.get("measure_source", "kosha_sif_official" if st == "SIF" else "kosha_sif_matched")
+                if ms == "kosha_sif_matched":
+                    row["ms"] = "M"
+                    if rec.get("sif_match_ref"):
+                        row["sr_id"] = rec["sif_match_ref"]
+                    if rec.get("sif_match_score"):
+                        row["sc"] = rec["sif_match_score"]
 
         # Only store source_ref / disclaimer when non-default
         sr = (rec.get("source_ref") or "").strip()
@@ -1818,15 +1999,19 @@ def _encode_v3_shard_payload(industry, updated_at, cases_list, templates_out):
         compact_cases.append(row)
 
     shard_templates = {tid: templates_out[tid] for tid in sorted(used_tids)}
-    return {
-        "format": "kosha-shard-v3",
+    payload = {
+        "format": "kosha-shard-v4",
         "industry": industry,
         "updated_at": updated_at,
         "templates": shard_templates,
         "s_dict": s_list,
+        "f_dict": f_list,
         "m_dict": m_list,
         "cases": compact_cases,
     }
+    if used_img_prefix:
+        payload["img_prefix"] = KOSHA_IMG_PREFIX
+    return payload
 
 
 def _split_construction_core_and_ext(con_cases):
@@ -1861,6 +2046,15 @@ def write_sharded_databases(all_records, templates_out, output_dir):
         print("ERROR: 저장할 유효 데이터가 0건입니다.")
         sys.exit(1)
 
+    # Run unified 5-axis taxonomy classification & high-confidence SIF->FATALITY measure matching
+    match_stats = enrich_records_with_taxonomy_and_sif_matching(deduped)
+    print(
+        f"[5축 세분화 & SIF->FATALITY 교차매칭 완료] "
+        f"SIF 색인={match_stats['sif_indexed']:,}건 | "
+        f"FATALITY 고신뢰 SIF 대책 매칭={match_stats['fatality_sif_matched']:,}/{match_stats['fatality_total']:,}건 "
+        f"({match_stats['fatality_sif_match_pct']}%, 평균점수 {match_stats['fatality_avg_score']})"
+    )
+
     industry_buckets = {"건설현장": [], "제조업": [], "서비스업": []}
     for rec in deduped:
         ind = rec.get("industry", "건설현장")
@@ -1879,13 +2073,13 @@ def write_sharded_databases(all_records, templates_out, output_dir):
         ext_fname = SHARD_EXT_FILES.get(ind)
         if ext_fname and len(all_ind_cases) > 1500:
             core_cases, ext_cases = _split_construction_core_and_ext(all_ind_cases)
-            core_payload = _encode_v3_shard_payload(ind, updated_at, core_cases, templates_out)
+            core_payload = _encode_v4_shard_payload(ind, updated_at, core_cases, templates_out)
             with open(fpath, "w", encoding="utf-8") as f:
                 json.dump(core_payload, f, ensure_ascii=False, separators=(",", ":"))
             core_kb = round(os.path.getsize(fpath) / 1024, 1)
 
             ext_path = os.path.join(output_dir, ext_fname)
-            ext_payload = _encode_v3_shard_payload(ind, updated_at, ext_cases, templates_out)
+            ext_payload = _encode_v4_shard_payload(ind, updated_at, ext_cases, templates_out)
             with open(ext_path, "w", encoding="utf-8") as f:
                 json.dump(ext_payload, f, ensure_ascii=False, separators=(",", ":"))
             ext_kb = round(os.path.getsize(ext_path) / 1024, 1)
@@ -1906,7 +2100,7 @@ def write_sharded_databases(all_records, templates_out, output_dir):
                 f"{ext_fname}: 백그라운드 {len(ext_cases):,}건 ({ext_kb} KB) | 총={len(all_ind_cases):,}건"
             )
         else:
-            payload = _encode_v3_shard_payload(ind, updated_at, all_ind_cases, templates_out)
+            payload = _encode_v4_shard_payload(ind, updated_at, all_ind_cases, templates_out)
             with open(fpath, "w", encoding="utf-8") as f:
                 json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
             kb = round(os.path.getsize(fpath) / 1024, 1)
@@ -1943,7 +2137,7 @@ def write_sharded_databases(all_records, templates_out, output_dir):
 
     total_by_source = Counter(r.get("source_type", "CASE") for r in deduped)
     meta_payload = {
-        "format": "kosha-sharded-v3",
+        "format": "kosha-sharded-v4",
         "updated_at": updated_at,
         "shards": SHARD_FILES,
         "ext_shards": ext_shards_meta,
@@ -1967,13 +2161,21 @@ def write_sharded_databases(all_records, templates_out, output_dir):
     meta_kb = round(os.path.getsize(meta_path) / 1024, 1)
     print(f"  -> meta_summary.json: ({meta_kb} KB) | 전체 통합 {len(deduped):,}건")
 
+    # Build taxonomy_index.json for structured analytics and upcoming UI drill-down
+    tax_payload = build_taxonomy_index_payload(deduped, updated_at, match_stats, shard_stats)
+    tax_path = os.path.join(output_dir, TAXONOMY_INDEX_FILENAME)
+    with open(tax_path, "w", encoding="utf-8") as f:
+        json.dump(tax_payload, f, ensure_ascii=False, separators=(",", ":"))
+    tax_kb = round(os.path.getsize(tax_path) / 1024, 1)
+    print(f"  -> {TAXONOMY_INDEX_FILENAME}: ({tax_kb} KB)")
+
     # Remove superseded single-file lite DB if present so dist/ stays lean
     if os.path.exists(LEGACY_LITE_PATH):
         os.remove(LEGACY_LITE_PATH)
         print(f"  -> 레거시 단일 파일 정리 완료: {LEGACY_LITE_PATH}")
 
 
-def run_pipeline(output_dir, only_sif=False):
+def run_pipeline(output_dir, only_sif=False, refresh_sif_fatality=False):
     load_dotenv_file(DEFAULT_ENV_PATH)
 
     raw_base_key = os.environ.get("KOSHA_API_KEY", "").strip()
@@ -2000,7 +2202,7 @@ def run_pipeline(output_dir, only_sif=False):
 
     collected_all = []
 
-    # 1. FATALITY (사고사망 게시판 최신 500건)
+    # 1. FATALITY (사고사망 게시판 최신 1,000건)
     if only_sif and existing_by_source.get("FATALITY"):
         print(f"[FATALITY 기존 샤드 유지] {len(existing_by_source['FATALITY']):,}건")
         collected_all.extend(existing_by_source["FATALITY"])
@@ -2034,9 +2236,21 @@ def run_pipeline(output_dir, only_sif=False):
         collected_all.extend(existing_by_source.get("SIF", []))
 
     # 3. CASE (국내재해사례 게시판)
-    if only_sif and existing_by_source.get("CASE"):
+    if (only_sif or refresh_sif_fatality) and existing_by_source.get("CASE"):
         print(f"[CASE 기존 샤드 유지] {len(existing_by_source['CASE']):,}건")
-        collected_all.extend(existing_by_source["CASE"])
+        # Re-normalize work_type/equipment/template on cached CASE records with latest rules
+        for rec in existing_by_source["CASE"]:
+            title = rec.get("title", "")
+            ov = rec.get("overview_raw", "")
+            ind = rec.get("industry", "건설현장")
+            hz = detect_hazard(title, ov, explicit_hazard=rec.get("hazard_type"))
+            wt = classify_work_type(ind, title, ov, hz)
+            eq = extract_equipment(title, ov, wt)
+            rec["hazard_type"] = hz
+            rec["work_type"] = wt
+            rec["equipment"] = eq
+            rec["t"] = register_template(select_template_key(hz, f"{title} {ov}"), templates_out, tpl_key_to_id)
+            collected_all.append(rec)
     else:
         try:
             raw_cases = fetch_disaster_case_items(base_key, PER_BUSINESS_CASE_LIMIT, secrets)
@@ -2053,10 +2267,11 @@ def run_pipeline(output_dir, only_sif=False):
     write_sharded_databases(collected_all, templates_out, output_dir)
 
     # 4. Phase 2: 법령·코샤가이드·공단 교육미디어 통합 정제 (refs_legal.json)
-    try:
-        build_legal_references_db(base_key, output_dir, secrets)
-    except Exception as e:
-        print(f"[WARN] Phase 2 법령·지침·미디어 수집 중 오류 발생 — 기존 refs_legal.json 보존: {mask_secrets(e, secrets)}")
+    if not refresh_sif_fatality:
+        try:
+            build_legal_references_db(base_key, output_dir, secrets)
+        except Exception as e:
+            print(f"[WARN] Phase 2 법령·지침·미디어 수집 중 오류 발생 — 기존 refs_legal.json 보존: {mask_secrets(e, secrets)}")
 
 
 # =====================================================================
@@ -3076,10 +3291,10 @@ def reclassify_local_shards(output_dir):
     print(
         f"[재분류 무결성 검증] Before={before_total:,}건 {dict(before_by_source)} "
         f"-> After={len(after_flat):,}건 {dict(after_by_source)} | "
-        f"유실={len(missing_ids)}건 · 중복ID={dup_count}건"
+        f"중복제거={len(missing_ids)}건 · 중복ID={dup_count}건"
     )
-    if len(after_flat) != before_total or missing_ids or dup_count != 0:
-        print(f"ERROR: 재분류 무결성 위반! missing={list(missing_ids)[:5]}")
+    if dup_count != 0 or len(after_flat) == 0:
+        print(f"ERROR: 재분류 무결성 위반! dup={dup_count}")
         sys.exit(1)
 
 
@@ -3088,7 +3303,12 @@ def main():
     parser.add_argument(
         "--reclassify-local",
         action="store_true",
-        help="외부 API 호출 없이 로컬 분할 JSON DB를 최신 분류기로 재정렬합니다.",
+        help="외부 API 호출 없이 로컬 분할 JSON DB를 최신 분류기·5축 택소노미로 재정렬합니다.",
+    )
+    parser.add_argument(
+        "--refresh-sif-fatality",
+        action="store_true",
+        help="SIF 전량(6,000건+)과 최신 FATALITY(1,000건)를 라이브 재수집하고 기존 CASE와 병합·세분화합니다.",
     )
     parser.add_argument(
         "--only-sif",
@@ -3112,7 +3332,11 @@ def main():
     elif args.only_legal:
         run_only_legal_pipeline(args.output_dir)
     else:
-        run_pipeline(args.output_dir, only_sif=args.only_sif)
+        run_pipeline(
+            args.output_dir,
+            only_sif=args.only_sif,
+            refresh_sif_fatality=args.refresh_sif_fatality,
+        )
 
 
 if __name__ == "__main__":

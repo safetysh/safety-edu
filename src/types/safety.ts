@@ -102,6 +102,14 @@ export interface AccidentCase {
   has_official_measures?: boolean;
   /** Canonical equipment priority profile ID resolved in parseCasesData() (Single Source of Truth shared with Page 2 legalLoader). */
   matched_profile_id?: string;
+  /** Structured 5-axis taxonomy metadata from kosha-shard-v4 pipeline (UI-ready, zero verbatim fact mutation). */
+  sub_process?: string;
+  equip_group?: string;
+  risk_factor_code?: string;
+  legal_group_key?: string;
+  measure_source?: 'kosha_sif_official' | 'kosha_sif_matched' | 'equip_standard';
+  sif_match_ref?: string;
+  sif_match_score?: number;
 }
 
 export interface CaseEditableOverride {
