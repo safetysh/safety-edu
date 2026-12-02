@@ -704,7 +704,7 @@ def normalize_whitespace_verbatim(text):
     t = (text or "").strip()
     if t.startswith("‘") and "’" not in t[:24]:
         t = t.lstrip("‘").strip()
-    return re.sub(r"[ \t\r\f\v]+", " ", t).strip()
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def split_verbatim_clauses_3lines(title, overview):
@@ -810,7 +810,7 @@ _STRICT_MOBILE_SCAFF_LADDER_RE = re.compile(
 )
 _EXPLICIT_SYSTEM_EXT_SCAFF_RE = re.compile(
     r"시스템\s*비계|강관\s*비계|외부\s*비계|쌍줄\s*비계|틀\s*비계|달비계|곤돌라|"
-    r"비계\s*(?:조립|해체|설치|철거|보강|작업|위|발판|기둥|가새)"
+    r"(?<!이동식)(?<!이동식\s)(?<!말)비계\s*(?:조립|해체|설치|철거|보강|작업|위|발판|기둥|가새)"
 )
 _ROAD_PAVING_ROLLER_RE = re.compile(
     r"타이어\s*롤러|진동\s*롤러|로드\s*롤러|도로\s*롤러|로울러|(?:아스콘|도로|포장).{0,24}롤러"
@@ -1258,6 +1258,28 @@ def build_sif_display_title(equip_display, unit_work_label, hazard_type, factor_
     return base
 
 
+def _extract_sif_occurred_date(overview_raw):
+    """Extracts YYYY-MM-DD, YYYY-MM, or YYYY from KOSHA SIF overview prefix including typoed dates."""
+    head = (overview_raw or "")[:60]
+    m_ymd = re.search(r"(20\d{2}|19\d{2})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})", head)
+    if m_ymd:
+        y, mo, d = int(m_ymd.group(1)), int(m_ymd.group(2)), int(m_ymd.group(3))
+        if 1 <= mo <= 12 and 1 <= d <= 31:
+            return f"{y:04d}-{mo:02d}-{d:02d}"
+    m_ym = re.search(
+        r"(20\d{2}|19\d{2})\s*(?:년경?|월)\s*(\d{1,2})\s*(?:월|년|경|워령?)",
+        head,
+    )
+    if m_ym:
+        y, mo = int(m_ym.group(1)), int(m_ym.group(2))
+        if 1 <= mo <= 12:
+            return f"{y:04d}-{mo:02d}"
+    m_y = re.search(r"(20\d{2}|19\d{2})\s*년", head)
+    if m_y:
+        return f"{int(m_y.group(1)):04d}"
+    return ""
+
+
 def normalize_sif(item, templates_out, tpl_key_to_id):
     cate_se = normalize_whitespace_verbatim(str(item.get("cateSeNm") or ""))
     lclsf = normalize_whitespace_verbatim(str(item.get("sifLclsfNm") or ""))
@@ -1295,11 +1317,7 @@ def normalize_sif(item, templates_out, tpl_key_to_id):
 
     equip_display = orgt_nm or extract_equipment(unit_work_label, overview_raw, "")
 
-    # Extract YYYY년 M월 -> YYYY-MM
-    occurred_date = ""
-    m_ym = re.search(r"(20\d{2}|19\d{2})\s*년\s*(\d{1,2})\s*월", overview_raw[:40])
-    if m_ym:
-        occurred_date = f"{int(m_ym.group(1)):04d}-{int(m_ym.group(2)):02d}"
+    occurred_date = _extract_sif_occurred_date(overview_raw)
 
     work_type = classify_work_type(industry, f"{orgt_nm} {unit_work_label}", f"{factor_raw} {overview_raw}", hazard_type)
     if not equip_display:
@@ -2037,6 +2055,37 @@ def _split_construction_core_and_ext(con_cases):
     return core, ext
 
 
+def _atomic_write_json(path, payload):
+    """Writes compact UTF-8 JSON atomically via sibling .tmp file + os.replace()."""
+    tmp_path = path + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
+    os.replace(tmp_path, path)
+
+
+def _accept_or_preserve_source(source_name, fresh_records, existing_records, min_ratio=0.80):
+    """
+    Guards against silent DB wipeout when KOSHA API returns HTTP 200 with empty/truncated items.
+    Refuses empty results or drops below `min_ratio` of existing records and preserves existing cache.
+    """
+    fresh_cnt = len(fresh_records or [])
+    existing_cnt = len(existing_records or [])
+    if fresh_cnt == 0:
+        if existing_cnt > 0:
+            print(
+                f"[GUARD] {source_name} API 빈 응답(0건) 감지 — 기존 캐시 {existing_cnt:,}건 보존"
+            )
+            return existing_records
+        return []
+    if existing_cnt >= 50 and fresh_cnt < int(existing_cnt * min_ratio):
+        print(
+            f"[GUARD] {source_name} 수집 급감 감지 ({fresh_cnt:,}건 < 기존 {existing_cnt:,}건의 "
+            f"{int(min_ratio * 100)}%) — 부분 유실 방지를 위해 기존 캐시 보존"
+        )
+        return existing_records
+    return fresh_records
+
+
 def write_sharded_databases(all_records, templates_out, output_dir):
     os.makedirs(output_dir, exist_ok=True)
     updated_at = time.strftime("%Y-%m-%d %H:%M")
@@ -2074,14 +2123,12 @@ def write_sharded_databases(all_records, templates_out, output_dir):
         if ext_fname and len(all_ind_cases) > 1500:
             core_cases, ext_cases = _split_construction_core_and_ext(all_ind_cases)
             core_payload = _encode_v4_shard_payload(ind, updated_at, core_cases, templates_out)
-            with open(fpath, "w", encoding="utf-8") as f:
-                json.dump(core_payload, f, ensure_ascii=False, separators=(",", ":"))
+            _atomic_write_json(fpath, core_payload)
             core_kb = round(os.path.getsize(fpath) / 1024, 1)
 
             ext_path = os.path.join(output_dir, ext_fname)
             ext_payload = _encode_v4_shard_payload(ind, updated_at, ext_cases, templates_out)
-            with open(ext_path, "w", encoding="utf-8") as f:
-                json.dump(ext_payload, f, ensure_ascii=False, separators=(",", ":"))
+            _atomic_write_json(ext_path, ext_payload)
             ext_kb = round(os.path.getsize(ext_path) / 1024, 1)
             ext_shards_meta[ind] = ext_fname
 
@@ -2101,9 +2148,14 @@ def write_sharded_databases(all_records, templates_out, output_dir):
             )
         else:
             payload = _encode_v4_shard_payload(ind, updated_at, all_ind_cases, templates_out)
-            with open(fpath, "w", encoding="utf-8") as f:
-                json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
+            _atomic_write_json(fpath, payload)
             kb = round(os.path.getsize(fpath) / 1024, 1)
+
+            if ext_fname:
+                stale_ext = os.path.join(output_dir, ext_fname)
+                if os.path.exists(stale_ext):
+                    os.remove(stale_ext)
+                    print(f"  -> 미사용 확장 샤드 정리: {ext_fname}")
 
             shard_stats[ind] = {
                 "file": fname,
@@ -2155,8 +2207,7 @@ def write_sharded_databases(all_records, templates_out, output_dir):
     }
 
     meta_path = os.path.join(output_dir, "meta_summary.json")
-    with open(meta_path, "w", encoding="utf-8") as f:
-        json.dump(meta_payload, f, ensure_ascii=False, separators=(",", ":"))
+    _atomic_write_json(meta_path, meta_payload)
 
     meta_kb = round(os.path.getsize(meta_path) / 1024, 1)
     print(f"  -> meta_summary.json: ({meta_kb} KB) | 전체 통합 {len(deduped):,}건")
@@ -2164,8 +2215,7 @@ def write_sharded_databases(all_records, templates_out, output_dir):
     # Build taxonomy_index.json for structured analytics and upcoming UI drill-down
     tax_payload = build_taxonomy_index_payload(deduped, updated_at, match_stats, shard_stats)
     tax_path = os.path.join(output_dir, TAXONOMY_INDEX_FILENAME)
-    with open(tax_path, "w", encoding="utf-8") as f:
-        json.dump(tax_payload, f, ensure_ascii=False, separators=(",", ":"))
+    _atomic_write_json(tax_path, tax_payload)
     tax_kb = round(os.path.getsize(tax_path) / 1024, 1)
     print(f"  -> {TAXONOMY_INDEX_FILENAME}: ({tax_kb} KB)")
 
@@ -2213,8 +2263,11 @@ def run_pipeline(output_dir, only_sif=False, refresh_sif_fatality=False):
                 rec for it in raw_fatalities
                 if (rec := normalize_fatality(it, templates_out, tpl_key_to_id)) is not None
             ]
-            print(f"[FATALITY 정규화 완료] {len(norm_fatalities):,}건")
-            collected_all.extend(norm_fatalities)
+            accepted_fat = _accept_or_preserve_source(
+                "FATALITY", norm_fatalities, existing_by_source.get("FATALITY", [])
+            )
+            print(f"[FATALITY 정규화 완료] {len(accepted_fat):,}건")
+            collected_all.extend(accepted_fat)
         except Exception as e:
             print(f"[WARN] 사고사망 게시판 수집 중 일부 오류 발생 — 기존 캐시 보존: {mask_secrets(e, secrets)}")
             collected_all.extend(existing_by_source.get("FATALITY", []))
@@ -2226,11 +2279,11 @@ def run_pipeline(output_dir, only_sif=False, refresh_sif_fatality=False):
             rec for it in raw_sifs
             if (rec := normalize_sif(it, templates_out, tpl_key_to_id)) is not None
         ]
-        if norm_sifs:
-            print(f"[SIF 정규화 완료] {len(norm_sifs):,}건")
-            collected_all.extend(norm_sifs)
-        else:
-            collected_all.extend(existing_by_source.get("SIF", []))
+        accepted_sifs = _accept_or_preserve_source(
+            "SIF", norm_sifs, existing_by_source.get("SIF", [])
+        )
+        print(f"[SIF 정규화 완료] {len(accepted_sifs):,}건")
+        collected_all.extend(accepted_sifs)
     except Exception as e:
         print(f"[WARN] SIF 아카이브 수집 중 일부 오류 발생 — 기존 캐시 보존: {mask_secrets(e, secrets)}")
         collected_all.extend(existing_by_source.get("SIF", []))
@@ -2258,8 +2311,11 @@ def run_pipeline(output_dir, only_sif=False, refresh_sif_fatality=False):
                 rec for it in raw_cases
                 if (rec := normalize_disaster(it, templates_out, tpl_key_to_id)) is not None
             ]
-            print(f"[CASE 정규화 완료] {len(norm_cases):,}건")
-            collected_all.extend(norm_cases)
+            accepted_cases = _accept_or_preserve_source(
+                "CASE", norm_cases, existing_by_source.get("CASE", [])
+            )
+            print(f"[CASE 정규화 완료] {len(accepted_cases):,}건")
+            collected_all.extend(accepted_cases)
         except Exception as e:
             print(f"[WARN] 국내재해사례 수집 중 일부 오류 발생 — 기존 캐시 보존: {mask_secrets(e, secrets)}")
             collected_all.extend(existing_by_source.get("CASE", []))
@@ -2619,9 +2675,11 @@ def classify_media_language(title, ctgr04=""):
     for target in (c4, t):
         if not target:
             continue
-        for code, pat in _MEDIA_LANG_PATTERNS:
-            if pat.search(target):
-                return code
+        matched_codes = [code for code, pat in _MEDIA_LANG_PATTERNS if pat.search(target)]
+        if len(matched_codes) >= 2:
+            return "multi"
+        if len(matched_codes) == 1:
+            return matched_codes[0]
         if _MEDIA_MULTI_RE.search(target):
             return "multi"
         if _MEDIA_OTHER_FOREIGN_RE.search(target):
@@ -3165,6 +3223,49 @@ def build_legal_references_db(service_key, output_dir, secrets):
             "aux_media": aux_media,
         }
 
+    # Guarantee 18/18 legal group coverage in refs_media_i18n.json using ONLY verified general
+    # cross-applicable KOSHA foreign safety packs (e.g., 작업 전 안전점검 / LOTO / 서비스업 OPL)
+    general_prework_by_lang = {}
+    general_loto_multi = []
+    general_service_by_lang = {}
+    for _gk, lang_map in i18n_groups_out.items():
+        for _lc, items in lang_map.items():
+            for it in items:
+                title_s = it.get("title", "")
+                if "작업 전 안전점검" in title_s and _lc in SUPPORTED_FOREIGN_MEDIA_LANGS:
+                    general_prework_by_lang.setdefault(_lc, [])
+                    if all(x.get("url") != it.get("url") for x in general_prework_by_lang[_lc]):
+                        general_prework_by_lang[_lc].append(it)
+                elif "LOTO" in title_s.upper() and _lc == "multi":
+                    if all(x.get("url") != it.get("url") for x in general_loto_multi):
+                        general_loto_multi.append(it)
+                elif "서비스업" in title_s and _lc in SUPPORTED_FOREIGN_MEDIA_LANGS:
+                    general_service_by_lang.setdefault(_lc, [])
+                    if all(x.get("url") != it.get("url") for x in general_service_by_lang[_lc]):
+                        general_service_by_lang[_lc].append(it)
+
+    for gcfg in LEGAL_WORK_GROUPS:
+        wt = gcfg["work_type"]
+        if wt in i18n_groups_out and i18n_groups_out[wt]:
+            continue
+        fallback_map = {}
+        for _lc, items in general_prework_by_lang.items():
+            fallback_map[_lc] = list(items[:1])
+        if ("정비" in wt or "기계" in wt) and general_loto_multi:
+            fallback_map["multi"] = list(general_loto_multi[:1])
+        if gcfg.get("industry") == "서비스업":
+            for _lc, items in general_service_by_lang.items():
+                fallback_map.setdefault(_lc, [])
+                for it in items[:1]:
+                    if all(x.get("url") != it.get("url") for x in fallback_map[_lc]):
+                        fallback_map[_lc].append(it)
+        if fallback_map:
+            i18n_groups_out[wt] = fallback_map
+
+    total_i18n_media = sum(
+        len(v) for lang_map in i18n_groups_out.values() for v in lang_map.values()
+    )
+
     payload = {
         "format": "kosha-legal-refs-v1",
         "synced_at": synced_at,
@@ -3246,6 +3347,16 @@ def reclassify_local_shards(output_dir):
     updated = []
     for rec in flat:
         st = rec.get("source_type", "CASE")
+        # Whitespace-only verbatim hygiene (strips stray \n while preserving 100% of words & IDs)
+        if rec.get("overview_raw"):
+            rec["overview_raw"] = normalize_whitespace_verbatim(rec["overview_raw"])
+        if rec.get("hazard_factor"):
+            rec["hazard_factor"] = normalize_whitespace_verbatim(rec["hazard_factor"])
+        if rec.get("high_risk_work"):
+            rec["high_risk_work"] = normalize_whitespace_verbatim(rec["high_risk_work"])
+        if rec.get("title"):
+            rec["title"] = normalize_whitespace_verbatim(rec["title"])
+
         title = rec.get("title", "")
         overview = rec.get("overview_raw") or " ".join(rec.get("summary_3lines") or [])
         ind = rec.get("industry", "건설현장")
@@ -3254,6 +3365,10 @@ def reclassify_local_shards(output_dir):
         hazard = detect_hazard(title, overview, explicit_hazard=rec.get("hazard_type"))
 
         if st == "SIF":
+            if not rec.get("occurred_date"):
+                parsed_od = _extract_sif_occurred_date(overview)
+                if parsed_od:
+                    rec["occurred_date"] = parsed_od
             eq = (rec.get("sif_meta") or {}).get("orgtNm") or rec.get("equipment") or ""
             unit_work = rec.get("high_risk_work") or rec.get("process") or ""
             factor = rec.get("hazard_factor") or ""
@@ -3296,6 +3411,84 @@ def reclassify_local_shards(output_dir):
     if dup_count != 0 or len(after_flat) == 0:
         print(f"ERROR: 재분류 무결성 위반! dup={dup_count}")
         sys.exit(1)
+
+    _sync_local_i18n_media_hygiene(output_dir)
+
+
+def _sync_local_i18n_media_hygiene(output_dir):
+    """
+    Re-applies multi-language tag classification and guarantees 18/18 legal group coverage
+    in existing local refs_media_i18n.json using ONLY verified KOSHA URLs already stored inside it.
+    """
+    i18n_path = os.path.join(output_dir, REFS_MEDIA_I18N_FILENAME)
+    if not os.path.exists(i18n_path):
+        return
+    with open(i18n_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    raw_groups = data.get("groups", {})
+    cleaned_groups = {}
+    for gk, lang_map in raw_groups.items():
+        rebuilt = {}
+        for lc, items in lang_map.items():
+            for it in items:
+                true_lang = classify_media_language(it.get("title", ""))
+                target_lc = true_lang if true_lang in (*SUPPORTED_FOREIGN_MEDIA_LANGS, "multi") else lc
+                item_copy = dict(it)
+                item_copy["lang"] = target_lc
+                rebuilt.setdefault(target_lc, [])
+                if all(x.get("url") != item_copy.get("url") for x in rebuilt[target_lc]):
+                    rebuilt[target_lc].append(item_copy)
+        if rebuilt:
+            cleaned_groups[gk] = rebuilt
+
+    general_prework_by_lang = {}
+    general_loto_multi = []
+    general_service_by_lang = {}
+    for lang_map in cleaned_groups.values():
+        for lc, items in lang_map.items():
+            for it in items:
+                title_s = it.get("title", "")
+                if "작업 전 안전점검" in title_s and lc in SUPPORTED_FOREIGN_MEDIA_LANGS:
+                    general_prework_by_lang.setdefault(lc, [])
+                    if all(x.get("url") != it.get("url") for x in general_prework_by_lang[lc]):
+                        general_prework_by_lang[lc].append(it)
+                elif "LOTO" in title_s.upper() and lc == "multi":
+                    if all(x.get("url") != it.get("url") for x in general_loto_multi):
+                        general_loto_multi.append(it)
+                elif "서비스업" in title_s and lc in SUPPORTED_FOREIGN_MEDIA_LANGS:
+                    general_service_by_lang.setdefault(lc, [])
+                    if all(x.get("url") != it.get("url") for x in general_service_by_lang[lc]):
+                        general_service_by_lang[lc].append(it)
+
+    for gcfg in LEGAL_WORK_GROUPS:
+        wt = gcfg["work_type"]
+        if wt in cleaned_groups and cleaned_groups[wt]:
+            continue
+        fallback_map = {}
+        for lc, items in general_prework_by_lang.items():
+            fallback_map[lc] = [dict(items[0])]
+        if ("정비" in wt or "기계" in wt) and general_loto_multi:
+            fallback_map["multi"] = [dict(general_loto_multi[0])]
+        if gcfg.get("industry") == "서비스업":
+            for lc, items in general_service_by_lang.items():
+                fallback_map.setdefault(lc, [])
+                if all(x.get("url") != items[0].get("url") for x in fallback_map[lc]):
+                    fallback_map[lc].append(dict(items[0]))
+        if fallback_map:
+            cleaned_groups[wt] = fallback_map
+
+    total_i18n = sum(len(v) for lm in cleaned_groups.values() for v in lm.values())
+    data["groups"] = cleaned_groups
+    data["stats"] = {
+        "groups_with_i18n": len(cleaned_groups),
+        "total_i18n_media": total_i18n,
+    }
+    _atomic_write_json(i18n_path, data)
+    print(
+        f"[다국어 미디어 정합성 동기화] {REFS_MEDIA_I18N_FILENAME}: "
+        f"{len(cleaned_groups)}/{len(LEGAL_WORK_GROUPS)}그룹 · 총 {total_i18n}건"
+    )
 
 
 def main():

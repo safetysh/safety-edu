@@ -1603,7 +1603,7 @@ export const EQUIPMENT_PRIORITY_GUIDES: EquipmentPriorityGuide[] = [
   {
     id: 'excavation_shoring',
     equipRe: /굴착\s*사면|가시설|흙막이|거푸집|동바리|석축|옹벽/,
-    titleRe: /토사가\s*무너|굴착면|터파기|석축이\s*무너|거푸집|동바리|붕괴/,
+    titleRe: /토사가\s*무너|굴착면|터파기|석축이\s*무너|거푸집|동바리|(?:토사|사면|지반|흙막이|거푸집|동바리|옹벽|석축|굴착면).*붕괴/,
     workTypeRe: /굴착·가시설/,
     preventive_measures: [
       '굴착 깊이 1.5m 이상 시 지질에 맞는 굴착면 기울기 준수 또는 흙막이 지보공 우선 설치',
@@ -1800,6 +1800,65 @@ function matchEquipmentPriorityGuide(
   // NOTE: Broad workTypeRe Priority 3 fallback intentionally removed so cases without
   // matching equipment cleanly use purified generic TEMPLATES without equipment contamination.
   return null;
+}
+
+/**
+ * Single Source of Truth mapper from v4 5-axis taxonomy (`equip_group`, `risk_factor_code`)
+ * to canonical Page 1 `EQUIPMENT_PRIORITY_GUIDES` profile so Page 1 and Page 2 never split-brain.
+ */
+function resolveEquipmentProfileFromTaxonomy(
+  equipGroup: string,
+  riskFactorCode: string,
+  equipment: string,
+  title: string,
+  overview: string
+): EquipmentPriorityGuide | null {
+  if (riskFactorCode === 'RF_FIRE_EXPLOSION_VAPOR' || equipGroup === 'hot_work_fire') {
+    return null;
+  }
+  const byId = (id: string) => EQUIPMENT_PRIORITY_GUIDES.find((g) => g.id === id) || null;
+  if (riskFactorCode === 'RF_ELECTRIC_ARC_SHOCK' || equipGroup === 'electrical') {
+    return byId('electrical');
+  }
+  switch (equipGroup) {
+    case 'system_scaffold':
+      return /달비계|곤돌라/.test(`${equipment} ${title} ${overview}`)
+        ? byId('hanging_scaffold')
+        : byId('system_scaffold');
+    case 'mobile_scaffold':
+      return byId('mobile_scaffold');
+    case 'ladder':
+      return byId('ladder');
+    case 'awp':
+      return byId('awp');
+    case 'roof_skylight':
+      return byId('roof_skylight');
+    case 'edge_opening':
+      return byId('edge_opening');
+    case 'vehicle_hydraulic_repair':
+      return byId('vehicle_hydraulic_repair');
+    case 'crane_rigging':
+      return byId('crane');
+    case 'forklift':
+      return byId('forklift');
+    case 'cargo_vehicle':
+      return byId('cargo_vehicle');
+    case 'excavator':
+      return byId('excavator');
+    case 'construction_machinery':
+      return byId('construction_machinery');
+    case 'excavation_shoring':
+      return byId('excavation_shoring');
+    case 'press_forming':
+      return byId('press');
+    case 'waste_crusher':
+    case 'conveyor_rotary':
+      return byId('conveyor_rotary');
+    case 'confined_space':
+      return byId('confined_space');
+    default:
+      return null;
+  }
 }
 
 const FATALITY_LOC_PRIMARY_RE = /^(.+?소[재개]\s+.{1,45}?(?:에서|내에서))\s*(.+)$/;
@@ -2102,14 +2161,25 @@ export function parseCasesData(
         ? preTpl.root_causes
         : DEFAULT_ROOT_CAUSES;
 
-    const eqPriorityGuide = matchEquipmentPriorityGuide(
-      equipmentVal,
-      title,
-      workType,
-      hazardType,
-      industry,
-      overviewVerbatim
-    );
+    const equipGroupVal = isV3Format ? lookupDictString(entry.eg) : '';
+    const riskFactorCodeVal = isV3Format ? lookupDictString(entry.rf) : '';
+
+    const eqPriorityGuide = equipGroupVal
+      ? resolveEquipmentProfileFromTaxonomy(
+          equipGroupVal,
+          riskFactorCodeVal,
+          equipmentVal,
+          title,
+          overviewVerbatim
+        )
+      : matchEquipmentPriorityGuide(
+          equipmentVal,
+          title,
+          workType,
+          hazardType,
+          industry,
+          overviewVerbatim
+        );
 
     const occurredDateVal = pickString(
       isV3Format ? (entry.od ?? entry.occurred_date) : entry.occurred_date,
@@ -2348,8 +2418,6 @@ export function parseCasesData(
       (sourceType === 'FATALITY' ? `${industry} · ${workType}` : '');
     const subProcessVal =
       (isV3Format ? lookupDictString(entry.sp) : '') || highRiskWorkVal || workType;
-    const equipGroupVal = isV3Format ? lookupDictString(entry.eg) : '';
-    const riskFactorCodeVal = isV3Format ? lookupDictString(entry.rf) : '';
     const legalGroupKeyVal =
       (isV3Format ? lookupDictString(entry.lg) : '') || (isV3Format && equipGroupVal ? workType : '');
 

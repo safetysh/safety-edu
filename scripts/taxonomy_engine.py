@@ -156,9 +156,22 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         return "edge_opening"
 
     # Priority 1: Direct Equipment / Title matching
-    if re.search(r"배전반|분전반|배전실|변압기|전로|전신주|전주|활선|충전부|고압선|전기(?!로|톱|자전거|차)", eq_ti) or re.search(r"감전|누전", hz):
+    if (
+        re.search(r"감전|누전", hz)
+        or re.search(r"배전반|분전반|배전실|변압기|전로|활선|충전부|고압선|전기(?!로|톱|자전거|차)", eq_ti)
+        or (
+            re.search(r"전신주|전주", eq_ti)
+            and re.search(r"감전|누전|활선|충전부|고압|특고압|변압기|전선", full)
+        )
+    ):
         return "electrical"
-    if re.search(r"밀폐공간|저장탱크|맨홀|정화조|집수정|오폐수|갈탄|양생|질식|산소\s*결핍|황화수소|일산화탄소", full) and not re.search(r"떨어짐|추락", hz):
+    if not re.search(r"떨어짐|추락", hz) and (
+        re.search(r"질식|중독|산소\s*결핍|황화수소|일산화탄소|갈탄", f"{hz} {full}")
+        or (
+            re.search(r"밀폐공간|저장탱크|맨홀|정화조|집수정|오폐수|양생", eq_ti)
+            and not re.search(r"굴착기|굴삭기|백호우|토사|흙막이|크레인|지게차", eq_ti)
+        )
+    ):
         return "confined_space"
     if re.search(r"지게차|오더피커|리치스태커", eq_ti):
         return "forklift"
@@ -341,7 +354,11 @@ def resolve_legal_group(rec, eq_grp, rf_cat):
         return "화학물질·밀폐탱크 작업"
     if eq_grp == "system_scaffold":
         return "시스템·강관·외부 비계 작업"
-    if eq_grp in ("mobile_scaffold", "ladder"):
+    if eq_grp == "mobile_scaffold":
+        return "이동식 비계·사다리 작업"
+    if eq_grp == "ladder":
+        if ind == "서비스업" and re.search(r"조명|전등|형광등|led|시설관리|건물관리|분전반|전기", full, re.I):
+            return "건물 시설관리·조명 교체"
         return "이동식 비계·사다리 작업"
     if eq_grp == "awp":
         return "고소작업대·설비 보수"

@@ -407,6 +407,9 @@ function resolveLegalGroupFromProfileId(
     case 'crane':
       return '타워크레인·양중 작업';
     case 'cargo_vehicle':
+      if (/이륜차|오토바이|배달/.test(combinedText)) {
+        return '배달·이륜차 운행 작업';
+      }
       return '화물차·트레일러·운반차량 작업';
     case 'excavator':
     case 'construction_machinery':
@@ -416,16 +419,18 @@ function resolveLegalGroupFromProfileId(
       return '프레스·절곡·전단기 작업';
     case 'conveyor_rotary':
       if (
-        primaryCase.industry === '서비스업' &&
-        /파쇄|압축|폐기물|재활용|선별|수거/.test(combinedText)
+        primaryCase.equip_group === 'waste_crusher' ||
+        (!primaryCase.equip_group &&
+          primaryCase.industry === '서비스업' &&
+          /파쇄|압축|폐기물|재활용|선별|수거/.test(combinedText))
       ) {
         return '폐기물 파쇄·압축기 작업';
       }
       return '컨베이어·회전체 점검/청소';
     case 'confined_space':
       if (
-        primaryCase.industry === '제조업' &&
-        /탱크|화학|반응기|신너|유기용제|용접|폭발|화재/.test(combinedText)
+        primaryCase.industry === '제조업' ||
+        /화학|탱크|반응기|신너|배관|플랜지/.test(combinedText)
       ) {
         return '화학물질·밀폐탱크 작업';
       }
@@ -457,7 +462,7 @@ export function resolveLegalReferenceForCase(
   const equipText = `${primaryCase.sif_meta?.orgtNm || ''} ${primaryCase.equipment || ''}`.toLowerCase();
   const titleHazardText = `${primaryCase.title || ''} ${primaryCase.hazard_type || ''} ${primaryCase.high_risk_work || ''}`.toLowerCase();
   const combinedEquipTitle = `${equipText} ${primaryCase.title || ''}`.toLowerCase();
-  const fullContextText = `${combinedEquipTitle} ${titleHazardText}`;
+  const fullContextText = `${combinedEquipTitle} ${titleHazardText} ${(primaryCase.overview_raw || '').toLowerCase()}`;
 
   let bestKey: string | null = null;
   let bestScore = 0;

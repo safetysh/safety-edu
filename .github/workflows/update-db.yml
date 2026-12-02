@@ -37,6 +37,9 @@ jobs:
           KOSHA_FATALITY_API_KEY: ${{ secrets.KOSHA_FATALITY_API_KEY }}
         run: python scripts/update_kosha_db.py
 
+      - name: Verify DB Integrity Gate
+        run: python scripts/verify_db_integrity.py --compare-git-ref HEAD
+
       - name: Commit updated DB shards
         continue-on-error: true
         run: |
