@@ -26,6 +26,7 @@ interface PersistedSitePrefs {
     guides?: boolean;
     mediaQr?: boolean;
   };
+  showAdminMeta?: boolean;
 }
 
 export function loadPersistedSitePrefs(todayDate: string): CustomSiteInfo {
@@ -47,6 +48,7 @@ export function loadPersistedSitePrefs(todayDate: string): CustomSiteInfo {
       guides: true,
       mediaQr: true,
     },
+    showAdminMeta: false,
   };
 
   if (typeof window === 'undefined') return defaults;
@@ -93,6 +95,7 @@ export function loadPersistedSitePrefs(todayDate: string): CustomSiteInfo {
             ? parsed.appendixSections.mediaQr
             : true,
       },
+      showAdminMeta: Boolean(parsed.showAdminMeta),
     };
   } catch {
     return defaults;
@@ -114,6 +117,7 @@ export function savePersistedSitePrefs(siteInfo: CustomSiteInfo): 'saved' | 'sav
     showPage1LegalSummary: siteInfo.showPage1LegalSummary,
     showPage2Appendix: siteInfo.showPage2Appendix,
     appendixSections: siteInfo.appendixSections,
+    showAdminMeta: siteInfo.showAdminMeta,
   };
   try {
     window.localStorage.setItem(SITE_PREFS_STORAGE_KEY, JSON.stringify(basePayload));

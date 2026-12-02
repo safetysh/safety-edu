@@ -38,9 +38,10 @@ import {
   formatSourceHeaderBadge,
   getCaseOverviewVerbatim,
   getCrossProcessSourceBadge,
-  getDisplaySourceRef,
   getFooterSourceCaption,
   getMeasuresSourceCaption,
+  getPublicFooterCaption,
+  getPublicSourceRef,
   getResetMeasuresLabel,
   getSourceBrandStyle,
   getTbmSourceCaption,
@@ -94,6 +95,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
   }, [c.id]);
 
   const inkSaver = Boolean(siteInfo.inkSaverMode);
+  const showAdminMeta = Boolean(siteInfo.showAdminMeta && !isPrintClone);
   const sourceBrand = getSourceBrandStyle(c);
   const sourceBadgeLabel = formatSourceHeaderBadge(c);
   const isSif = c.source_type === 'SIF';
@@ -398,7 +400,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
             ) : (
               <>
                 <FileText className="w-2.5 h-2.5 shrink-0" />
-                <span>발생원인 (표준 모델)</span>
+                <span>{showAdminMeta ? '발생원인 (표준 모델)' : '발생원인'}</span>
               </>
             )}
           </span>
@@ -534,17 +536,22 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
       <div className="flex items-center justify-between gap-2 text-[10px]">
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className="font-extrabold text-slate-900">{titleText}</span>
-          <span
-            className={`px-1.5 py-0.5 rounded-sm text-[9.2px] font-bold ${
-              isMeasuresEdited
-                ? inkSaver
-                  ? 'bg-slate-200 text-slate-950 border border-slate-700'
-                  : 'bg-amber-100 text-amber-900 border border-amber-300'
-                : 'bg-slate-100 text-slate-700 border border-slate-200'
-            }`}
-          >
-            {measuresSourceCaption}
-          </span>
+          {(isMeasuresEdited || showAdminMeta) && (
+            <span
+              data-export-hide={!isMeasuresEdited ? 'true' : undefined}
+              className={`px-1.5 py-0.5 rounded-sm text-[9.2px] font-bold ${
+                !isMeasuresEdited ? 'no-print ' : ''
+              }${
+                isMeasuresEdited
+                  ? inkSaver
+                    ? 'bg-slate-200 text-slate-950 border border-slate-700'
+                    : 'bg-amber-100 text-amber-900 border border-amber-300'
+                  : 'bg-slate-100 text-slate-700 border border-slate-200'
+              }`}
+            >
+              {measuresSourceCaption}
+            </span>
+          )}
         </div>
 
         {canInlineEdit && (
@@ -666,17 +673,22 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                   >
                     현장 위험예지(KYT) 토의 질문 · 모범 안전조치
                   </p>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-sm text-[9px] font-bold ${
-                      isMeasuresEdited
-                        ? inkSaver
-                          ? 'bg-slate-200 text-slate-950 border border-slate-700'
-                          : 'bg-amber-100 text-amber-900 border border-amber-300'
-                        : 'bg-white/90 text-slate-700 border border-slate-300'
-                    }`}
-                  >
-                    {measuresSourceCaption}
-                  </span>
+                  {(isMeasuresEdited || showAdminMeta) && (
+                    <span
+                      data-export-hide={!isMeasuresEdited ? 'true' : undefined}
+                      className={`px-1.5 py-0.5 rounded-sm text-[9px] font-bold ${
+                        !isMeasuresEdited ? 'no-print ' : ''
+                      }${
+                        isMeasuresEdited
+                          ? inkSaver
+                            ? 'bg-slate-200 text-slate-950 border border-slate-700'
+                            : 'bg-amber-100 text-amber-900 border border-amber-300'
+                          : 'bg-white/90 text-slate-700 border border-slate-300'
+                      }`}
+                    >
+                      {measuresSourceCaption}
+                    </span>
+                  )}
                 </div>
 
                 <div data-export-hide="true" className="no-print flex items-center gap-1.5 shrink-0">
@@ -925,9 +937,10 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                   필수 법령 · {legalRef?.primaryLawShort || c.legal_ref}
                 </span>
               </span>
-              {legalRef?.primaryGuideNo && !ultraDense && (
+              {showAdminMeta && legalRef?.primaryGuideNo && !ultraDense && (
                 <span
-                  className={`inline-flex items-center px-1.5 py-0.5 rounded-sm text-[8.8px] font-semibold border shrink-0 tabular-nums ${
+                  data-export-hide="true"
+                  className={`no-print inline-flex items-center px-1.5 py-0.5 rounded-sm text-[8.8px] font-semibold border shrink-0 tabular-nums ${
                     inkSaver
                       ? 'border-slate-500 bg-white text-slate-800'
                       : 'border-slate-300 bg-white text-slate-600'
@@ -992,28 +1005,34 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
               03. 유사 공정 주의 사례
             </h2>
             <span className="text-[10px] font-medium text-slate-600">타 업종 교차 경각심</span>
+            {showAdminMeta && (
+              <span
+                data-export-hide="true"
+                className={`no-print inline-flex items-center px-1.5 py-0.5 rounded-sm text-[9px] font-bold border ${
+                  inkSaver
+                    ? 'border-slate-700 bg-white text-slate-900'
+                    : crossBadge.isStandard
+                      ? 'border-slate-300 bg-slate-100 text-slate-700'
+                      : 'border-amber-300 bg-amber-50 text-amber-900'
+                }`}
+              >
+                {crossBadge.label}
+              </span>
+            )}
+          </div>
+          {showAdminMeta && (
             <span
-              className={`inline-flex items-center px-1.5 py-0.5 rounded-sm text-[9px] font-bold border ${
-                inkSaver
-                  ? 'border-slate-700 bg-white text-slate-900'
-                  : crossBadge.isStandard
-                    ? 'border-slate-300 bg-slate-100 text-slate-700'
-                    : 'border-amber-300 bg-amber-50 text-amber-900'
+              data-export-hide="true"
+              className={`no-print inline-flex items-center gap-1 text-[10px] font-bold ${
+                inkSaver ? 'text-slate-900' : 'text-amber-900'
               }`}
             >
-              {crossBadge.label}
+              <Repeat className="w-3 h-3 shrink-0" />
+              <span>
+                {relatedCase.industry} · {relatedCase.hazard_type} · {relatedCase.work_type}
+              </span>
             </span>
-          </div>
-          <span
-            className={`inline-flex items-center gap-1 text-[10px] font-bold ${
-              inkSaver ? 'text-slate-900' : 'text-amber-900'
-            }`}
-          >
-            <Repeat className="w-3 h-3 shrink-0" />
-            <span>
-              {relatedCase.industry} · {relatedCase.hazard_type} · {relatedCase.work_type}
-            </span>
-          </span>
+          )}
         </div>
 
         <div
@@ -1086,17 +1105,22 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                 핵심 3항목 요약
               </span>
             )}
-            <span
-              className={`px-1.5 py-0.5 rounded-sm text-[9px] font-bold ${
-                isTbmEdited
-                  ? inkSaver
-                    ? 'bg-slate-200 text-slate-950 border border-slate-700'
-                    : 'bg-amber-100 text-amber-900 border border-amber-300'
-                  : 'bg-slate-100 text-slate-700 border border-slate-200'
-              }`}
-            >
-              {tbmSourceCaption}
-            </span>
+            {(isTbmEdited || showAdminMeta) && (
+              <span
+                data-export-hide={!isTbmEdited ? 'true' : undefined}
+                className={`px-1.5 py-0.5 rounded-sm text-[9px] font-bold ${
+                  !isTbmEdited ? 'no-print ' : ''
+                }${
+                  isTbmEdited
+                    ? inkSaver
+                      ? 'bg-slate-200 text-slate-950 border border-slate-700'
+                      : 'bg-amber-100 text-amber-900 border border-amber-300'
+                    : 'bg-slate-100 text-slate-700 border border-slate-200'
+                }`}
+              >
+                {tbmSourceCaption}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -1588,11 +1612,22 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
               />
             )}
             <span className="keep-all">
-              출처: {getDisplaySourceRef(c)} · 코드 {c.id}
+              출처: {getPublicSourceRef(c)}
+              {showAdminMeta && (
+                <span data-export-hide="true" className="no-print text-slate-500">
+                  {' '}
+                  · 코드 {c.id}
+                </span>
+              )}
             </span>
           </div>
-          <span className="shrink-0 font-semibold">
-            {getFooterSourceCaption(c, Boolean(material.isCustomEdited))} (A4)
+          <span className="shrink-0 font-semibold flex items-center gap-1.5">
+            {showAdminMeta && !material.isCustomEdited && (
+              <span data-export-hide="true" className="no-print text-slate-500 font-medium">
+                {getFooterSourceCaption(c, false)} ·
+              </span>
+            )}
+            <span>{getPublicFooterCaption(c, Boolean(material.isCustomEdited))} (A4)</span>
           </span>
         </footer>
       </div>

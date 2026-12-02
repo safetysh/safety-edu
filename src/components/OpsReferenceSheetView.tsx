@@ -557,14 +557,19 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                   관련 최신 법령 · 기술지원규정(KOSHA GUIDE) · 현장 교육미디어
                 </h2>
               </div>
-              <div className="text-right shrink-0 text-[9.8px] tabular-nums leading-tight">
-                <p className={inkSaver ? 'font-bold text-slate-900' : 'font-semibold text-slate-200'}>
-                  공단 API 동기화: {legalRef.syncedAt}
-                </p>
-                <p className={inkSaver ? 'text-slate-700' : 'text-slate-400'}>
-                  연계 사례: {c.id}
-                </p>
-              </div>
+              {siteInfo.showAdminMeta && !isPrintClone && (
+                <div
+                  data-export-hide="true"
+                  className="no-print text-right shrink-0 text-[9.8px] tabular-nums leading-tight"
+                >
+                  <p className={inkSaver ? 'font-bold text-slate-900' : 'font-semibold text-slate-200'}>
+                    공단 API 동기화: {legalRef.syncedAt}
+                  </p>
+                  <p className={inkSaver ? 'text-slate-700' : 'text-slate-400'}>
+                    연계 사례: {c.id}
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* Fixed Legal Hierarchy Warning Banner */}
@@ -686,9 +691,10 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                     );
                   })}
 
-                  {legalRef.blockedConflicts.length > 0 && (
+                  {siteInfo.showAdminMeta && !isPrintClone && legalRef.blockedConflicts.length > 0 && (
                     <div
-                      className={`rounded border px-2.5 py-1 text-[9.2px] font-semibold flex items-center gap-1.5 keep-all ${
+                      data-export-hide="true"
+                      className={`no-print rounded border px-2.5 py-1 text-[9.2px] font-semibold flex items-center gap-1.5 keep-all ${
                         inkSaver
                           ? 'border-slate-800 bg-white text-slate-950'
                           : 'border-red-200 bg-red-50/70 text-red-900'

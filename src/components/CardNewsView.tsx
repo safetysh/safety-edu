@@ -437,12 +437,17 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
             <div>
               <div className="bg-slate-900 text-white px-5 py-3 flex items-center justify-between">
                 <span className="text-[13.5px] font-extrabold">02. 위험 관행(X) vs 안전 원칙(O)</span>
-                <span
-                  className="text-[10px] font-bold px-2 py-0.5 rounded-sm text-white"
-                  style={{ backgroundColor: accentHex }}
-                >
-                  {measuresSourceTag}
-                </span>
+                {(material.isMeasuresEdited || siteInfo.showAdminMeta) && (
+                  <span
+                    data-export-hide={!material.isMeasuresEdited ? 'true' : undefined}
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-sm text-white ${
+                      !material.isMeasuresEdited ? 'no-print' : ''
+                    }`}
+                    style={{ backgroundColor: accentHex }}
+                  >
+                    {measuresSourceTag}
+                  </span>
+                )}
               </div>
               <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />
             </div>
@@ -469,7 +474,9 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
 
               <div className="rounded-md bg-slate-900 text-white px-3.5 py-2.5">
                 <span className="block text-[9.8px] font-bold text-amber-300 mb-0.5">
-                  최우선 예방수칙 ({measuresSourceTag})
+                  {material.isMeasuresEdited
+                    ? `최우선 예방수칙 (${measuresSourceTag})`
+                    : '최우선 예방수칙'}
                 </span>
                 <p className="text-[11.2px] font-bold leading-snug">{c.preventive_measures[0]}</p>
                 {translations?.measures[0] && (
@@ -500,12 +507,17 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
             <div>
               <div className="bg-slate-900 text-white px-5 py-3 flex items-center justify-between">
                 <span className="text-[13.5px] font-extrabold">03. 작업 전 5분 TBM 체크</span>
-                <span
-                  className="text-[10px] font-bold px-2 py-0.5 rounded-sm text-white"
-                  style={{ backgroundColor: accentHex }}
-                >
-                  {tbmSourceTag}
-                </span>
+                {(material.isTbmEdited || siteInfo.showAdminMeta) && (
+                  <span
+                    data-export-hide={!material.isTbmEdited ? 'true' : undefined}
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-sm text-white ${
+                      !material.isTbmEdited ? 'no-print' : ''
+                    }`}
+                    style={{ backgroundColor: accentHex }}
+                  >
+                    {tbmSourceTag}
+                  </span>
+                )}
               </div>
               <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />
             </div>

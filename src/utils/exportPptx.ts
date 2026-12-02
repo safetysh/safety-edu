@@ -16,8 +16,8 @@ import {
   formatDynamicKytQuestion,
   formatSourceHeaderBadge,
   getCaseOverviewVerbatim,
-  getDisplaySourceRef,
   getMeasuresSourceCaption,
+  getPublicSourceRef,
   getSourceBrandStyle,
   getTbmSourceCaption,
   isOfficialKoshaApiCase,
@@ -167,9 +167,9 @@ export async function downloadSafetyPptx(
     const textStartX = siteInfo.logoDataUrl ? 1.62 : 0.45;
     addLogoIfPresent(slide, 0.45, 5.23, 1.05, 0.3);
 
-    const sourceRefLabel = getDisplaySourceRef(c);
+    const sourceRefLabel = getPublicSourceRef(c);
     slide.addText(
-      `현장: ${siteLabel}  |  출처: ${sourceRefLabel} · 코드 ${c.id}  |  ${dateLabel}`,
+      `현장: ${siteLabel}  |  출처: ${sourceRefLabel}  |  ${dateLabel}`,
       {
         x: textStartX,
         y: 5.24,
@@ -313,7 +313,9 @@ export async function downloadSafetyPptx(
     });
 
     slide.addText(
-      `중점 기인물: ${c.equipment}   |   대책 기준: ${measuresAttributionLabel}`,
+      isMeasuresEdited
+        ? `중점 기인물: ${c.equipment}   |   ${measuresAttributionLabel}`
+        : `중점 기인물: ${c.equipment}`,
       {
         x: 0.55,
         y: 3.22,
@@ -814,7 +816,7 @@ export async function downloadSafetyPptx(
         color: 'FFFFFF',
         valign: 'middle',
       });
-      slide.addText(`• 공종·업종: ${c.process || c.industry}\n• 핵심 기인물: ${c.equipment}\n• 출처: ${c.source_ref}`, {
+      slide.addText(`• 공종·업종: ${c.process || c.industry}\n• 핵심 기인물: ${c.equipment}\n• 출처: ${getPublicSourceRef(c)}`, {
         x: 5.27,
         y: 1.48,
         w: 4.12,
@@ -1019,7 +1021,7 @@ export async function downloadSafetyPptx(
     addSlideChrome(
       slide,
       4,
-      `${slide4TitleBase} [${measuresAttributionLabel}]${translations ? ` (${langLabel})` : ''}`
+      `${slide4TitleBase}${isMeasuresEdited ? ` [${measuresAttributionLabel}]` : ''}${translations ? ` (${langLabel})` : ''}`
     );
 
     const leftW = relatedCase ? 5.95 : 9.1;
@@ -1096,17 +1098,22 @@ export async function downloadSafetyPptx(
       fill: { color: 'F1F5F9' },
       line: { color: 'CBD5E1', width: 0.5 },
     });
-    slide.addText(`관련 법령: ${c.legal_ref}   |   대책 출처: ${measuresAttributionLabel}`, {
-      x: 0.58,
-      y: 4.64,
-      w: leftW - 0.25,
-      h: 0.4,
-      fontFace: FONT,
-      fontSize: 9.2,
-      bold: true,
-      color: '334155',
-      valign: 'middle',
-    });
+    slide.addText(
+      isMeasuresEdited
+        ? `관련 법령: ${c.legal_ref}   |   ${measuresAttributionLabel}`
+        : `관련 법령: ${c.legal_ref}`,
+      {
+        x: 0.58,
+        y: 4.64,
+        w: leftW - 0.25,
+        h: 0.4,
+        fontFace: FONT,
+        fontSize: 9.2,
+        bold: true,
+        color: '334155',
+        valign: 'middle',
+      }
+    );
 
     if (relatedCase) {
       const relatedSummary = formatCrossProcessSummaryVerbatim(relatedCase);
@@ -1138,27 +1145,13 @@ export async function downloadSafetyPptx(
         valign: 'middle',
       });
 
-      slide.addText(
-        `${relatedCase.industry}  |  ${relatedCase.hazard_type}\n${relatedCase.work_type}`,
-        {
-          x: 6.74,
-          y: 1.34,
-          w: 2.68,
-          h: 0.42,
-          fontFace: FONT,
-          fontSize: 9,
-          bold: true,
-          color: '92400E',
-        }
-      );
-
       slide.addText(relatedCase.title, {
         x: 6.74,
-        y: 1.8,
+        y: 1.38,
         w: 2.68,
-        h: 0.68,
+        h: 0.72,
         fontFace: FONT,
-        fontSize: 10.2,
+        fontSize: 10.4,
         bold: true,
         color: '0F172A',
         valign: 'top',
@@ -1166,9 +1159,9 @@ export async function downloadSafetyPptx(
 
       slide.addText(relatedSummary.text, {
         x: 6.74,
-        y: 2.52,
+        y: 2.16,
         w: 2.68,
-        h: 1.4,
+        h: 1.72,
         fontFace: FONT,
         fontSize: 9,
         color: '334155',
@@ -1203,7 +1196,11 @@ export async function downloadSafetyPptx(
   {
     const slide = pptx.addSlide();
     const tbmAttr = tbmAttributionLabel;
-    addSlideChrome(slide, 5, `04. 작업 전 5분 TBM 체크리스트 [${tbmAttr}] 및 KYT 퀴즈`);
+    addSlideChrome(
+      slide,
+      5,
+      `04. 작업 전 5분 TBM 체크리스트${isTbmEdited ? ` [${tbmAttr}]` : ''} 및 KYT 퀴즈`
+    );
 
     slide.addShape(pptx.ShapeType.rect, {
       x: 0.45,
@@ -1221,7 +1218,9 @@ export async function downloadSafetyPptx(
       fill: { color: '0F172A' },
       line: { color: '0F172A', width: 0 },
     });
-    slide.addText(`작업 전 5분 TBM 필수 점검 항목 (${tbmAttr})`, {
+    slide.addText(
+      isTbmEdited ? `작업 전 5분 TBM 필수 점검 항목 (${tbmAttr})` : '작업 전 5분 TBM 필수 점검 항목',
+      {
       x: 0.6,
       y: 0.86,
       w: 4.95,
@@ -1439,7 +1438,7 @@ export async function downloadSafetyPptx(
         line: { color: '0F172A', width: 0 },
       });
       slide.addText(
-        `1순위 강제 법규 · 산업안전보건기준에 관한 규칙 (동기화 ${legalRef.syncedAt} · law.go.kr)`,
+        '1순위 강제 법규 · 산업안전보건기준에 관한 규칙 (law.go.kr)',
         {
           x: 0.56,
           y: curY,

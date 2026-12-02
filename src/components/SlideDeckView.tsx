@@ -31,8 +31,8 @@ import {
   formatSourceHeaderBadge,
   getCaseOverviewVerbatim,
   getCrossProcessSourceBadge,
-  getDisplaySourceRef,
   getMeasuresSourceCaption,
+  getPublicSourceRef,
   getResetMeasuresLabel,
   getSourceBrandStyle,
   getTbmSourceCaption,
@@ -157,7 +157,14 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
           />
         )}
         <span className="keep-all">
-          현장: {siteLabel} · 출처: {getDisplaySourceRef(c)} · 코드 {c.id} · {dateLabel}
+          현장: {siteLabel} · 출처: {getPublicSourceRef(c)}
+          {siteInfo.showAdminMeta && (
+            <span data-export-hide="true" className="no-print text-slate-500">
+              {' '}
+              · 코드 {c.id}
+            </span>
+          )}{' '}
+          · {dateLabel}
         </span>
       </div>
       <span className="font-bold text-slate-800 shrink-0">{pageNum} / 5</span>
@@ -526,7 +533,7 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                     <p className="text-[11.5px] text-slate-700">
                       <strong>핵심 기인물:</strong> {c.equipment}
                     </p>
-                    <p className="text-[11px] text-slate-500">{c.source_ref}</p>
+                    <p className="text-[11px] text-slate-500">{getPublicSourceRef(c)}</p>
                   </div>
 
                   <div className="rounded-md border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
@@ -761,7 +768,16 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                   <Scale className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                   <span>{c.legal_ref}</span>
                 </span>
-                <span className="shrink-0 font-bold text-slate-800">{measuresSourceLabel}</span>
+                {(isMeasuresEdited || siteInfo.showAdminMeta) && (
+                  <span
+                    data-export-hide={!isMeasuresEdited ? 'true' : undefined}
+                    className={`shrink-0 font-bold text-slate-800 ${
+                      !isMeasuresEdited ? 'no-print' : ''
+                    }`}
+                  >
+                    {measuresSourceLabel}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -775,14 +791,24 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                         <Repeat className="w-3.5 h-3.5 shrink-0" />
                         <span>타 업종 유사 공정 주의 사례</span>
                       </span>
-                      <span className="px-1.5 py-0.5 rounded-sm bg-white/20 text-[9px] font-bold shrink-0">
-                        {crossBadge.label}
-                      </span>
+                      {siteInfo.showAdminMeta && (
+                        <span
+                          data-export-hide="true"
+                          className="no-print px-1.5 py-0.5 rounded-sm bg-white/20 text-[9px] font-bold shrink-0"
+                        >
+                          {crossBadge.label}
+                        </span>
+                      )}
                     </div>
                     <div className="p-3 space-y-1.5">
-                      <div className="text-[10px] font-bold text-amber-900">
-                        {relatedCase.industry} · {relatedCase.hazard_type} · {relatedCase.work_type}
-                      </div>
+                      {siteInfo.showAdminMeta && (
+                        <div
+                          data-export-hide="true"
+                          className="no-print text-[10px] font-bold text-amber-900"
+                        >
+                          {relatedCase.industry} · {relatedCase.hazard_type} · {relatedCase.work_type}
+                        </div>
+                      )}
                       <h3 className="text-[12px] font-bold text-slate-900 leading-snug">
                         {relatedCase.title}
                       </h3>
@@ -820,7 +846,18 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
         <div className="flex-1 px-6 py-3.5 grid grid-cols-12 gap-4 overflow-hidden">
           <div className="col-span-7 rounded-md border border-slate-200 overflow-hidden flex flex-col">
             <div className="bg-slate-900 text-white px-4 py-2 flex items-center justify-between text-[11.5px] font-bold">
-              <span>작업 전 5분 TBM 점검표 ({tbmSourceLabel})</span>
+              <span>
+                작업 전 5분 TBM 점검표
+                {(isTbmEdited || siteInfo.showAdminMeta) && (
+                  <span
+                    data-export-hide={!isTbmEdited ? 'true' : undefined}
+                    className={!isTbmEdited ? 'no-print' : undefined}
+                  >
+                    {' '}
+                    ({tbmSourceLabel})
+                  </span>
+                )}
+              </span>
               <div data-export-hide="true" className="no-print flex items-center gap-1.5">
                 {c.tbm_checklist.length < 7 && (
                   <button

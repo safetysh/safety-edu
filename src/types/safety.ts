@@ -354,6 +354,7 @@ export interface CustomSiteInfo {
   showPage1LegalSummary: boolean;
   showPage2Appendix: boolean;
   appendixSections: LegalAppendixSections;
+  showAdminMeta: boolean;
 }
 
 export interface GeneratedMaterial {

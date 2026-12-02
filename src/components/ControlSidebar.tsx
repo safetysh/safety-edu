@@ -2216,6 +2216,40 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* Admin-only Screen Diagnostic Metadata Mode (default OFF; always hidden in print/PNG/PPTX) */}
+            <div className="pt-3 border-t border-slate-200">
+              <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2.5">
+                <label className="flex items-center justify-between gap-3 cursor-pointer select-none">
+                  <div className="min-w-0">
+                    <span className="block text-[12.5px] font-bold text-slate-800">
+                      관리자 모드 (내부 코드·상세 출처 표시)
+                    </span>
+                    <span className="block text-[11px] text-slate-500 leading-snug mt-0.5 keep-all">
+                      사례코드·API 동기화일·매칭 기준·고시 제외 내역을 화면에서만 표시합니다. (인쇄·이미지·PPTX 자동 제외)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-label="관리자 모드 (내부 코드·상세 출처 표시)"
+                    aria-checked={Boolean(siteInfo.showAdminMeta)}
+                    onClick={() =>
+                      onUpdateSiteInfo({ showAdminMeta: !siteInfo.showAdminMeta })
+                    }
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                      siteInfo.showAdminMeta ? 'bg-slate-900' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                        siteInfo.showAdminMeta ? 'translate-x-6' : 'translate-x-1'
+                      }`}
+                    />
+                  </button>
+                </label>
+              </div>
+            </div>
           </div>
         )}
       </div>

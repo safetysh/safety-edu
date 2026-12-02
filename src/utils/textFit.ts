@@ -295,6 +295,16 @@ export function getFooterSourceCaption(c: AccidentCase, isCustomEdited: boolean)
     : '사실·대책: 표준 교육모델 기준';
 }
 
+export function getPublicFooterCaption(c: AccidentCase, isCustomEdited: boolean): string {
+  if (isCustomEdited) {
+    if (hasOfficialKoshaMeasures(c) || isSifMatchedMeasures(c)) {
+      return '공단 권고안 기반 · 현장 맞춤 반영';
+    }
+    return '표준 가이드 기반 · 현장 맞춤 반영';
+  }
+  return '안전보건 교육자료';
+}
+
 export function getResetMeasuresLabel(c: AccidentCase): string {
   if (hasOfficialKoshaMeasures(c)) return '↺ 공단 원문 복원';
   if (isSifMatchedMeasures(c)) return '↺ 공단 권고안 복원';
@@ -322,6 +332,15 @@ export function getDisplaySourceRef(c: AccidentCase): string {
     return STANDARD_MODEL_SOURCE_REF;
   }
   return c.source_ref || getSourceBrandStyle(c).defaultSourceRef;
+}
+
+/**
+ * Clean worker-facing source attribution without trailing internal API record IDs
+ * such as "(2026111210294213NUE9)" or "(123456)".
+ */
+export function getPublicSourceRef(c: AccidentCase): string {
+  const full = getDisplaySourceRef(c);
+  return full.replace(/\s*\([A-Za-z0-9_-]{4,}\)\s*$/, '').trim();
 }
 
 export function getCrossProcessSourceBadge(c: AccidentCase): {
