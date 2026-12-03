@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "public" / "data"
 SHARD_NAMES = ("db_con.json", "db_con_sif.json", "db_mfg.json", "db_svc.json")
 
-HTML_TAG_RE = re.compile(r"<(?:br|p|div|span|b|i|u|strong|em|table|tr|td|a|img|script)\b[^>]*>", re.I)
+HTML_TAG_RE = re.compile(r"</?(?:br|p|div|span|b|i|u|strong|em|table|tr|td|a|img|script)\b[^>]*>", re.I)
 HTML_ENTITY_RE = re.compile(r"&(?:nbsp|lt|gt|amp|quot|#\d+|#x[0-9a-f]+);", re.I)
 DATE_VALID_RE = re.compile(r"^(?:19|20)\d{2}(?:-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12]\d|3[01]))?)?$")
 
@@ -299,6 +299,15 @@ def run_checks(compare_ref: str = "", min_ratio: float = 0.85) -> int:
         errors.append(f"[6. OrphanNotice] {len(notices_map) - len(used_notices)}건")
     if len(used_guides) != len(guides_map):
         errors.append(f"[6. OrphanGuide] {len(guides_map) - len(used_guides)}건")
+
+    dirty_legal = []
+    for bucket_name, bucket in (("laws_by_id", laws_map), ("notices_by_id", notices_map)):
+        for lid, lobj in bucket.items():
+            content = str(lobj.get("content") or "")
+            if HTML_TAG_RE.search(content) or HTML_ENTITY_RE.search(content):
+                dirty_legal.append(f"{bucket_name}:{lid}")
+    if dirty_legal:
+        errors.append(f"[6. LegalHtmlHygiene] refs_legal 본문 HTML/엔티티 잔존 {len(dirty_legal)}건 (예: {dirty_legal[:3]})")
 
     # 7. refs_media_i18n 18/18 completeness
     i18n_groups = i18n.get("groups", {})

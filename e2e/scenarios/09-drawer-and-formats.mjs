@@ -115,7 +115,7 @@ export const scenario09DrawerAndFormats = {
       (await page.locator('main').first().innerText()).includes('현장 추가 안전대책을 입력하세요.'),
       '슬라이드 4장 예방대책 추가 동작 확인'
     );
-    await page.locator('main').first().getByRole('button', { name: /원문 복원|가이드 복원/ }).first().click();
+    await page.locator('main').first().getByRole('button', { name: /원문 복원|권고안 복원|가이드 복원/ }).first().click();
     await page.waitForTimeout(150);
 
     // Move to Slide 5 (TBM + KYT)

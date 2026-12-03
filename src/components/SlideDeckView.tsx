@@ -224,7 +224,14 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
 
                 <p className={`text-[12px] font-medium ${inkSaver ? 'text-slate-700' : 'text-slate-300'}`}>
                   중점 기인물: <strong className={inkSaver ? 'text-slate-950' : 'text-white'}>{c.equipment}</strong>
-                  &nbsp;·&nbsp; 대책 기준: {measuresSourceLabel}
+                  {(isMeasuresEdited || siteInfo.showAdminMeta) && (
+                    <span
+                      data-export-hide={!isMeasuresEdited ? 'true' : undefined}
+                      className={!isMeasuresEdited ? 'no-print' : undefined}
+                    >
+                      &nbsp;·&nbsp; {measuresSourceLabel}
+                    </span>
+                  )}
                 </p>
               </div>
 
@@ -753,7 +760,24 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                 ))}
               </div>
 
-              {translations?.hasPartialOrSkippedMeasures && (
+              {translations && translations.fallbackCoreRules.length > 0 && (
+                <div className="rounded-md border border-slate-300 bg-slate-50 px-3 py-1.5 space-y-0.5 keep-all">
+                  <p className="text-[9.6px] font-extrabold text-slate-800 flex items-center gap-1">
+                    <Globe className="w-3 h-3 shrink-0 text-slate-600" />
+                    <span>기인물 공통 필수 수칙 ({langLabel} 병기)</span>
+                  </p>
+                  {translations.fallbackCoreRules.map((rule, rIdx) => (
+                    <p key={rIdx} className="text-[9.4px] leading-snug text-slate-700">
+                      <strong className="text-slate-900">• {rule.ko}</strong>{' '}
+                      <span className="font-semibold" style={{ color: accentHex }}>
+                        {rule.translated}
+                      </span>
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              {translations?.hasPartialOrSkippedMeasures && translations.fallbackCoreRules.length === 0 && (
                 <p
                   data-export-hide="true"
                   className="no-print text-[9px] text-slate-500 font-medium leading-tight flex items-center gap-1 px-0.5"
@@ -801,14 +825,15 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                       )}
                     </div>
                     <div className="p-3 space-y-1.5">
-                      {siteInfo.showAdminMeta && (
-                        <div
-                          data-export-hide="true"
-                          className="no-print text-[10px] font-bold text-amber-900"
-                        >
-                          {relatedCase.industry} · {relatedCase.hazard_type} · {relatedCase.work_type}
-                        </div>
-                      )}
+                      <div className="text-[10px] font-bold text-amber-900">
+                        {relatedCase.industry} · {relatedCase.hazard_type}
+                        {siteInfo.showAdminMeta && (
+                          <span data-export-hide="true" className="no-print">
+                            {' '}
+                            · {relatedCase.work_type}
+                          </span>
+                        )}
+                      </div>
                       <h3 className="text-[12px] font-bold text-slate-900 leading-snug">
                         {relatedCase.title}
                       </h3>
@@ -915,13 +940,23 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                         className="w-full rounded border border-orange-400 px-1.5 py-0.5 text-[11px] font-semibold focus:outline-none"
                       />
                     ) : (
-                      <span
-                        onClick={() => setEditingTbmIdx(idx)}
-                        className="font-medium cursor-text"
-                      >
-                        <strong className="tabular-nums mr-1">{idx + 1}.</strong>
-                        {item}
-                      </span>
+                      <div className="min-w-0 flex-1">
+                        <span
+                          onClick={() => setEditingTbmIdx(idx)}
+                          className="font-medium cursor-text block"
+                        >
+                          <strong className="tabular-nums mr-1">{idx + 1}.</strong>
+                          {item}
+                        </span>
+                        {translations?.tbm[idx] && (
+                          <span
+                            className="block text-[9.6px] font-medium leading-tight mt-0.5"
+                            style={{ color: accentHex }}
+                          >
+                            {translations.tbm[idx]}
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
                   {c.tbm_checklist.length > 1 && editingTbmIdx !== idx && (

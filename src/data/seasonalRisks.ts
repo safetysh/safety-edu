@@ -15,6 +15,8 @@ export interface SeasonalRiskConfig {
   pptxText: string;
   recommendedIndustry?: IndustryType;
   recommendedWorkType?: string;
+  recommendedEquipGroup?: string;
+  recommendedKeywords?: string[];
 }
 
 export const SEASONAL_RISKS: Record<SeasonRiskId, SeasonalRiskConfig> = {
@@ -48,6 +50,7 @@ export const SEASONAL_RISKS: Record<SeasonRiskId, SeasonalRiskConfig> = {
     pptxText: '1E3A8A',
     recommendedIndustry: '건설현장',
     recommendedWorkType: '밀폐공간·양생 작업',
+    recommendedEquipGroup: 'confined_space',
   },
   thaw: {
     id: 'thaw',
@@ -65,6 +68,7 @@ export const SEASONAL_RISKS: Record<SeasonRiskId, SeasonalRiskConfig> = {
     pptxText: '78350F',
     recommendedIndustry: '건설현장',
     recommendedWorkType: '굴착·가시설 토목 작업',
+    recommendedEquipGroup: 'excavation_shoring',
   },
   monsoon: {
     id: 'monsoon',
@@ -82,6 +86,8 @@ export const SEASONAL_RISKS: Record<SeasonRiskId, SeasonalRiskConfig> = {
     pptxText: '164E63',
     recommendedIndustry: '건설현장',
     recommendedWorkType: '철골·지붕 고소 작업',
+    recommendedEquipGroup: 'electrical',
+    recommendedKeywords: ['감전', '누전', '배전반', '분전반', '용접기'],
   },
   heatwave: {
     id: 'heatwave',
@@ -97,8 +103,10 @@ export const SEASONAL_RISKS: Record<SeasonRiskId, SeasonalRiskConfig> = {
     pptxBg: 'FEF2F2',
     pptxBadge: 'DC2626',
     pptxText: '7F1D1D',
-    recommendedIndustry: '서비스업',
-    recommendedWorkType: '물류창고 상하차·지게차 작업',
+    recommendedIndustry: '건설현장',
+    recommendedWorkType: 'ALL',
+    recommendedEquipGroup: 'general_facility',
+    recommendedKeywords: ['온열질환', '열사병', '폭염', '일사병', '열탈진'],
   },
 };
 

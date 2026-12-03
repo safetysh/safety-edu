@@ -691,10 +691,9 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                     );
                   })}
 
-                  {siteInfo.showAdminMeta && !isPrintClone && legalRef.blockedConflicts.length > 0 && (
+                  {legalRef.blockedConflicts.length > 0 && (
                     <div
-                      data-export-hide="true"
-                      className={`no-print rounded border px-2.5 py-1 text-[9.2px] font-semibold flex items-center gap-1.5 keep-all ${
+                      className={`rounded border px-2.5 py-1 text-[9.2px] font-semibold flex items-center gap-1.5 keep-all ${
                         inkSaver
                           ? 'border-slate-800 bg-white text-slate-950'
                           : 'border-red-200 bg-red-50/70 text-red-900'
@@ -702,7 +701,7 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                     >
                       <AlertTriangle className="w-3 h-3 shrink-0" />
                       <span>
-                        기준 충돌 구버전 고시 자동 제외: {legalRef.blockedConflicts[0].title} → 최신 안전보건규칙 기준 단일 적용
+                        구버전 고시({legalRef.blockedConflicts[0].title}) 대신 최신 안전보건규칙 기준 적용
                       </span>
                     </div>
                   )}

@@ -108,7 +108,9 @@ _RE_FIRE_HOTWORK = re.compile(
 )
 _RE_STEEL_STRUCT = re.compile(r"철골|H형강|H빔|트러스|강구조|거더|데크플레이트|보\s*상부", re.I)
 _RE_FORMWORK = re.compile(r"거푸집|동바리|알폼|갱폼|시스템\s*서포트|철근\s*(?:조립|배근|가공)")
-_RE_ELEVATOR_LIFT = re.compile(r"승강기|엘리베이터|건설용\s*리프트|기계식\s*주차|주차설비|이삿짐\s*리프트|리프트\(일반작업용\)")
+_RE_ELEVATOR_LIFT = re.compile(
+    r"승강기|엘리베이터|건설용\s*리프트|기계식\s*주차|주차설비|이삿짐\s*리프트|운반용\s*리프트|화물용\s*리프트|자재\s*리프트|리프트\(일반작업용\)"
+)
 _RE_OVERHEAD_HOIST = re.compile(r"천장\s*크레인|천정\s*크레인|호이스트|체인블록|윈치|겐트리|지브\s*크레인")
 _RE_MOTORCYCLE = re.compile(r"이륜차|이륜자동차|오토바이|배달|라이더|퀵서비스")
 
@@ -129,6 +131,12 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         if _RE_KITCHEN_CONTEXT.search(eq_ti) and not re.search(r"가열로|연료통|용단|배전실|수소|드럼통", full):
             return "kitchen_food"
         return "hot_work_fire"
+
+    # Priority 0-heat: Heat-illness / heatstroke (avoid synthetic equipment fallback to scaffold/opening)
+    if re.search(r"온열질환|열사병|일사병|열탈진|폭염", f"{hz} {ti} {ov}") and not re.search(
+        r"지붕|비계|사다리|철골|개구부|단부|크레인|굴착기|지게차", f"{ti} {ov}"
+    ):
+        return "general_facility"
 
     # Priority 0a: Road-paving roller negative guard
     if _RE_ROAD_ROLLER.search(full) or (industry == "건설현장" and "롤러" in eq_ti and "컨베이어" not in full):
@@ -166,7 +174,17 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
     if re.search(r"채광창|선라이트|슬레이트|지붕|샌드위치\s*패널|지붕\s*패널|태양광\s*패널", eq_ti):
         return "roof_skylight"
 
-    # Priority 0f: Steel structure vs Edge / opening fall
+    # Priority 0f: Septic tank / manhole / diving asphyxiation & elevator/cargo lift before generic fall
+    if re.search(r"정화조|집수정|오폐수\s*탱크|분뇨\s*저장조", eq_ti) or (
+        re.search(r"정화조|집수정|맨홀", full) and re.search(r"황화수소|질식|중독|산소\s*결핍|산소\s*부족", full)
+    ):
+        return "confined_space"
+    if re.search(r"스쿠버|잠수\s*작업|수중\s*작업|잠수부", full):
+        return "confined_space"
+    if _RE_ELEVATOR_LIFT.search(eq_ti):
+        return "elevator_lift"
+
+    # Priority 0g: Steel structure vs Edge / opening fall
     if re.search(r"떨어짐|추락", hz):
         if _RE_STEEL_STRUCT.search(eq_ti):
             return "steel_structure"
@@ -184,7 +202,7 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
     ):
         return "electrical"
     if not re.search(r"떨어짐|추락", hz) and (
-        re.search(r"질식|중독|산소\s*결핍|황화수소|일산화탄소|갈탄", f"{hz} {full}")
+        re.search(r"질식|중독|산소\s*결핍|산소\s*부족|황화수소|일산화탄소|갈탄", f"{hz} {full}")
         or (
             re.search(r"밀폐공간|저장탱크|맨홀|정화조|집수정|오폐수|양생", eq_ti)
             and not re.search(r"굴착기|굴삭기|백호우|토사|흙막이|크레인|지게차", eq_ti)
@@ -193,8 +211,6 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         return "confined_space"
     if re.search(r"지게차|오더피커|리치스태커", eq_ti):
         return "forklift"
-    if _RE_ELEVATOR_LIFT.search(eq_ti):
-        return "elevator_lift"
     if _RE_OVERHEAD_HOIST.search(eq_ti):
         return "overhead_hoist"
     if re.search(r"크레인|슬링|와이어로프|섬유로프|줄걸이|인양|달기구|타워크레인", eq_ti):
@@ -219,7 +235,7 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         return "formwork_shoring"
     if re.search(r"굴착\s*사면|가시설|흙막이|석축|옹벽|터파기|토사", eq_ti):
         return "excavation_shoring"
-    if re.search(r"벌목|벌도목|임업|원목|조경수|예초기|체인톱|기계톱|트랙터|경운기|콤바인|축사|농기계", full):
+    if re.search(r"벌목|벌도목|임업|원목|수목|굴취|전정|조경수|조경\s*작업|예초기|체인톱|기계톱|트랙터|경운기|콤바인|축사|농기계", full):
         return "forestry_agri"
     if _RE_KITCHEN_CONTEXT.search(full):
         return "kitchen_food"
@@ -231,6 +247,8 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         return "steel_structure"
     if _RE_FORMWORK.search(ov) and wt == "굴착·가시설 토목 작업":
         return "formwork_shoring"
+    if re.search(r"온열질환|열사병|일사병|열탈진|폭염", full) and not re.search(r"지붕|비계|사다리|철골|개구부|단부", eq_ti):
+        return "general_facility"
     if re.search(r"단부|개구부|작업발판|비계", full):
         return "edge_opening"
 

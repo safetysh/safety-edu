@@ -120,7 +120,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
 
   // Adaptive vertical slot budget computation
   const extraCount =
-    (translations ? 1 : 0) +
+    (translations?.hasRenderedMeasureTranslations ? 1 : 0) +
     (siteInfo.showTbmSignTable ? 1 : 0) +
     (season.id !== 'always' ? 1 : 0) +
     (c.preventive_measures.length > 4 ? 1 : 0) +
@@ -520,7 +520,39 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
             </div>
           );
         })}
-        {translations?.hasPartialOrSkippedMeasures && (
+        {translations && translations.fallbackCoreRules.length > 0 && (
+          <div
+            className={`col-span-2 rounded-md border px-2.5 py-1.5 space-y-0.5 keep-all ${
+              inkSaver
+                ? 'border-slate-900 bg-white'
+                : 'border-slate-300 bg-slate-50/90'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-[8.9px] font-extrabold text-slate-800">
+              <span className="inline-flex items-center gap-1">
+                <Globe className="w-2.5 h-2.5 shrink-0" />
+                <span>기인물 공통 필수 수칙 ({langLabel} 병기)</span>
+              </span>
+              <span className="text-[8.2px] font-semibold text-slate-500">
+                상단 공단 원문 대책은 오역 방지 위해 한국어 유지
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-0.5">
+              {translations.fallbackCoreRules.map((rule, rIdx) => (
+                <div key={rIdx} className="text-[8.7px] leading-snug">
+                  <span className="font-semibold text-slate-800">• {rule.ko}</span>
+                  <span
+                    className="block font-semibold"
+                    style={{ color: inkSaver ? '#334155' : theme.accentTextHex }}
+                  >
+                    {rule.translated}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+        {translations?.hasPartialOrSkippedMeasures && translations.fallbackCoreRules.length === 0 && (
           <p
             data-export-hide="true"
             className="no-print col-span-2 text-[8.8px] text-slate-500 font-medium leading-tight pt-0.5 flex items-center gap-1"
@@ -915,7 +947,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
             <h2 className="text-[12.8px] font-bold text-slate-950 tracking-tight">
               02. {isKytQuiz ? '위험예지(KYT) 토의 및 핵심 안전조치' : `핵심 원인 분석 및 ${isSif ? '위험성감소대책' : '동종재해 예방 안전조치'}`}
             </h2>
-            {translations && (
+            {translations?.hasRenderedMeasureTranslations && (
               <span className="inline-flex items-center gap-0.5 text-[9.8px] font-bold text-slate-700 shrink-0">
                 <Globe className="w-3 h-3" />
                 <span>{langLabel} 병기</span>
@@ -1020,19 +1052,22 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
               </span>
             )}
           </div>
-          {showAdminMeta && (
-            <span
-              data-export-hide="true"
-              className={`no-print inline-flex items-center gap-1 text-[10px] font-bold ${
-                inkSaver ? 'text-slate-900' : 'text-amber-900'
-              }`}
-            >
-              <Repeat className="w-3 h-3 shrink-0" />
-              <span>
-                {relatedCase.industry} · {relatedCase.hazard_type} · {relatedCase.work_type}
-              </span>
+          <span
+            className={`inline-flex items-center gap-1 text-[10px] font-bold ${
+              inkSaver ? 'text-slate-900' : 'text-amber-900'
+            }`}
+          >
+            <Repeat className="w-3 h-3 shrink-0" />
+            <span>
+              {relatedCase.industry} · {relatedCase.hazard_type}
+              {showAdminMeta && (
+                <span data-export-hide="true" className="no-print">
+                  {' '}
+                  · {relatedCase.work_type}
+                </span>
+              )}
             </span>
-          )}
+          </span>
         </div>
 
         <div
@@ -1250,20 +1285,30 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                         />
                       ) : (
                         <div className="flex items-center justify-between gap-1.5">
-                          <span
-                            onClick={() => {
-                              if (!canInlineEdit) return;
-                              if (isMobileViewport && onRequestMobileEdit) {
-                                onRequestMobileEdit('tbm');
-                              } else {
-                                setEditingTbmIdx(idx);
-                              }
-                            }}
-                            title={canInlineEdit ? '클릭하여 점검항목 수정' : undefined}
-                            className={canInlineEdit ? 'cursor-text hover:underline decoration-dotted' : ''}
-                          >
-                            {item}
-                          </span>
+                          <div className="min-w-0 flex-1">
+                            <span
+                              onClick={() => {
+                                if (!canInlineEdit) return;
+                                if (isMobileViewport && onRequestMobileEdit) {
+                                  onRequestMobileEdit('tbm');
+                                } else {
+                                  setEditingTbmIdx(idx);
+                                }
+                              }}
+                              title={canInlineEdit ? '클릭하여 점검항목 수정' : undefined}
+                              className={canInlineEdit ? 'cursor-text hover:underline decoration-dotted' : ''}
+                            >
+                              {item}
+                            </span>
+                            {translations?.tbm[idx] && (
+                              <span
+                                className="block text-[8.6px] font-medium leading-tight mt-0.5"
+                                style={{ color: inkSaver ? '#334155' : theme.accentTextHex }}
+                              >
+                                {translations.tbm[idx]}
+                              </span>
+                            )}
+                          </div>
                           {canInlineEdit && (
                             <span
                               data-export-hide="true"

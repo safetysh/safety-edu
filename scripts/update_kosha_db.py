@@ -739,6 +739,10 @@ def normalize_hazard_label(raw_hazard):
     h = (raw_hazard or "").strip()
     if not h:
         return ""
+    if any(k in h for k in ["익사", "익수"]):
+        return "익사"
+    if any(k in h for k in ["온열", "열사병", "일사병", "폭염", "이상온도"]):
+        return "이상온도·온열질환"
     if any(k in h for k in ["추락", "떨어짐", "빠짐"]):
         return "떨어짐"
     if any(k in h for k in ["붕괴", "무너", "매몰"]):
@@ -753,7 +757,7 @@ def normalize_hazard_label(raw_hazard):
         return "화재·폭발"
     if any(k in h for k in ["감전", "전기"]):
         return "감전"
-    if any(k in h for k in ["질식", "중독", "산소결핍", "유해가스"]):
+    if any(k in h for k in ["질식", "중독", "산소결핍", "산소 부족", "산소부족", "유해가스"]):
         return "질식·중독"
     if any(k in h for k in ["부딪힘", "충돌", "접촉", "교통"]):
         return "부딪힘"
@@ -766,6 +770,9 @@ def detect_hazard(title, contents, explicit_hazard=None):
         return norm_explicit
 
     rules = [
+        ("익사", ["익사", "익수", "스쿠버", "잠수 작업"]),
+        ("이상온도·온열질환", ["온열질환", "열사병", "일사병", "열탈진", "폭염"]),
+        ("질식·중독", ["질식", "중독", "산소결핍", "산소 부족", "산소부족", "일산화탄소", "황화수소"]),
         ("떨어짐", ["떨어짐", "추락", "빠짐", "실족", "떨어져"]),
         ("붕괴·무너짐", ["매몰", "붕괴", "무너"]),
         ("깔림·뒤집힘", ["깔림", "깔려", "전도", "전복", "뒤집"]),
@@ -773,7 +780,6 @@ def detect_hazard(title, contents, explicit_hazard=None):
         ("물체에 맞음", ["맞음", "맞아", "낙하", "파단되어", "비래"]),
         ("화재·폭발", ["화재", "폭발", "화상", "응축수", "인화"]),
         ("감전", ["감전", "충전부", "변압기", "특고압"]),
-        ("질식·중독", ["질식", "중독", "산소결핍", "일산화탄소", "황화수소"]),
         ("부딪힘", ["부딪힘", "부딪혀", "충돌", "치임"]),
     ]
     for src in (title or "", contents or ""):
@@ -2034,26 +2040,48 @@ def _encode_v4_shard_payload(industry, updated_at, cases_list, templates_out):
     return payload
 
 
+CONSTRUCTION_CORE_SIF_PER_EQUIP_GROUP = 16
+
+
 def _split_construction_core_and_ext(con_cases):
     """
     Splits construction shard into:
-    - core (`db_con.json`): ALL FATALITY + ALL CASE + newest balanced SIF (up to 80 per work_type)
-      so construction loads in <100ms (even faster than service/manufacturing!).
+    - core (`db_con.json`): ALL FATALITY + ALL CASE + newest balanced SIF guaranteed across
+      all 29 `equip_group`s (up to 16 per equip_group, then remaining budget up to 80 per work_type)
+      so initial load (<100ms) never leaves any equip_group empty before `db_con_sif.json` loads.
     - ext (`db_con_sif.json`): remaining older SIF archive loaded quietly in the background.
     """
     core, ext = [], []
-    sif_counts_by_wt = Counter()
-
+    sif_cases = []
     for rec in con_cases:
         if rec.get("source_type") != "SIF":
             core.append(rec)
         else:
-            wt = rec.get("work_type", "")
-            if sif_counts_by_wt[wt] < CONSTRUCTION_CORE_SIF_PER_WORKTYPE:
-                sif_counts_by_wt[wt] += 1
-                core.append(rec)
-            else:
-                ext.append(rec)
+            sif_cases.append(rec)
+
+    # Pass 1: Guarantee balanced coverage across every 29 equip_group in db_con.json
+    sif_counts_by_eg = Counter()
+    sif_counts_by_wt = Counter()
+    deferred = []
+    for rec in sif_cases:
+        eg = rec.get("eq_grp") or rec.get("equip_group") or "general_facility"
+        wt = rec.get("work_type", "")
+        if sif_counts_by_eg[eg] < CONSTRUCTION_CORE_SIF_PER_EQUIP_GROUP:
+            sif_counts_by_eg[eg] += 1
+            sif_counts_by_wt[wt] += 1
+            core.append(rec)
+        else:
+            deferred.append(rec)
+
+    # Pass 2: Top up remaining core budget per legacy work_type for deep browsing
+    for rec in deferred:
+        wt = rec.get("work_type", "")
+        if sif_counts_by_wt[wt] < CONSTRUCTION_CORE_SIF_PER_WORKTYPE:
+            sif_counts_by_wt[wt] += 1
+            core.append(rec)
+        else:
+            ext.append(rec)
+
     return core, ext
 
 
@@ -2067,25 +2095,50 @@ def _atomic_write_json(path, payload):
 
 def _accept_or_preserve_source(source_name, fresh_records, existing_records, min_ratio=0.80):
     """
-    Guards against silent DB wipeout when KOSHA API returns HTTP 200 with empty/truncated items.
-    Refuses empty results or drops below `min_ratio` of existing records and preserves existing cache.
+    Guards against silent DB wipeout AND prevents rolling overwrite loss of historical archives:
+    - Refuses empty or truncated (< min_ratio) API responses and preserves existing cache.
+    - Otherwise performs Incremental Upsert (fresh takes priority on identical ID, while older
+      existing FATAL/CASE/SIF records are preserved instead of being evicted from the tail).
     """
-    fresh_cnt = len(fresh_records or [])
-    existing_cnt = len(existing_records or [])
+    fresh_list = list(fresh_records or [])
+    existing_list = list(existing_records or [])
+    fresh_cnt = len(fresh_list)
+    existing_cnt = len(existing_list)
     if fresh_cnt == 0:
         if existing_cnt > 0:
             print(
                 f"[GUARD] {source_name} API 빈 응답(0건) 감지 — 기존 캐시 {existing_cnt:,}건 보존"
             )
-            return existing_records
+            return existing_list
         return []
     if existing_cnt >= 50 and fresh_cnt < int(existing_cnt * min_ratio):
         print(
             f"[GUARD] {source_name} 수집 급감 감지 ({fresh_cnt:,}건 < 기존 {existing_cnt:,}건의 "
             f"{int(min_ratio * 100)}%) — 부분 유실 방지를 위해 기존 캐시 보존"
         )
-        return existing_records
-    return fresh_records
+        return existing_list
+
+    # Incremental Upsert: preserve older historical records by ID while updating with fresh records
+    merged_by_id = {}
+    for rec in existing_list:
+        rid = rec.get("id")
+        if rid:
+            merged_by_id[rid] = rec
+    new_added = 0
+    for rec in fresh_list:
+        rid = rec.get("id")
+        if not rid:
+            continue
+        if rid not in merged_by_id:
+            new_added += 1
+        merged_by_id[rid] = rec
+    preserved_older = max(0, len(merged_by_id) - fresh_cnt)
+    if preserved_older > 0:
+        print(
+            f"[UPSERT] {source_name} 증분 병합 완료: 신규/갱신 {fresh_cnt:,}건 "
+            f"(순증 +{new_added:,}건) + 기존 누적 보존 {preserved_older:,}건 = 총 {len(merged_by_id):,}건"
+        )
+    return list(merged_by_id.values())
 
 
 def write_sharded_databases(all_records, templates_out, output_dir):
@@ -3364,7 +3417,7 @@ def reclassify_local_shards(output_dir):
         ind = rec.get("industry", "건설현장")
         if st == "FATALITY":
             ind = classify_industry_for_unlabeled(title, overview)
-        hazard = detect_hazard(title, overview, explicit_hazard=rec.get("hazard_type"))
+        hazard = detect_hazard(title, overview, explicit_hazard=None if st == "FATALITY" else rec.get("hazard_type"))
 
         if st == "SIF":
             if not rec.get("occurred_date"):

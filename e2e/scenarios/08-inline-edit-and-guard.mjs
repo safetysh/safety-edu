@@ -22,8 +22,8 @@ export const scenario08InlineEditAndGuard = {
     api.step('예방대책 인라인 편집 -> 출처 표기 자동 전환 -> 대책 추가/삭제 -> 원문 복원');
     const beforeFooter = await opsSheet.locator('footer').innerText();
     api.assert(
-      beforeFooter.includes('공단 공식 원문 기준'),
-      'SIF 미편집 초기 푸터 출처가「공단 공식 원문 기준」으로 표기됨',
+      beforeFooter.includes('안전보건 교육자료') && !beforeFooter.includes('현장 맞춤 반영'),
+      'SIF 미편집 초기 푸터 출처가 공개 교육자료 기본 표기로 노출됨',
       { detail: beforeFooter }
     );
 
@@ -73,14 +73,18 @@ export const scenario08InlineEditAndGuard = {
     );
 
     // Restore official measures
-    const resetMeasureBtn = opsSheet.getByRole('button', { name: /원문 복원|가이드 복원/ }).first();
+    const resetMeasureBtn = opsSheet
+      .getByRole('button', { name: /원문 복원|권고안 복원|가이드 복원/ })
+      .first();
     await resetMeasureBtn.click();
     await page.waitForTimeout(200);
     const restoredText = await opsSheet.innerText();
+    const restoredFooter = await opsSheet.locator('footer').innerText();
     api.assert(
       !restoredText.includes('E2E 현장 맞춤 수정 대책') &&
-        (await opsSheet.locator('footer').innerText()).includes('공단 공식 원문 기준'),
-      '「↺ 공단 원문 복원」 클릭 시 원문 내용 및 출처 표기 완전 복원'
+        restoredFooter.includes('안전보건 교육자료') &&
+        !restoredFooter.includes('현장 맞춤 반영'),
+      '「↺ 공단 원문 복원」 클릭 시 원문 내용 및 기본 출처 표기 완전 복원'
     );
 
     api.step('TBM 점검표 인라인 편집 · 추가 · 복원 확인');

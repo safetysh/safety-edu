@@ -26,6 +26,8 @@ import {
   CheckCircle2,
   RotateCcw,
   Filter,
+  Upload,
+  Download,
 } from 'lucide-react';
 import {
   AccidentCase,
@@ -110,7 +112,11 @@ interface ControlSidebarProps {
   onChangeTaxonomyFilter: (next: TaxonomyFilter) => void;
   onPinCase: (caseItem: AccidentCase, onApplied?: () => void) => void;
   onClearPinnedCase: () => void;
-  onApplyRecommendedCase: (industry: IndustryType, workType: string) => void;
+  onApplyRecommendedCase: (
+    industry: IndustryType,
+    workType: string,
+    seasonId?: SeasonRiskId
+  ) => void;
   onEnsureAllShardsLoaded?: () => void;
   onChangeOutputFormat: (format: OutputFormat) => void;
   onChangeVariation: (variation: VariationOption) => void;
@@ -171,6 +177,8 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
   metaSummary,
   isShardLoading,
   isSearchShardsLoading = false,
+  totalDbCount,
+  customDbCount,
   measurePresets,
   onSelectIndustry,
   onSelectWorkType,
@@ -187,8 +195,10 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
   onAppendPresetMeasure,
   onAddMeasurePreset,
   onRemoveMeasurePreset,
+  onUploadJsonFile,
   onUploadLogoFile,
   onRemoveLogo,
+  onDownloadSampleJson,
   className = '',
 }) => {
   // Preserve original 3-tab navigation: 제작 설정 / 사례 검색 / 출력 옵션
@@ -211,12 +221,14 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
   // Site info & logo accordion state (default collapsed on [제작 설정] & [사례 검색] tabs)
   const [basicSiteInfoOpen, setBasicSiteInfoOpen] = useState(false);
   const [searchSiteInfoOpen, setSearchSiteInfoOpen] = useState(false);
+  const [customJsonOpen, setCustomJsonOpen] = useState(false);
 
   // Output Options presets state
   const [newPresetInput, setNewPresetInput] = useState('');
   const [presetPage, setPresetPage] = useState(1);
 
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const jsonFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const totalPresetPages = Math.max(1, Math.ceil(measurePresets.length / PRESETS_PER_PAGE));
   const safePresetPage = Math.min(presetPage, totalPresetPages);
@@ -592,23 +604,32 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
           }}
         >
           <p className="font-bold leading-snug">{activeSeason.badgeText}</p>
-          {activeSeason.recommendedIndustry &&
-            activeSeason.recommendedWorkType &&
-            activeSeason.recommendedWorkType !== activeCase.work_type && (
-              <button
-                type="button"
-                onClick={() =>
-                  onApplyRecommendedCase(
-                    activeSeason.recommendedIndustry!,
-                    activeSeason.recommendedWorkType!
-                  )
-                }
-                className="inline-flex items-center gap-1 font-bold underline underline-offset-2 hover:opacity-80 cursor-pointer"
-              >
-                <span>대표 계절재해({activeSeason.recommendedWorkType}) 바로 적용</span>
-                <ArrowUpRight className="w-3 h-3 shrink-0" />
-              </button>
-            )}
+          {activeSeason.recommendedIndustry && activeSeason.recommendedWorkType && (
+            <button
+              type="button"
+              onClick={() =>
+                onApplyRecommendedCase(
+                  activeSeason.recommendedIndustry!,
+                  activeSeason.recommendedWorkType!,
+                  activeSeason.id
+                )
+              }
+              className="inline-flex items-center gap-1 font-bold underline underline-offset-2 hover:opacity-80 cursor-pointer"
+            >
+              <span>
+                대표 계절재해(
+                {activeSeason.id === 'heatwave'
+                  ? '온열질환·폭염'
+                  : activeSeason.id === 'monsoon'
+                    ? '전기·감전'
+                    : activeSeason.recommendedEquipGroup
+                      ? getEquipGroupLabel(activeSeason.recommendedEquipGroup)
+                      : activeSeason.recommendedWorkType}
+                ) 바로 적용
+              </span>
+              <ArrowUpRight className="w-3 h-3 shrink-0" />
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -2217,8 +2238,70 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
               </div>
             </div>
 
-            {/* Admin-only Screen Diagnostic Metadata Mode (default OFF; always hidden in print/PNG/PPTX) */}
+            {/* Restored Business Custom Accident Case JSON Merge Accordion */}
             <div className="pt-3 border-t border-slate-200">
+              <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+                <button
+                  type="button"
+                  aria-expanded={customJsonOpen}
+                  onClick={() => setCustomJsonOpen((prev) => !prev)}
+                  className="w-full min-h-[44px] lg:min-h-0 px-3 py-2 flex items-center justify-between gap-2 text-left bg-slate-50/80 hover:bg-slate-100/80 transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <span className="block text-[12px] font-bold text-slate-800">
+                      사업장 자체 사고사례 JSON 병합
+                    </span>
+                    <span className="block text-[10.5px] text-slate-500 tabular-nums">
+                      누적 DB {totalDbCount.toLocaleString()}건 · 자체 추가 {customDbCount}건
+                    </span>
+                  </div>
+                  {customJsonOpen ? (
+                    <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
+                  )}
+                </button>
+                {customJsonOpen && (
+                  <div className="px-3 py-2.5 border-t border-slate-200 space-y-2 bg-white">
+                    <p className="text-[11px] text-slate-600 leading-snug keep-all">
+                      사업장 고유 아차사고·재해사례 JSON을 브라우저 메모리에 즉시 병합해 교육자료로 생성할 수 있습니다. (외부 서버 전송 없음)
+                    </p>
+                    <input
+                      ref={jsonFileInputRef}
+                      type="file"
+                      accept=".json,application/json"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) onUploadJsonFile(f);
+                        e.target.value = '';
+                      }}
+                    />
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => jsonFileInputRef.current?.click()}
+                        className="min-h-[40px] lg:min-h-0 py-1.5 px-2.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5 shrink-0" />
+                        <span>JSON 업로드</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onDownloadSampleJson}
+                        className="min-h-[40px] lg:min-h-0 py-1.5 px-2.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[11.5px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5 shrink-0" />
+                        <span>샘플 JSON</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Admin-only Screen Diagnostic Metadata Mode (default OFF; always hidden in print/PNG/PPTX) */}
+            <div className="pt-2">
               <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-3 py-2.5">
                 <label className="flex items-center justify-between gap-3 cursor-pointer select-none">
                   <div className="min-w-0">

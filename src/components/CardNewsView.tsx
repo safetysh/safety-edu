@@ -27,6 +27,8 @@ import {
   formatSourceHeaderBadge,
   getCaseOverviewVerbatim,
   getMeasuresSourceCaption,
+  getPublicFooterCaption,
+  getPublicSourceRef,
   getSourceBrandStyle,
   getTbmSourceCaption,
   isOfficialKoshaApiCase,
@@ -161,27 +163,43 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
     }
   };
 
-  const renderCardFooter = (cardNo: number, dark = false) => (
-    <div
-      className={`shrink-0 px-5 py-2.5 flex items-center justify-between gap-2 text-[10.5px] border-t ${
-        dark && !inkSaver
-          ? 'bg-slate-950/60 border-slate-700/80 text-slate-300'
-          : 'bg-slate-50 border-slate-200 text-slate-600'
-      }`}
-    >
-      <div className="flex items-center gap-2 min-w-0">
-        {siteInfo.logoDataUrl && (
-          <img
-            src={siteInfo.logoDataUrl}
-            alt="현장 로고"
-            className="h-5 max-w-[78px] object-contain shrink-0 bg-white/95 rounded-sm px-1 py-0.5"
-          />
-        )}
-        <span className="font-semibold keep-all">{siteLabel}</span>
+  const renderCardFooter = (cardNo: number, dark = false) => {
+    const editedCaption = material.isCustomEdited
+      ? getPublicFooterCaption(c, true)
+      : '';
+    return (
+      <div
+        className={`shrink-0 px-5 py-2 flex items-center justify-between gap-2 text-[9.6px] border-t ${
+          dark && !inkSaver
+            ? 'bg-slate-950/60 border-slate-700/80 text-slate-300'
+            : inkSaver
+              ? 'bg-white border-slate-900 text-slate-900'
+              : 'bg-slate-50 border-slate-200 text-slate-600'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {siteInfo.logoDataUrl && (
+            <img
+              src={siteInfo.logoDataUrl}
+              alt="현장 로고"
+              className="h-4 max-w-[70px] object-contain shrink-0 bg-white/95 rounded-sm px-1 py-0.5 border border-slate-200"
+            />
+          )}
+          <div className="min-w-0 leading-tight">
+            <span className="block font-semibold truncate keep-all">
+              {siteLabel} · 출처: {getPublicSourceRef(c)}
+            </span>
+            {editedCaption && (
+              <span className="block text-[8.6px] font-bold opacity-85 truncate">
+                {editedCaption}
+              </span>
+            )}
+          </div>
+        </div>
+        <span className="font-bold tabular-nums shrink-0">{cardNo} / 4</span>
       </div>
-      <span className="font-bold tabular-nums shrink-0">{cardNo} / 4</span>
-    </div>
-  );
+    );
+  };
 
   const renderCardActionButtons = (idx: number) => (
     <div className="flex items-center gap-2.5">
@@ -354,11 +372,21 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
             className="w-full aspect-square ops-sheet-shadow bg-white text-slate-900 flex flex-col justify-between overflow-hidden border border-slate-300 keep-all"
           >
             <div>
-              <div className="bg-slate-900 text-white px-5 py-3 flex items-center justify-between">
+              <div
+                className={`px-5 py-3 flex items-center justify-between ${
+                  inkSaver
+                    ? 'bg-white text-slate-950 border-b-2 border-slate-950'
+                    : 'bg-slate-900 text-white'
+                }`}
+              >
                 <span className="text-[13.5px] font-extrabold">01. 재해개요 및 발생원인</span>
                 <span
                   className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-sm ${
-                    isOfficialKosha ? 'bg-white/15 text-white' : 'bg-slate-700 text-slate-100'
+                    inkSaver
+                      ? 'border border-slate-900 bg-white text-slate-950'
+                      : isOfficialKosha
+                        ? 'bg-white/15 text-white'
+                        : 'bg-slate-700 text-slate-100'
                   }`}
                 >
                   {isOfficialKosha ? (
@@ -374,7 +402,7 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                   )}
                 </span>
               </div>
-              <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />
+              {!inkSaver && <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />}
             </div>
 
             <div className="flex-1 px-5 py-3.5 flex flex-col justify-start gap-3 overflow-hidden">
@@ -435,55 +463,116 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
             className="w-full aspect-square ops-sheet-shadow bg-white text-slate-900 flex flex-col justify-between overflow-hidden border border-slate-300 keep-all"
           >
             <div>
-              <div className="bg-slate-900 text-white px-5 py-3 flex items-center justify-between">
+              <div
+                className={`px-5 py-3 flex items-center justify-between ${
+                  inkSaver
+                    ? 'bg-white text-slate-950 border-b-2 border-slate-950'
+                    : 'bg-slate-900 text-white'
+                }`}
+              >
                 <span className="text-[13.5px] font-extrabold">02. 위험 관행(X) vs 안전 원칙(O)</span>
                 {(material.isMeasuresEdited || siteInfo.showAdminMeta) && (
                   <span
                     data-export-hide={!material.isMeasuresEdited ? 'true' : undefined}
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-sm text-white ${
-                      !material.isMeasuresEdited ? 'no-print' : ''
-                    }`}
-                    style={{ backgroundColor: accentHex }}
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-sm ${
+                      inkSaver
+                        ? 'border border-slate-900 bg-white text-slate-950'
+                        : 'text-white'
+                    } ${!material.isMeasuresEdited ? 'no-print' : ''}`}
+                    style={inkSaver ? undefined : { backgroundColor: accentHex }}
                   >
                     {measuresSourceTag}
                   </span>
                 )}
               </div>
-              <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />
+              {!inkSaver && <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />}
             </div>
 
             <div className="flex-1 px-5 py-3.5 flex flex-col justify-between gap-2.5 overflow-hidden">
               {c.ox_comparison.map((pair, idx) => (
-                <div key={idx} className="rounded-md border border-slate-200 overflow-hidden">
-                  <div className="bg-red-50 px-3 py-2 flex items-start gap-2">
-                    <span className="shrink-0 w-4 h-4 rounded-sm bg-red-700 text-white text-[10px] font-bold flex items-center justify-center mt-0.5">
+                <div
+                  key={idx}
+                  className={`rounded-md border overflow-hidden ${
+                    inkSaver ? 'border-slate-900' : 'border-slate-200'
+                  }`}
+                >
+                  <div
+                    className={`px-3 py-2 flex items-start gap-2 ${
+                      inkSaver ? 'bg-white' : 'bg-red-50'
+                    }`}
+                  >
+                    <span
+                      className={`shrink-0 w-4 h-4 rounded-sm text-white text-[10px] font-bold flex items-center justify-center mt-0.5 ${
+                        inkSaver ? 'bg-slate-900' : 'bg-red-700'
+                      }`}
+                    >
                       X
                     </span>
-                    <p className="text-[11px] font-bold text-red-950 leading-snug">{pair.wrong}</p>
+                    <p
+                      className={`text-[11px] font-bold leading-snug ${
+                        inkSaver ? 'text-slate-950' : 'text-red-950'
+                      }`}
+                    >
+                      {pair.wrong}
+                    </p>
                   </div>
-                  <div className="bg-emerald-50 px-3 py-2 border-t border-slate-200 flex items-start gap-2">
-                    <span className="shrink-0 w-4 h-4 rounded-sm bg-emerald-700 text-white text-[10px] font-bold flex items-center justify-center mt-0.5">
+                  <div
+                    className={`px-3 py-2 border-t flex items-start gap-2 ${
+                      inkSaver ? 'bg-slate-50 border-slate-400' : 'bg-emerald-50 border-slate-200'
+                    }`}
+                  >
+                    <span
+                      className={`shrink-0 w-4 h-4 rounded-sm text-white text-[10px] font-bold flex items-center justify-center mt-0.5 ${
+                        inkSaver ? 'bg-slate-700' : 'bg-emerald-700'
+                      }`}
+                    >
                       O
                     </span>
-                    <p className="text-[11px] font-bold text-emerald-950 leading-snug">
+                    <p
+                      className={`text-[11px] font-bold leading-snug ${
+                        inkSaver ? 'text-slate-950' : 'text-emerald-950'
+                      }`}
+                    >
                       {pair.right}
                     </p>
                   </div>
                 </div>
               ))}
 
-              <div className="rounded-md bg-slate-900 text-white px-3.5 py-2.5">
-                <span className="block text-[9.8px] font-bold text-amber-300 mb-0.5">
+              <div
+                className={`rounded-md px-3.5 py-2.5 ${
+                  inkSaver
+                    ? 'bg-white text-slate-950 border-2 border-slate-950'
+                    : 'bg-slate-900 text-white'
+                }`}
+              >
+                <span
+                  className={`block text-[9.8px] font-bold mb-0.5 ${
+                    inkSaver ? 'text-slate-700' : 'text-amber-300'
+                  }`}
+                >
                   {material.isMeasuresEdited
                     ? `최우선 예방수칙 (${measuresSourceTag})`
                     : '최우선 예방수칙'}
                 </span>
                 <p className="text-[11.2px] font-bold leading-snug">{c.preventive_measures[0]}</p>
-                {translations?.measures[0] && (
-                  <p className="text-[10px] text-slate-300 leading-snug mt-1">
+                {translations?.measures[0] ? (
+                  <p
+                    className={`text-[10px] leading-snug mt-1 ${
+                      inkSaver ? 'text-slate-700' : 'text-slate-300'
+                    }`}
+                  >
                     {translations.measures[0]}
                   </p>
-                )}
+                ) : translations?.fallbackCoreRules[0] ? (
+                  <p
+                    className={`text-[9.6px] leading-snug mt-1 ${
+                      inkSaver ? 'text-slate-700' : 'text-amber-200'
+                    }`}
+                  >
+                    [{langLabel} 공통 수칙] {translations.fallbackCoreRules[0].translated}
+                  </p>
+                ) : null}
               </div>
             </div>
 
@@ -505,21 +594,29 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
             className="w-full aspect-square ops-sheet-shadow bg-white text-slate-900 flex flex-col justify-between overflow-hidden border border-slate-300 keep-all"
           >
             <div>
-              <div className="bg-slate-900 text-white px-5 py-3 flex items-center justify-between">
+              <div
+                className={`px-5 py-3 flex items-center justify-between ${
+                  inkSaver
+                    ? 'bg-white text-slate-950 border-b-2 border-slate-950'
+                    : 'bg-slate-900 text-white'
+                }`}
+              >
                 <span className="text-[13.5px] font-extrabold">03. 작업 전 5분 TBM 체크</span>
                 {(material.isTbmEdited || siteInfo.showAdminMeta) && (
                   <span
                     data-export-hide={!material.isTbmEdited ? 'true' : undefined}
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-sm text-white ${
-                      !material.isTbmEdited ? 'no-print' : ''
-                    }`}
-                    style={{ backgroundColor: accentHex }}
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded-sm ${
+                      inkSaver
+                        ? 'border border-slate-900 bg-white text-slate-950'
+                        : 'text-white'
+                    } ${!material.isTbmEdited ? 'no-print' : ''}`}
+                    style={inkSaver ? undefined : { backgroundColor: accentHex }}
                   >
                     {tbmSourceTag}
                   </span>
                 )}
               </div>
-              <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />
+              {!inkSaver && <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />}
             </div>
 
             <div className="flex-1 px-5 py-3 flex flex-col justify-between gap-2 overflow-hidden">
@@ -527,43 +624,70 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                 {c.tbm_checklist.slice(0, 5).map((item, idx) => (
                   <li
                     key={idx}
-                    className="flex items-start gap-2 rounded border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 text-[11px] text-slate-900 leading-snug"
+                    className={`flex items-start gap-2 rounded border px-2.5 py-1.5 text-[10.8px] text-slate-900 leading-snug ${
+                      inkSaver ? 'border-slate-700 bg-white' : 'border-slate-200 bg-slate-50/80'
+                    }`}
                   >
                     <span
                       className="w-3.5 h-3.5 mt-0.5 shrink-0 border-2 rounded-[2px] bg-white"
                       style={{ borderColor: accentHex }}
                     />
-                    <span className="font-semibold">{item}</span>
+                    <div className="min-w-0">
+                      <span className="font-semibold block">{item}</span>
+                      {translations?.tbm[idx] && (
+                        <span className="block text-[9.4px] font-medium text-slate-600 leading-tight mt-0.5">
+                          {translations.tbm[idx]}
+                        </span>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
 
               {seasonTrans && (
                 <div
-                  className="rounded px-2.5 py-1.5 text-[9.8px] font-semibold border"
-                  style={{
-                    backgroundColor: season.bgHex,
-                    borderColor: season.borderHex,
-                    color: season.textHex,
-                  }}
+                  className={`rounded px-2.5 py-1.5 text-[9.8px] font-semibold border ${
+                    inkSaver ? 'bg-white border-slate-900 text-slate-950' : ''
+                  }`}
+                  style={
+                    inkSaver
+                      ? undefined
+                      : {
+                          backgroundColor: season.bgHex,
+                          borderColor: season.borderHex,
+                          color: season.textHex,
+                        }
+                  }
                 >
                   {seasonTrans}
                 </div>
               )}
 
               {siteInfo.showPage1LegalSummary && (
-                <div className="rounded border border-slate-300 bg-slate-100 px-2.5 py-1 text-[9.5px] font-bold text-slate-900 truncate">
+                <div
+                  className={`rounded border px-2.5 py-1 text-[9.5px] font-bold text-slate-900 truncate ${
+                    inkSaver ? 'border-slate-900 bg-white' : 'border-slate-300 bg-slate-100'
+                  }`}
+                >
                   [필수 법령] {legalRef?.primaryLawShort || c.legal_ref}
                 </div>
               )}
 
               <div
-                className="rounded-md px-3.5 py-2.5 text-white"
-                style={{ backgroundColor: accentHex }}
+                className={`rounded-md px-3.5 py-2.5 ${
+                  inkSaver
+                    ? 'bg-white text-slate-950 border-2 border-slate-950'
+                    : 'text-white'
+                }`}
+                style={inkSaver ? undefined : { backgroundColor: accentHex }}
               >
                 <p className="text-[12px] font-extrabold leading-snug">“{c.worker_slogan}”</p>
                 {translations?.slogan && (
-                  <p className="text-[10px] font-semibold text-white/90 leading-snug mt-0.5">
+                  <p
+                    className={`text-[10px] font-semibold leading-snug mt-0.5 ${
+                      inkSaver ? 'text-slate-700' : 'text-white/90'
+                    }`}
+                  >
                     {translations.slogan}
                   </p>
                 )}

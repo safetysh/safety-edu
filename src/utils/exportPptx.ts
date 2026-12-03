@@ -1021,15 +1021,16 @@ export async function downloadSafetyPptx(
     addSlideChrome(
       slide,
       4,
-      `${slide4TitleBase}${isMeasuresEdited ? ` [${measuresAttributionLabel}]` : ''}${translations ? ` (${langLabel})` : ''}`
+      `${slide4TitleBase}${isMeasuresEdited ? ` [${measuresAttributionLabel}]` : ''}${translations?.hasRenderedMeasureTranslations ? ` (${langLabel})` : ''}`
     );
 
     const leftW = relatedCase ? 5.95 : 9.1;
     const measures = c.preventive_measures.slice(0, 6);
     const count = Math.max(1, measures.length);
-    const totalAvailH = 3.68;
-    const gap = count >= 5 ? 0.06 : 0.08;
-    const boxH = Math.min(0.95, (totalAvailH - gap * (count - 1)) / count);
+    const hasFallbackCore = Boolean(translations && translations.fallbackCoreRules.length > 0);
+    const totalAvailH = hasFallbackCore ? 3.04 : 3.68;
+    const gap = count >= 5 ? 0.05 : 0.07;
+    const boxH = Math.min(0.92, (totalAvailH - gap * (count - 1)) / count);
 
     measures.forEach((measure, idx) => {
       const yPos = 0.84 + idx * (boxH + gap);
@@ -1070,7 +1071,7 @@ export async function downloadSafetyPptx(
         w: leftW - 0.7,
         h: hasTransRow ? boxH * 0.54 : boxH - 0.08,
         fontFace: FONT,
-        fontSize: count >= 5 ? 9.6 : hasTransRow ? 10.2 : 11,
+        fontSize: count >= 5 ? 9.4 : hasTransRow ? 10 : hasFallbackCore ? 10.2 : 11,
         bold: true,
         color: '0F172A',
         valign: 'middle',
@@ -1089,6 +1090,30 @@ export async function downloadSafetyPptx(
         });
       }
     });
+
+    if (hasFallbackCore && translations) {
+      const coreText = translations.fallbackCoreRules
+        .map((r) => `• ${r.ko} / ${r.translated}`)
+        .join('\n');
+      slide.addShape(pptx.ShapeType.rect, {
+        x: 0.45,
+        y: 3.96,
+        w: leftW,
+        h: 0.62,
+        fill: { color: 'F8FAFC' },
+        line: { color: '94A3B8', width: 0.6 },
+      });
+      slide.addText(`기인물 공통 필수 수칙 (${langLabel})\n${coreText}`, {
+        x: 0.56,
+        y: 3.99,
+        w: leftW - 0.22,
+        h: 0.56,
+        fontFace: FONT,
+        fontSize: 7.8,
+        color: '1E293B',
+        valign: 'middle',
+      });
+    }
 
     slide.addShape(pptx.ShapeType.rect, {
       x: 0.45,
@@ -1145,13 +1170,24 @@ export async function downloadSafetyPptx(
         valign: 'middle',
       });
 
+      slide.addText(`${relatedCase.industry} · ${relatedCase.hazard_type}`, {
+        x: 6.74,
+        y: 1.32,
+        w: 2.68,
+        h: 0.24,
+        fontFace: FONT,
+        fontSize: 8.8,
+        bold: true,
+        color: '92400E',
+      });
+
       slide.addText(relatedCase.title, {
         x: 6.74,
-        y: 1.38,
+        y: 1.6,
         w: 2.68,
-        h: 0.72,
+        h: 0.66,
         fontFace: FONT,
-        fontSize: 10.4,
+        fontSize: 10.2,
         bold: true,
         color: '0F172A',
         valign: 'top',
@@ -1159,9 +1195,9 @@ export async function downloadSafetyPptx(
 
       slide.addText(relatedSummary.text, {
         x: 6.74,
-        y: 2.16,
+        y: 2.32,
         w: 2.68,
-        h: 1.72,
+        h: 1.58,
         fontFace: FONT,
         fontSize: 9,
         color: '334155',

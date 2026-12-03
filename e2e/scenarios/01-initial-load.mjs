@@ -21,8 +21,8 @@ export const scenario01InitialLoad = {
       // Wait for db_con.json shard to hydrate (case code switches from CON-001 to FATAL-/SIF-/CASE-)
       await page.waitForFunction(
         () => {
-          const text = document.body.innerText || '';
-          return /사례코드:\s*(FATAL|SIF|CASE)-/.test(text);
+          const id = document.querySelector('main')?.getAttribute('data-active-case-id') || '';
+          return /^(FATAL|SIF|CASE)-/.test(id);
         },
         null,
         { timeout: 15_000 }
@@ -64,12 +64,13 @@ export const scenario01InitialLoad = {
         'OPS 1면 필수 섹션(01~04) 렌더링 완료'
       );
 
-      const statusBarText = await page.locator('main').first().innerText();
-      const hasRealKoshaCase = /사례코드:\s*(FATAL|SIF|CASE)-/.test(statusBarText);
+      const activeCaseId =
+        (await page.locator('main').first().getAttribute('data-active-case-id')) || '';
+      const hasRealKoshaCase = /^(FATAL|SIF|CASE)-/.test(activeCaseId);
       api.assert(
         hasRealKoshaCase,
         '초기 로드 후 공단 실제 수집 사례(FATAL/SIF/CASE)로 자동 전환됨',
-        { detail: statusBarText.match(/사례코드:\s*\S+/)?.[0] || '사례코드 미검출' }
+        { detail: activeCaseId || '사례코드 미검출' }
       );
 
       api.step('사망속보/SIF/전체 건수 카운트 메타데이터 반영 확인');

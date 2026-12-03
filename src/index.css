@@ -128,7 +128,7 @@
 
   .ops-print-page {
     width: 210mm !important;
-    height: 297mm !important;
+    height: 296.6mm !important;
     max-width: none !important;
     margin: 0 !important;
     box-shadow: none !important;
@@ -145,8 +145,8 @@
   }
 
   .print-only-root.print-two-page .ops-appendix-page {
-    page-break-before: always !important;
-    break-before: page !important;
+    page-break-before: auto !important;
+    break-before: auto !important;
     page-break-after: avoid !important;
     break-after: avoid !important;
   }

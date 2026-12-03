@@ -13,8 +13,8 @@ import {
 import { GeneratedMaterial } from '../types/safety';
 import {
   getCaseOverviewVerbatim,
-  getDisplaySourceRef,
   getMeasuresSourceCaption,
+  getPublicSourceRef,
   getTbmSourceCaption,
   hasOfficialKoshaMeasures,
   isOfficialKoshaApiCase,
@@ -221,7 +221,7 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
             </div>
             <p className="text-slate-700 leading-snug line-clamp-2">{getCaseOverviewVerbatim(c)}</p>
             <p className="text-[10.5px] text-slate-500 truncate">
-              출처: {getDisplaySourceRef(c)}
+              출처: {getPublicSourceRef(c)}
               {c.occurred_date ? ` · 발생일 ${c.occurred_date}` : ''}
             </p>
           </div>

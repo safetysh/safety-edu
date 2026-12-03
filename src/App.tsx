@@ -91,7 +91,7 @@ import { getForeignLanguageNativeLabel } from './data/multilingualDict';
 import { SEASONAL_RISKS } from './data/seasonalRisks';
 import {
   getCaseOverviewVerbatim,
-  getDisplaySourceRef,
+  getPublicSourceRef,
   getSourceBrandStyle,
   hasOfficialKoshaMeasures,
   isOfficialKoshaApiCase,
@@ -230,7 +230,7 @@ export default function App() {
       generateEducationMaterial({
         allCases: SEED_ACCIDENT_CASES,
         industry: '건설현장',
-        workType: INDUSTRY_WORK_TYPES['건설현장'][0],
+        workType: 'ALL',
         sourceFilter: 'ALL',
         variationOption: 'auto',
         includeCrossProcess: true,
@@ -718,7 +718,7 @@ export default function App() {
       onApplied?.();
       showToast(
         'success',
-        `선택한 사례(${chosenCase.industry} · ${chosenCase.id})로 교육자료를 구성했습니다.`
+        `선택한 사례(${chosenCase.industry} · ${chosenCase.hazard_type})로 교육자료를 구성했습니다.`
       );
     };
 
@@ -747,26 +747,43 @@ export default function App() {
     });
   };
 
-  const handleApplyRecommendedCase = (targetIndustry: IndustryType, targetWorkType: string) => {
-    const safeWorkType = normalizeWorkTypeForIndustry(targetIndustry, targetWorkType);
+  const handleApplyRecommendedCase = (
+    targetIndustry: IndustryType,
+    targetWorkType: string,
+    seasonId?: CustomSiteInfo['seasonRisk']
+  ) => {
+    const seasonCfg = seasonId ? SEASONAL_RISKS[seasonId] : undefined;
+    const safeWorkType =
+      targetWorkType === 'ALL'
+        ? 'ALL'
+        : normalizeWorkTypeForIndustry(targetIndustry, targetWorkType);
     const seasonalEquipMap: Record<string, string> = {
       '밀폐공간·양생 작업': 'confined_space',
       '굴착·가시설 토목 작업': 'excavation_shoring',
-      '철골·지붕 고소 작업': 'roof_skylight',
-      '물류창고 상하차·지게차 작업': 'forklift',
     };
-    const mappedEquip = seasonalEquipMap[safeWorkType] || '';
-    const nextTaxFilter: TaxonomyFilter = mappedEquip
-      ? { ...EMPTY_TAXONOMY_FILTER, equipGroup: mappedEquip }
-      : EMPTY_TAXONOMY_FILTER;
-    const nextWorkType = mappedEquip ? 'ALL' : safeWorkType;
-    const displayLabel = mappedEquip ? getEquipGroupLabel(mappedEquip) : safeWorkType;
+    const mappedEquip =
+      seasonCfg?.recommendedEquipGroup || seasonalEquipMap[safeWorkType] || '';
+    const isKeywordSeason = Boolean(
+      seasonId === 'heatwave' && seasonCfg?.recommendedKeywords?.length
+    );
+    const nextTaxFilter: TaxonomyFilter =
+      !isKeywordSeason && mappedEquip
+        ? { ...EMPTY_TAXONOMY_FILTER, equipGroup: mappedEquip }
+        : EMPTY_TAXONOMY_FILTER;
+    const nextWorkType = mappedEquip || isKeywordSeason ? 'ALL' : safeWorkType;
+    const displayLabel =
+      seasonId === 'heatwave'
+        ? '온열질환·폭염'
+        : seasonId === 'monsoon'
+          ? '전기·감전'
+          : mappedEquip
+            ? getEquipGroupLabel(mappedEquip)
+            : safeWorkType;
 
     guardCaseSwitch(`계절 대표 재해(${displayLabel})`, () => {
       setIndustry(targetIndustry);
       setWorkType(nextWorkType);
       setTaxonomyFilter(nextTaxFilter);
-      setPinnedCaseId(null);
       setActiveSlide(0);
 
       if (isIndustryShardCached(targetIndustry)) {
@@ -775,6 +792,33 @@ export default function App() {
           liveStateRef.current.casesDb = latestDb;
           setCasesDb(latestDb);
         }
+
+        // For heatwave (온열질환), directly pick a real heat-illness/heatstroke case from DB
+        if (isKeywordSeason && seasonCfg?.recommendedKeywords?.length) {
+          const kws = seasonCfg.recommendedKeywords;
+          const heatCandidates = latestDb.filter((item) => {
+            const hay = `${item.title} ${item.overview_raw || ''} ${item.hazard_type}`;
+            return kws.some((k) => hay.includes(k));
+          });
+          if (heatCandidates.length > 0) {
+            const chosenHeat =
+              heatCandidates.find((c) => c.id !== effectiveMaterial.primaryCase.id) ||
+              heatCandidates[0];
+            setPinnedCaseId(chosenHeat.id);
+            runGeneration({
+              db: latestDb,
+              industry: chosenHeat.industry,
+              workType: 'ALL',
+              taxonomyFilter: EMPTY_TAXONOMY_FILTER,
+              pinnedCaseId: chosenHeat.id,
+              isRegenerate: false,
+            });
+            showToast('success', `계절 대표 재해(${displayLabel})를 적용했습니다.`);
+            return;
+          }
+        }
+
+        setPinnedCaseId(null);
         runGeneration({
           db: latestDb,
           industry: targetIndustry,
@@ -784,6 +828,7 @@ export default function App() {
           isRegenerate: false,
         });
       } else {
+        setPinnedCaseId(null);
         setIsShardLoading(true);
       }
       showToast('success', `계절 대표 재해(${displayLabel})를 적용했습니다.`);
@@ -1138,7 +1183,11 @@ export default function App() {
       }
 
       const fileName = await downloadNodeAsPng(node, prefix, dateStr, targetPixelWidth);
-      showToast('success', `고해상도 PNG 이미지가 저장되었습니다: ${fileName}`);
+      const p2Hint =
+        outputFormat === 'ops' && siteInfo.showPage2Appendix && resolvedLegalRef
+          ? ' (2면 별지는 하단 별지 PNG 저장 이용)'
+          : '';
+      showToast('success', `고해상도 PNG 이미지가 저장되었습니다: ${fileName}${p2Hint}`);
     } catch {
       showToast('error', 'PNG 이미지 변환 중 오류가 발생했습니다.');
     } finally {
@@ -1491,6 +1540,7 @@ export default function App() {
           zero-flicker instant PNG capture & sharing from any mobile tab.
         */}
         <main
+          data-active-case-id={effectiveMaterial.primaryCase.id}
           aria-hidden={isMobileViewport && mobileTab === 'settings' ? true : undefined}
           inert={isMobileViewport && mobileTab === 'settings' ? true : undefined}
           className={
@@ -1577,9 +1627,11 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2.5 text-[12px] shrink-0">
-              <span className="text-slate-500 tabular-nums">
-                사례코드: <strong className="text-slate-800">{effectiveMaterial.primaryCase.id}</strong> ({effectiveMaterial.primaryCase.hazard_type})
-              </span>
+              {siteInfo.showAdminMeta && (
+                <span className="text-slate-500 tabular-nums">
+                  사례코드: <strong className="text-slate-800">{effectiveMaterial.primaryCase.id}</strong> ({effectiveMaterial.primaryCase.hazard_type})
+                </span>
+              )}
               <button
                 type="button"
                 data-export-hide="true"
@@ -1653,9 +1705,9 @@ export default function App() {
               )}
             </div>
 
-            {outputFormat === 'ops' && (
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                {showPage2 ? (
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              {outputFormat === 'ops' ? (
+                showPage2 ? (
                   <div className="inline-flex items-center p-0.5 rounded-full bg-slate-200/90 border border-slate-300">
                     <button
                       type="button"
@@ -1684,9 +1736,15 @@ export default function App() {
                   <span className="text-[11.5px] font-bold text-slate-600">
                     A4 한페이지 OPS (1면)
                   </span>
-                )}
+                )
+              ) : (
+                <span className="text-[11.5px] font-bold text-slate-600">
+                  {outputFormat === 'slides' ? '교육 슬라이드 (5장)' : '4컷 카드뉴스 (SNS)'}
+                </span>
+              )}
 
-                <div className="flex items-center gap-1.5 ml-auto">
+              <div className="flex items-center gap-1.5 ml-auto">
+                {outputFormat === 'ops' && (
                   <button
                     type="button"
                     onClick={() =>
@@ -1706,18 +1764,18 @@ export default function App() {
                       </>
                     )}
                   </button>
+                )}
 
-                  <button
-                    type="button"
-                    onClick={() => setMobileEditSheet({ open: true, tab: 'measures' })}
-                    className="min-h-[40px] px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[12px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                  >
-                    <Pencil className="w-3.5 h-3.5 text-orange-400 shrink-0" />
-                    <span>대책·TBM 편집</span>
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileEditSheet({ open: true, tab: 'measures' })}
+                  className="min-h-[40px] px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[12px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+                  <span>대책·TBM 편집</span>
+                </button>
               </div>
-            )}
+            </div>
           </div>
 
           {/* Document Viewport */}
@@ -1975,7 +2033,7 @@ export default function App() {
                   </p>
                 )}
                 <p>
-                  <strong className="text-slate-800">출처:</strong> {getDisplaySourceRef(effectiveMaterial.primaryCase)}
+                  <strong className="text-slate-800">출처:</strong> {getPublicSourceRef(effectiveMaterial.primaryCase)}
                 </p>
               </div>
             </div>
@@ -2015,8 +2073,11 @@ export default function App() {
             </div>
             <div className="p-4 space-y-2.5 text-[13px] text-slate-700 leading-relaxed keep-all">
               <p className="font-semibold text-slate-900">
-                현재 사례(<span className="tabular-nums text-[12px]">{effectiveMaterial.primaryCase.id}</span>)의
-                예방대책 또는 TBM 점검표가 현장 맞춤 편집되어 있습니다.
+                현재 사례
+                {siteInfo.showAdminMeta && (
+                  <span className="tabular-nums text-[12px]"> ({effectiveMaterial.primaryCase.id})</span>
+                )}
+                의 예방대책 또는 TBM 점검표가 현장 맞춤 편집되어 있습니다.
               </p>
               <p>
                 <strong className="text-slate-950">{pendingCaseSwitch.label}</strong>(으)로 전환하시겠습니까?

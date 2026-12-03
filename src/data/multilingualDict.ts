@@ -1,4 +1,5 @@
 import { AccidentCase, ForeignLanguageCode, SeasonRiskId } from '../types/safety';
+import { getEquipGroupCoreRules, STANDARD_TBM_I18N } from './equipCoreI18n';
 
 export type ActiveForeignLang = Exclude<ForeignLanguageCode, 'none'>;
 
@@ -27,6 +28,13 @@ export interface CaseTranslationPack {
   totalMeasureCount: number;
   /** True when at least one measure has no verified 1:1 translation (inline-edited, added, or unique KOSHA text). */
   hasPartialOrSkippedMeasures: boolean;
+  /** Pre-verified 2-rule equipment core safety supplement when `matchedMeasureCount === 0` (unique KOSHA sentences). */
+  fallbackCoreRules: Array<{ ko: string; translated: string }>;
+  /** True when either 1:1 measure translations OR equipment core safety fallback rules are actually rendered. */
+  hasRenderedMeasureTranslations: boolean;
+  /** 1:1 matched translation per `tbm_checklist[i]`, or `null` if unmatched. */
+  tbm: Array<string | null>;
+  matchedTbmCount: number;
 }
 
 type Lang6Tuple = readonly [
@@ -2384,6 +2392,7 @@ const SLOGAN_ENTRIES: ReadonlyArray<readonly [string, Lang6Tuple]> = [
 
 const MEASURE_TRANSLATION_MAP = buildLookupMap(MEASURE_ENTRIES);
 const SLOGAN_TRANSLATION_MAP = buildLookupMap(SLOGAN_ENTRIES);
+const TBM_TRANSLATION_MAP = buildLookupMap(STANDARD_TBM_I18N);
 
 /**
  * Seasonal 1-line warning translations (Zero API).
@@ -2458,6 +2467,18 @@ export function translateSloganVerbatim(
   return tuple[LANG_INDEX[lang]] ?? null;
 }
 
+export function translateTbmVerbatim(
+  koTbm: string,
+  lang: ForeignLanguageCode
+): string | null {
+  if (lang === 'none') return null;
+  const key = normalizeKoKey(koTbm);
+  if (!key) return null;
+  const tuple = TBM_TRANSLATION_MAP.get(key);
+  if (!tuple) return null;
+  return tuple[LANG_INDEX[lang]] ?? null;
+}
+
 export function getCaseTranslations(
   accidentCase: AccidentCase,
   lang: ForeignLanguageCode
@@ -2468,6 +2489,13 @@ export function getCaseTranslations(
   const matchedMeasureCount = measures.filter((t): t is string => Boolean(t)).length;
   const totalMeasureCount = koMeasures.length;
   const slogan = translateSloganVerbatim(accidentCase.worker_slogan || '', lang);
+  const fallbackCoreRules =
+    matchedMeasureCount === 0
+      ? getEquipGroupCoreRules(accidentCase.equip_group, lang)
+      : [];
+  const koTbm = accidentCase.tbm_checklist || [];
+  const tbm = koTbm.map((item) => translateTbmVerbatim(item, lang));
+  const matchedTbmCount = tbm.filter((t): t is string => Boolean(t)).length;
 
   return {
     slogan,
@@ -2475,6 +2503,10 @@ export function getCaseTranslations(
     matchedMeasureCount,
     totalMeasureCount,
     hasPartialOrSkippedMeasures: totalMeasureCount > 0 && matchedMeasureCount < totalMeasureCount,
+    fallbackCoreRules,
+    hasRenderedMeasureTranslations: matchedMeasureCount > 0 || fallbackCoreRules.length > 0,
+    tbm,
+    matchedTbmCount,
   };
 }
 

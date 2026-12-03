@@ -113,7 +113,7 @@ export const scenario11ResponsiveMobile = {
       '모바일 편집 시트「5분 TBM」탭 전환 정상'
     );
 
-    await editSheet.getByRole('button', { name: /원문 복원|표준 복원/ }).click();
+    await editSheet.getByRole('button', { name: /원문 복원|권고안 복원|가이드 복원|표준 복원/ }).click();
     await page.waitForTimeout(150);
     await editSheet.getByRole('button', { name: '완료' }).click();
     await page.waitForTimeout(200);

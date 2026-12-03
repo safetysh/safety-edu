@@ -1,9 +1,7 @@
 import { waitFontsReady } from '../lib/monitors.mjs';
 
 async function getActiveCaseCode(page) {
-  const txt = await page.locator('main').first().innerText();
-  const m = txt.match(/사례코드:\s*([A-Z0-9-]+)/);
-  return m ? m[1] : '';
+  return (await page.locator('main').first().getAttribute('data-active-case-id')) || '';
 }
 
 export const scenario02IndustrySourceWorktype = {
