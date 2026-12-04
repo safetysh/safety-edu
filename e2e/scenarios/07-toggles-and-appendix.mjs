@@ -43,14 +43,17 @@ export const scenario07TogglesAndAppendix = {
     await toggleSwitchByLabel(aside, '유사공정 교차사례 포함');
     const noCrossText = await opsSheet.innerText();
     api.assert(
-      noCrossText.includes('단독사례 집중 모드'),
-      '유사공정 교차사례 OFF 시 03 섹션「단독사례 집중 모드」전환'
+      !noCrossText.includes('03. 유사 공정 주의 사례') &&
+        !noCrossText.includes('현장 위험예지(KYT) 핵심 확인') &&
+        noCrossText.includes('03. 작업 전 5분 TBM 현장 실전 점검표'),
+      '유사공정 교차사례 OFF 시 유사공정·중복 KYT 제거 및 TBM 점검표 03번 자동 재번호'
     );
     await toggleSwitchByLabel(aside, '유사공정 교차사례 포함');
     const withCrossText = await opsSheet.innerText();
     api.assert(
-      withCrossText.includes('03. 유사 공정 주의 사례'),
-      '유사공정 교차사례 ON 복원 시 타 업종 유사 사례 카드 복구'
+      withCrossText.includes('03. 유사 공정 주의 사례') &&
+        withCrossText.includes('04. 작업 전 5분 TBM 현장 실전 점검표'),
+      '유사공정 교차사례 ON 복원 시 타 업종 유사 사례 카드 및 04번 TBM 복구'
     );
 
     api.step('스위치 4: 1면 법령·지침 요약 표기 OFF -> ON');
