@@ -21,12 +21,14 @@ import {
   FileText,
   Link2,
   WifiOff,
+  ClipboardList,
 } from 'lucide-react';
 import { SEED_ACCIDENT_CASES } from './data/seedCases';
 import {
   AccidentCase,
   CaseEditableOverride,
   CustomSiteInfo,
+  EducationHistoryRecord,
   GeneratedMaterial,
   INDUSTRY_WORK_TYPES,
   IndustryType,
@@ -74,6 +76,11 @@ import { OpsSheetView } from './components/OpsSheetView';
 import { OpsReferenceSheetView } from './components/OpsReferenceSheetView';
 import { TbmEvidenceSheetView } from './components/TbmEvidenceSheetView';
 import { WeeklyPackageModal } from './components/WeeklyPackageModal';
+import {
+  EducationConfirmBar,
+  EducationConfirmPayload,
+} from './components/EducationConfirmBar';
+import { EducationHistoryModal } from './components/EducationHistoryModal';
 import { LegalReferenceDrawer } from './components/LegalReferenceDrawer';
 import { SlideDeckView } from './components/SlideDeckView';
 import { CardNewsView } from './components/CardNewsView';
@@ -82,6 +89,22 @@ import { MobileEditSheet } from './components/MobileEditSheet';
 import { ImageShareFallbackModal } from './components/ImageShareFallbackModal';
 import { buildDeepLinkUrl, parseDeepLinkParams } from './utils/deepLink';
 import { WeeklyPackageDayItem, buildWeeklyTbmPackage } from './utils/weeklyPackage';
+import {
+  LinkedFolderInfo,
+  disconnectLinkedFolder,
+  generateHistoryRecordId,
+  getLinkedFolderInfo,
+  isFolderSyncSupported,
+  loadLocalEducationHistory,
+  mergeHistoryRecords,
+  normalizeSiteKey,
+  parseImportedHistoryJson,
+  pickAndLinkHistoryFolder,
+  saveLocalEducationHistory,
+  sortHistoryRecords,
+  syncAllFilesFromLinkedFolder,
+  syncSiteFileToLinkedFolder,
+} from './utils/educationHistory';
 import {
   CapturedPngAsset,
   captureNodeAsPngResult,
@@ -162,6 +185,21 @@ export default function App() {
   const [weeklySeed, setWeeklySeed] = useState<number>(0);
   const [weeklyPrintDays, setWeeklyPrintDays] = useState<WeeklyPackageDayItem[] | null>(null);
 
+  // Dedicated-PC Education Completion History & Linked Folder state (zero external DB writes)
+  const [educationRecords, setEducationRecords] = useState<EducationHistoryRecord[]>([]);
+  const [historyDeletedIds, setHistoryDeletedIds] = useState<string[]>([]);
+  const [folderSiteNames, setFolderSiteNames] = useState<string[]>([]);
+  const [linkedFolder, setLinkedFolder] = useState<LinkedFolderInfo>(() => ({
+    supported: isFolderSyncSupported(),
+    connected: false,
+    dirName: '',
+    permission: 'none',
+  }));
+  const [confirmBarOpen, setConfirmBarOpen] = useState<boolean>(false);
+  const [historyModalOpen, setHistoryModalOpen] = useState<boolean>(false);
+  const [isSavingEducation, setIsSavingEducation] = useState<boolean>(false);
+  const [isSyncingFolder, setIsSyncingFolder] = useState<boolean>(false);
+
   // Memory-only TBM field evidence photos (2 slots, never persisted or uploaded)
   const [evidencePhotos, setEvidencePhotos] = useState<[string | null, string | null]>([
     null,
@@ -225,6 +263,36 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const pendingDeepLinkCaseIdRef = useRef<string | null>(initialDeepLink.caseId ?? null);
   const deepLinkAllShardsRequestedRef = useRef<boolean>(false);
+
+  // Hydrate local IndexedDB education history & linked PC folder status once on mount
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [localData, folderInfo] = await Promise.all([
+        loadLocalEducationHistory(),
+        getLinkedFolderInfo(),
+      ]);
+      if (cancelled) return;
+      setEducationRecords(localData.records);
+      setHistoryDeletedIds(localData.deletedIds);
+      setLinkedFolder(folderInfo);
+
+      if (folderInfo.connected && folderInfo.permission === 'granted') {
+        const synced = await syncAllFilesFromLinkedFolder(
+          localData.records,
+          localData.deletedIds,
+          false
+        );
+        if (cancelled || !synced.synced) return;
+        setEducationRecords(synced.records);
+        setHistoryDeletedIds(synced.deletedIds);
+        setFolderSiteNames(synced.folderSiteNames);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1543,6 +1611,291 @@ export default function App() {
     });
   }, [weeklyDays]);
 
+  const knownSiteNames = useMemo(() => {
+    const set = new Set<string>();
+    const cur = normalizeSiteKey(siteInfo.siteName);
+    if (cur) set.add(cur);
+    for (const s of folderSiteNames) {
+      const n = normalizeSiteKey(s);
+      if (n) set.add(n);
+    }
+    for (const r of educationRecords) {
+      const n = normalizeSiteKey(r.site_name);
+      if (n) set.add(n);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ko'));
+  }, [siteInfo.siteName, folderSiteNames, educationRecords]);
+
+  const handleLinkHistoryFolder = useCallback(async () => {
+    setIsSyncingFolder(true);
+    try {
+      const res = await pickAndLinkHistoryFolder(educationRecords, historyDeletedIds);
+      if (res.cancelled) return;
+      if (res.error) {
+        showToast('error', res.error);
+        return;
+      }
+      if (res.records && res.deletedIds) {
+        setEducationRecords(res.records);
+        setHistoryDeletedIds(res.deletedIds);
+      }
+      if (res.folderSiteNames) {
+        setFolderSiteNames(res.folderSiteNames);
+      }
+      const nextInfo = await getLinkedFolderInfo();
+      setLinkedFolder(nextInfo);
+      showToast(
+        'success',
+        `저장 폴더(${res.dirName})를 연결했습니다. 확정 저장 시 {현장명}_안전교육이력.json이 자동 병합 저장됩니다.`
+      );
+    } finally {
+      setIsSyncingFolder(false);
+    }
+  }, [educationRecords, historyDeletedIds, showToast]);
+
+  const handleSyncHistoryFolder = useCallback(async () => {
+    setIsSyncingFolder(true);
+    try {
+      const synced = await syncAllFilesFromLinkedFolder(educationRecords, historyDeletedIds, true);
+      const nextInfo = await getLinkedFolderInfo();
+      setLinkedFolder(nextInfo);
+      if (!synced.synced) {
+        showToast(
+          'error',
+          synced.permissionNeeded
+            ? '폴더 읽기·쓰기 권한이 필요합니다. 다시 눌러 권한을 허용해 주세요.'
+            : '연결된 폴더와 동기화하지 못했습니다.'
+        );
+        return;
+      }
+      setEducationRecords(synced.records);
+      setHistoryDeletedIds(synced.deletedIds);
+      setFolderSiteNames(synced.folderSiteNames);
+      showToast(
+        'success',
+        `폴더(${synced.dirName})와 이력을 동기화했습니다. (총 ${synced.records.length.toLocaleString('ko-KR')}건)`
+      );
+    } finally {
+      setIsSyncingFolder(false);
+    }
+  }, [educationRecords, historyDeletedIds, showToast]);
+
+  const handleDisconnectHistoryFolder = useCallback(async () => {
+    await disconnectLinkedFolder();
+    const nextInfo = await getLinkedFolderInfo();
+    setLinkedFolder(nextInfo);
+    setFolderSiteNames([]);
+    showToast('success', '저장 폴더 연결을 해제했습니다. (기존 폴더 파일과 브라우저 이력은 그대로 유지됩니다)');
+  }, [showToast]);
+
+  const handleConfirmEducationSave = useCallback(
+    async (payload: EducationConfirmPayload) => {
+      if (isSavingEducation) return;
+      setIsSavingEducation(true);
+      try {
+        const c = effectiveMaterial.primaryCase;
+        const newRecord: EducationHistoryRecord = {
+          schema_version: 1,
+          record_id: generateHistoryRecordId(),
+          recorded_at: new Date().toISOString(),
+          site_name: payload.siteName,
+          education_date: payload.educationDate,
+          instructor_name: payload.instructorName,
+          attendee_count: payload.attendeeCount,
+          notes: payload.notes,
+          case_id: c.id,
+          case_title: c.title,
+          industry: c.industry,
+          work_type: effectiveMaterial.selectedWorkType,
+          equipment: c.equipment,
+          hazard_type: c.hazard_type,
+          output_format: outputFormat,
+          foreign_language: siteInfo.foreignLanguage,
+          is_custom_edited: Boolean(effectiveMaterial.isCustomEdited),
+          custom_measures: effectiveMaterial.isMeasuresEdited
+            ? [...c.preventive_measures]
+            : undefined,
+          custom_tbm: effectiveMaterial.isTbmEdited ? [...c.tbm_checklist] : undefined,
+        };
+
+        // Sync confirmed site/date/instructor metadata back to siteInfo for seamless repeat use
+        setSiteInfo((prev) => ({
+          ...prev,
+          siteName: payload.siteName,
+          educationDate: payload.educationDate,
+          instructorName: payload.instructorName || prev.instructorName,
+        }));
+
+        const nextRecords = sortHistoryRecords([newRecord, ...educationRecords]);
+        await saveLocalEducationHistory(nextRecords, historyDeletedIds);
+        setEducationRecords(nextRecords);
+
+        // If a PC/company drive folder is linked, perform Read-Merge-Write on {siteName}_안전교육이력.json
+        if (linkedFolder.connected) {
+          const syncRes = await syncSiteFileToLinkedFolder(
+            payload.siteName,
+            nextRecords,
+            historyDeletedIds,
+            true
+          );
+          const nextInfo = await getLinkedFolderInfo();
+          setLinkedFolder(nextInfo);
+          if (syncRes.synced) {
+            setEducationRecords(syncRes.records);
+            setHistoryDeletedIds(syncRes.deletedIds);
+            setConfirmBarOpen(false);
+            showToast(
+              'success',
+              `교육 실시 완료를 확정하고 폴더에 자동 병합 저장했습니다: ${syncRes.fileName}`
+            );
+            return;
+          }
+          setConfirmBarOpen(false);
+          showToast(
+            'success',
+            syncRes.reason === 'permission_needed'
+              ? '교육 실시 기록을 PC 브라우저에 저장했습니다. (이력 대장에서 폴더 동기화를 눌러 폴더에 반영하세요)'
+              : '교육 실시 기록을 PC 브라우저에 저장했습니다. (연결 폴더 쓰기 실패 — JSON 백업 이용 가능)'
+          );
+          return;
+        }
+
+        setConfirmBarOpen(false);
+        showToast(
+          'success',
+          `${payload.siteName} (${payload.educationDate}) 교육 실시 완료가 기록되었습니다.`
+        );
+      } finally {
+        setIsSavingEducation(false);
+      }
+    },
+    [
+      isSavingEducation,
+      effectiveMaterial,
+      outputFormat,
+      siteInfo.foreignLanguage,
+      educationRecords,
+      historyDeletedIds,
+      linkedFolder.connected,
+      showToast,
+    ]
+  );
+
+  const handleDeleteHistoryRecord = useCallback(
+    async (record: EducationHistoryRecord) => {
+      const nextRecords = educationRecords.filter((r) => r.record_id !== record.record_id);
+      const nextDeleted = Array.from(new Set([...historyDeletedIds, record.record_id]));
+      await saveLocalEducationHistory(nextRecords, nextDeleted);
+      setEducationRecords(nextRecords);
+      setHistoryDeletedIds(nextDeleted);
+
+      if (linkedFolder.connected) {
+        const syncRes = await syncSiteFileToLinkedFolder(
+          record.site_name,
+          nextRecords,
+          nextDeleted,
+          true
+        );
+        if (syncRes.synced) {
+          setEducationRecords(syncRes.records);
+          setHistoryDeletedIds(syncRes.deletedIds);
+        }
+      }
+      showToast('success', `${record.education_date} (${record.site_name}) 교육 기록을 삭제했습니다.`);
+    },
+    [educationRecords, historyDeletedIds, linkedFolder.connected, showToast]
+  );
+
+  const handleImportHistoryJsonFile = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text();
+        const parsed = parseImportedHistoryJson(text);
+        if (parsed.error) {
+          showToast('error', parsed.error);
+          return;
+        }
+        const merged = mergeHistoryRecords(
+          educationRecords,
+          historyDeletedIds,
+          parsed.records,
+          parsed.deletedIds
+        );
+        await saveLocalEducationHistory(merged.records, merged.deletedIds);
+        setEducationRecords(merged.records);
+        setHistoryDeletedIds(merged.deletedIds);
+        showToast(
+          'success',
+          `JSON 이력(${parsed.records.length}건)을 중복 없이 병합했습니다. (누적 ${merged.records.length}건)`
+        );
+      } catch {
+        showToast('error', 'JSON 파일을 불러오는 중 오류가 발생했습니다.');
+      }
+    },
+    [educationRecords, historyDeletedIds, showToast]
+  );
+
+  const handleRestoreHistoryRecord = useCallback(
+    async (record: EducationHistoryRecord) => {
+      let pool = liveStateRef.current.casesDb;
+      let target = pool.find((item) => item.id === record.case_id);
+      if (!target) {
+        await ensureAllShardsLoaded();
+        pool = getCachedCasesSnapshot(liveStateRef.current.customCases);
+        liveStateRef.current.casesDb = pool;
+        setCasesDb(pool);
+        target = pool.find((item) => item.id === record.case_id);
+      }
+
+      setHistoryModalOpen(false);
+      setSiteInfo((prev) => ({
+        ...prev,
+        siteName: record.site_name,
+        educationDate: record.education_date,
+        instructorName: record.instructor_name || prev.instructorName,
+        foreignLanguage: record.foreign_language,
+      }));
+      setOutputFormat(record.output_format);
+      setActiveSlide(0);
+
+      if (record.is_custom_edited && (record.custom_measures || record.custom_tbm)) {
+        setCaseEditsMap((prev) => ({
+          ...prev,
+          [record.case_id]: {
+            ...(record.custom_measures ? { preventive_measures: record.custom_measures } : {}),
+            ...(record.custom_tbm ? { tbm_checklist: record.custom_tbm } : {}),
+          },
+        }));
+      }
+
+      if (target) {
+        setIndustry(target.industry);
+        setPinnedCaseId(target.id);
+        runGeneration({
+          db: pool,
+          industry: target.industry,
+          workType: 'ALL',
+          taxonomyFilter: EMPTY_TAXONOMY_FILTER,
+          pinnedCaseId: target.id,
+          isRegenerate: false,
+        });
+        if (isMobileViewport) {
+          setMobileTab('preview');
+        }
+        showToast(
+          'success',
+          `${record.education_date} (${record.site_name}) 교육 자료를 화면에 복원했습니다.`
+        );
+      } else {
+        showToast(
+          'error',
+          '해당 과거 사례 코드를 현재 DB에서 찾지 못했습니다. (메타정보만 복원됨)'
+        );
+      }
+    },
+    [ensureAllShardsLoaded, isMobileViewport, runGeneration, showToast]
+  );
+
   const handlePrintPdf = () => {
     window.print();
   };
@@ -1570,6 +1923,8 @@ export default function App() {
     mobileEditSheet.open ||
     legalDrawerOpen ||
     weeklyModalOpen ||
+    historyModalOpen ||
+    (isMobileViewport && confirmBarOpen) ||
     Boolean(fallbackImageState) ||
     fullOverviewModalOpen ||
     Boolean(pendingCaseSwitch);
@@ -1884,8 +2239,6 @@ export default function App() {
                 <>
                   <span className="hidden 2xl:inline text-slate-300" aria-hidden="true">·</span>
                   <span className="hidden 2xl:inline text-slate-500">대책·점검표 클릭 시 현장 맞춤 편집 가능</span>
-                  <span className="inline 2xl:hidden text-slate-300" aria-hidden="true">·</span>
-                  <span className="inline 2xl:hidden text-slate-500">대책·점검표 클릭 편집</span>
                 </>
               )}
               {activeSeason.id !== 'always' && (
@@ -1904,12 +2257,37 @@ export default function App() {
               )}
             </div>
 
-            <div className="flex items-center gap-2 text-[12px] shrink-0">
+            <div className="flex items-center gap-1.5 text-[12px] shrink-0">
               {siteInfo.showAdminMeta && (
-                <span className="text-slate-500 tabular-nums">
+                <span className="text-slate-500 tabular-nums mr-1">
                   사례코드: <strong className="text-slate-800">{effectiveMaterial.primaryCase.id}</strong> ({effectiveMaterial.primaryCase.hazard_type})
                 </span>
               )}
+              <button
+                type="button"
+                data-export-hide="true"
+                aria-expanded={confirmBarOpen}
+                onClick={() => setConfirmBarOpen((prev) => !prev)}
+                className={`no-print inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                  confirmBarOpen
+                    ? 'bg-emerald-900 text-white'
+                    : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                }`}
+              >
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>교육 실시 완료</span>
+              </button>
+              <button
+                type="button"
+                data-export-hide="true"
+                onClick={() => setHistoryModalOpen(true)}
+                className="no-print inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+              >
+                <ClipboardList className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                <span>
+                  이력 대장{educationRecords.length > 0 ? ` (${educationRecords.length})` : ''}
+                </span>
+              </button>
               <button
                 type="button"
                 data-export-hide="true"
@@ -1933,6 +2311,25 @@ export default function App() {
               </button>
             </div>
           </div>
+
+          {/* Non-blocking Desktop Inline Education Completion Bar (and Mobile Bottom Sheet) */}
+          <EducationConfirmBar
+            open={confirmBarOpen}
+            isMobileViewport={isMobileViewport}
+            material={effectiveMaterial}
+            siteInfo={siteInfo}
+            knownSiteNames={knownSiteNames}
+            existingRecords={educationRecords}
+            linkedFolder={linkedFolder}
+            isSaving={isSavingEducation}
+            onClose={() => setConfirmBarOpen(false)}
+            onLinkFolder={() => {
+              void handleLinkHistoryFolder();
+            }}
+            onConfirmSave={(payload) => {
+              void handleConfirmEducationSave(payload);
+            }}
+          />
 
           {/* Desktop Inline Notification Toast (>=1024px) */}
           {toast && (
@@ -1983,7 +2380,23 @@ export default function App() {
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setConfirmBarOpen(true)}
+                  className="min-h-[34px] px-2.5 rounded-md bg-emerald-700 active:bg-emerald-800 text-white text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3 h-3 shrink-0" />
+                  <span>실시 완료</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHistoryModalOpen(true)}
+                  className="min-h-[34px] px-2 rounded-md border border-slate-300 bg-white active:bg-slate-100 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer tabular-nums"
+                >
+                  <ClipboardList className="w-3 h-3 shrink-0" />
+                  <span>이력{educationRecords.length > 0 ? `(${educationRecords.length})` : ''}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -2351,6 +2764,35 @@ export default function App() {
         onShuffle={handleShuffleWeekly}
         onOpenDayCase={handleOpenWeeklyDay}
         onPrintWeekly={handlePrintWeekly}
+        onNotify={showToast}
+      />
+
+      {/* Dedicated-PC Site-based Education History Ledger Modal */}
+      <EducationHistoryModal
+        open={historyModalOpen}
+        records={educationRecords}
+        deletedIds={historyDeletedIds}
+        linkedFolder={linkedFolder}
+        isSyncingFolder={isSyncingFolder}
+        onClose={() => setHistoryModalOpen(false)}
+        onLinkFolder={() => {
+          void handleLinkHistoryFolder();
+        }}
+        onSyncFolder={() => {
+          void handleSyncHistoryFolder();
+        }}
+        onDisconnectFolder={() => {
+          void handleDisconnectHistoryFolder();
+        }}
+        onRestoreRecord={(rec) => {
+          void handleRestoreHistoryRecord(rec);
+        }}
+        onDeleteRecord={(rec) => {
+          void handleDeleteHistoryRecord(rec);
+        }}
+        onImportHistoryJsonFile={(file) => {
+          void handleImportHistoryJsonFile(file);
+        }}
         onNotify={showToast}
       />
 

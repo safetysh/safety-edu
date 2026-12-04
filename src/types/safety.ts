@@ -568,3 +568,46 @@ export const SAFETY_THEMES: Record<SafetyThemeId, SafetyThemeConfig> = {
     pptxAccent: '2563EB',
   },
 };
+
+/**
+ * Phase 1 Education Completion Record (stored exclusively on user PC / linked company drive).
+ * Forward-compatible schema_version: 1 with reserved optional fields for Phase 2
+ * (5분 TBM / 정기교육 / 특별교육, 교육시간, 증빙보유 체크 등).
+ */
+export interface EducationHistoryRecord {
+  schema_version: 1;
+  record_id: string;
+  recorded_at: string;
+  site_name: string;
+  education_date: string;
+  instructor_name: string;
+  attendee_count: number | null;
+  notes: string;
+  case_id: string;
+  case_title: string;
+  industry: IndustryType;
+  work_type: string;
+  equipment: string;
+  hazard_type: HazardType;
+  output_format: OutputFormat;
+  foreign_language: ForeignLanguageCode;
+  is_custom_edited: boolean;
+  custom_measures?: string[];
+  custom_tbm?: string[];
+  // Reserved optional fields for Phase 2 enhancement
+  education_type?: 'tbm' | 'regular' | 'special';
+  education_time?: string;
+  evidence_flags?: {
+    has_sign_sheet?: boolean;
+    has_photos?: boolean;
+  };
+}
+
+export interface SiteEducationHistoryFile {
+  schema_version: 1;
+  site_name: string;
+  updated_at: string;
+  records: EducationHistoryRecord[];
+  deleted_ids: string[];
+}
+

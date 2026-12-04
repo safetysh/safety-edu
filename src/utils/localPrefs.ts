@@ -80,13 +80,14 @@ export function loadPersistedSitePrefs(todayDate: string): CustomSiteInfo {
         typeof parsed.logoFileName === 'string' ? parsed.logoFileName : defaults.logoFileName,
       showTbmSignTable: Boolean(parsed.showTbmSignTable),
       tbmSignSlots: parsed.tbmSignSlots === 4 ? 4 : 10,
-      showEvidenceSheet: Boolean(parsed.showEvidenceSheet),
+      // Always open on a compact single-page OPS sheet (deep-link ?p2=1 / ?ev=1 still overrides in App.tsx)
+      showEvidenceSheet: false,
       inkSaverMode: Boolean(parsed.inkSaverMode),
       showPage1LegalSummary:
         typeof parsed.showPage1LegalSummary === 'boolean'
           ? parsed.showPage1LegalSummary
           : defaults.showPage1LegalSummary,
-      showPage2Appendix: Boolean(parsed.showPage2Appendix),
+      showPage2Appendix: false,
       appendixSections: {
         laws:
           typeof parsed.appendixSections?.laws === 'boolean'
