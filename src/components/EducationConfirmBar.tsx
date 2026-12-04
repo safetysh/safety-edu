@@ -9,7 +9,9 @@ import {
 } from 'lucide-react';
 import {
   CustomSiteInfo,
+  EDUCATION_TYPE_LABELS,
   EducationHistoryRecord,
+  EducationType,
   GeneratedMaterial,
 } from '../types/safety';
 import { LinkedFolderInfo, normalizeSiteKey } from '../utils/educationHistory';
@@ -17,8 +19,12 @@ import { LinkedFolderInfo, normalizeSiteKey } from '../utils/educationHistory';
 export interface EducationConfirmPayload {
   siteName: string;
   educationDate: string;
+  educationType: EducationType;
+  educationTime: string;
   instructorName: string;
   attendeeCount: number | null;
+  hasSignSheet: boolean;
+  hasPhotos: boolean;
   notes: string;
 }
 
@@ -27,6 +33,7 @@ interface EducationConfirmBarProps {
   isMobileViewport: boolean;
   material: GeneratedMaterial;
   siteInfo: CustomSiteInfo;
+  hasEvidencePhotos: boolean;
   knownSiteNames: string[];
   existingRecords: EducationHistoryRecord[];
   linkedFolder: LinkedFolderInfo;
@@ -36,11 +43,14 @@ interface EducationConfirmBarProps {
   onConfirmSave: (payload: EducationConfirmPayload) => void;
 }
 
+const EDUCATION_TYPE_OPTIONS: EducationType[] = ['tbm', 'regular', 'special'];
+
 export const EducationConfirmBar: React.FC<EducationConfirmBarProps> = ({
   open,
   isMobileViewport,
   material,
   siteInfo,
+  hasEvidencePhotos,
   knownSiteNames,
   existingRecords,
   linkedFolder,
@@ -51,8 +61,12 @@ export const EducationConfirmBar: React.FC<EducationConfirmBarProps> = ({
 }) => {
   const [siteName, setSiteName] = useState(siteInfo.siteName);
   const [educationDate, setEducationDate] = useState(siteInfo.educationDate);
+  const [educationType, setEducationType] = useState<EducationType>('tbm');
+  const [educationTime, setEducationTime] = useState('');
   const [instructorName, setInstructorName] = useState(siteInfo.instructorName);
   const [attendeeText, setAttendeeText] = useState('');
+  const [hasSignSheet, setHasSignSheet] = useState(false);
+  const [hasPhotos, setHasPhotos] = useState(false);
   const [notes, setNotes] = useState('');
   const [validationError, setValidationError] = useState('');
 
@@ -78,11 +92,23 @@ export const EducationConfirmBar: React.FC<EducationConfirmBarProps> = ({
     if (!open) return;
     setSiteName(siteInfo.siteName);
     setEducationDate(siteInfo.educationDate);
+    setEducationType('tbm');
+    setEducationTime('');
     setInstructorName(siteInfo.instructorName);
     setAttendeeText('');
+    setHasSignSheet(Boolean(siteInfo.showTbmSignTable || siteInfo.showEvidenceSheet));
+    setHasPhotos(hasEvidencePhotos);
     setNotes('');
     setValidationError('');
-  }, [open, siteInfo.siteName, siteInfo.educationDate, siteInfo.instructorName]);
+  }, [
+    open,
+    siteInfo.siteName,
+    siteInfo.educationDate,
+    siteInfo.instructorName,
+    siteInfo.showTbmSignTable,
+    siteInfo.showEvidenceSheet,
+    hasEvidencePhotos,
+  ]);
 
   useEffect(() => {
     if (!open) return;
@@ -122,8 +148,12 @@ export const EducationConfirmBar: React.FC<EducationConfirmBarProps> = ({
     onConfirmSave({
       siteName: cleanedSite,
       educationDate: cleanedDate,
+      educationType,
+      educationTime: educationTime.trim(),
       instructorName: instructorName.trim(),
       attendeeCount,
+      hasSignSheet,
+      hasPhotos,
       notes: notes.trim(),
     });
   };
@@ -151,7 +181,76 @@ export const EducationConfirmBar: React.FC<EducationConfirmBarProps> = ({
         </div>
       )}
 
-      {/* 5 Compact Inputs: 현장명/사업장명, 교육일자, 강사명, 참석인원, 비고 */}
+      {/* Row 1: 실시형태 (Segmented) + 교육시간 + 증빙보유 체크 */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-[11.5px] font-bold text-slate-700 shrink-0">실시형태</span>
+          <div
+            role="radiogroup"
+            aria-label="교육 실시형태 선택"
+            className="inline-flex p-0.5 rounded-lg bg-slate-200/80 border border-slate-300/70"
+          >
+            {EDUCATION_TYPE_OPTIONS.map((typeId) => (
+              <button
+                key={typeId}
+                type="button"
+                role="radio"
+                aria-checked={educationType === typeId}
+                onClick={() => setEducationType(typeId)}
+                className={`min-h-[30px] px-2.5 rounded-md text-[11.5px] font-bold transition-[color,background-color,box-shadow] cursor-pointer whitespace-nowrap ${
+                  educationType === typeId
+                    ? 'bg-slate-900 text-white shadow-2xs'
+                    : 'text-slate-700 hover:text-slate-950'
+                }`}
+              >
+                {EDUCATION_TYPE_LABELS[typeId]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-3 flex-wrap text-[12px]">
+          <div className="flex items-center gap-1.5">
+            <label
+              htmlFor="edu-confirm-time"
+              className="text-[11.5px] font-bold text-slate-700 shrink-0"
+            >
+              시간 <span className="text-slate-400 font-normal">(선택)</span>
+            </label>
+            <input
+              id="edu-confirm-time"
+              type="text"
+              value={educationTime}
+              onChange={(e) => setEducationTime(e.target.value)}
+              placeholder="07:30~07:40"
+              className="w-[122px] min-h-[34px] lg:min-h-[30px] rounded-md border border-slate-300 bg-white px-2 py-1 text-base lg:text-[12px] text-slate-900 tabular-nums placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-700"
+            />
+          </div>
+
+          <div className="flex items-center gap-3 text-[11.5px] font-semibold text-slate-800">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={hasSignSheet}
+                onChange={(e) => setHasSignSheet(e.target.checked)}
+                className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-700 cursor-pointer"
+              />
+              <span>서명부 보유</span>
+            </label>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={hasPhotos}
+                onChange={(e) => setHasPhotos(e.target.checked)}
+                className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-700 cursor-pointer"
+              />
+              <span>현장사진 보유</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      {/* Row 2: 5 Compact Inputs: 현장명/사업장명, 교육일자, 강사명, 참석인원, 비고 */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2">
         <div className="lg:col-span-3">
           <label
@@ -250,7 +349,7 @@ export const EducationConfirmBar: React.FC<EducationConfirmBarProps> = ({
         </div>
       </div>
 
-      {/* Quick Existing Site Selection Row (if previously saved sites exist) */}
+      {/* Quick Existing Site Selection Row */}
       {knownSiteNames.length > 0 && (
         <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
           <span className="text-slate-500 font-semibold shrink-0">기존 등록 현장:</span>
@@ -330,7 +429,7 @@ export const EducationConfirmBar: React.FC<EducationConfirmBarProps> = ({
     </form>
   );
 
-  // Mobile (<1024px): compact bottom sheet with active case summary at top so user verifies what was taught
+  // Mobile (<1024px): compact bottom sheet with active case summary at top
   if (isMobileViewport) {
     return (
       <div
@@ -343,7 +442,7 @@ export const EducationConfirmBar: React.FC<EducationConfirmBarProps> = ({
           aria-modal="true"
           aria-label="교육 실시 완료 확정 저장"
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-h-[84dvh] bg-white rounded-t-2xl shadow-2xl border-t border-slate-200 flex flex-col overflow-hidden"
+          className="w-full max-h-[86dvh] bg-white rounded-t-2xl shadow-2xl border-t border-slate-200 flex flex-col overflow-hidden"
         >
           <div className="shrink-0 bg-emerald-900 text-white px-4 py-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -364,7 +463,6 @@ export const EducationConfirmBar: React.FC<EducationConfirmBarProps> = ({
             className="flex-1 overflow-y-auto p-4 space-y-3"
             style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
           >
-            {/* Active Material Verification Summary */}
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 space-y-0.5">
               <p className="text-[11px] font-semibold text-slate-500">
                 확정 대상 교육자료 · {c.industry} · {c.equipment} · {c.hazard_type}
@@ -382,7 +480,7 @@ export const EducationConfirmBar: React.FC<EducationConfirmBarProps> = ({
     );
   }
 
-  // Desktop (>=1024px): non-blocking inline bar directly above the A4 OPS sheet (zero visual obstruction)
+  // Desktop (>=1024px): non-blocking inline bar directly above the A4 OPS sheet
   return (
     <section
       data-export-hide="true"

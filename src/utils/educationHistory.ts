@@ -701,15 +701,32 @@ function escapeCsvCell(val: string | number | null | undefined): string {
   return s;
 }
 
+export function getEducationTypeLabel(type?: EducationHistoryRecord['education_type']): string {
+  if (type === 'regular') return '정기교육';
+  if (type === 'special') return '특별교육';
+  return '5분 TBM';
+}
+
+export function formatEvidenceSummary(flags?: EducationHistoryRecord['evidence_flags']): string {
+  if (!flags) return '-';
+  const parts: string[] = [];
+  if (flags.has_sign_sheet) parts.push('서명부');
+  if (flags.has_photos) parts.push('현장사진');
+  return parts.length > 0 ? parts.join(' · ') : '-';
+}
+
 export function downloadHistoryCsv(
   records: EducationHistoryRecord[],
   scopeSiteName: string
 ): string {
   const header = [
     '교육일자',
+    '교육시간',
+    '실시형태',
     '현장명/사업장명',
     '강사명',
     '참석인원',
+    '증빙보유',
     '교육 사례 제목',
     '업종',
     '기인물',
@@ -728,9 +745,12 @@ export function downloadHistoryCsv(
 
   const rows = sortHistoryRecords(records).map((r) => [
     r.education_date,
+    r.education_time || '-',
+    getEducationTypeLabel(r.education_type),
     r.site_name,
     r.instructor_name || '-',
     r.attendee_count !== null ? `${r.attendee_count}` : '-',
+    formatEvidenceSummary(r.evidence_flags),
     r.case_title,
     r.industry,
     r.equipment,

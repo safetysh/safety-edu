@@ -569,10 +569,17 @@ export const SAFETY_THEMES: Record<SafetyThemeId, SafetyThemeConfig> = {
   },
 };
 
+export type EducationType = 'tbm' | 'regular' | 'special';
+
+export const EDUCATION_TYPE_LABELS: Record<EducationType, string> = {
+  tbm: '5분 TBM',
+  regular: '정기교육',
+  special: '특별교육',
+};
+
 /**
- * Phase 1 Education Completion Record (stored exclusively on user PC / linked company drive).
- * Forward-compatible schema_version: 1 with reserved optional fields for Phase 2
- * (5분 TBM / 정기교육 / 특별교육, 교육시간, 증빙보유 체크 등).
+ * Education Completion Record (stored exclusively on user PC / linked company drive).
+ * Backward-compatible schema_version: 1 with Phase 2 session type, time, and evidence flags.
  */
 export interface EducationHistoryRecord {
   schema_version: 1;
@@ -594,8 +601,8 @@ export interface EducationHistoryRecord {
   is_custom_edited: boolean;
   custom_measures?: string[];
   custom_tbm?: string[];
-  // Reserved optional fields for Phase 2 enhancement
-  education_type?: 'tbm' | 'regular' | 'special';
+  // Phase 2 fields (optional for 100% backward compatibility with Phase 1 saved JSON files)
+  education_type?: EducationType;
   education_time?: string;
   evidence_flags?: {
     has_sign_sheet?: boolean;

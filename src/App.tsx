@@ -1,4 +1,4 @@
-import React, { startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   Image as ImageIcon,
@@ -73,22 +73,35 @@ import {
 } from './utils/localPrefs';
 import { ControlSidebar } from './components/ControlSidebar';
 import { OpsSheetView } from './components/OpsSheetView';
-import { OpsReferenceSheetView } from './components/OpsReferenceSheetView';
-import { TbmEvidenceSheetView } from './components/TbmEvidenceSheetView';
-import { WeeklyPackageModal } from './components/WeeklyPackageModal';
+import { SlideDeckView } from './components/SlideDeckView';
 import {
   EducationConfirmBar,
   EducationConfirmPayload,
 } from './components/EducationConfirmBar';
-import { EducationHistoryModal } from './components/EducationHistoryModal';
-import { LegalReferenceDrawer } from './components/LegalReferenceDrawer';
-import { SlideDeckView } from './components/SlideDeckView';
-import { CardNewsView } from './components/CardNewsView';
 import { ScaledDocumentFrame } from './components/ScaledDocumentFrame';
 import { MobileEditSheet } from './components/MobileEditSheet';
 import { ImageShareFallbackModal } from './components/ImageShareFallbackModal';
 import { buildDeepLinkUrl, parseDeepLinkParams } from './utils/deepLink';
 import { WeeklyPackageDayItem, buildWeeklyTbmPackage } from './utils/weeklyPackage';
+
+const OpsReferenceSheetView = lazy(() =>
+  import('./components/OpsReferenceSheetView').then((m) => ({ default: m.OpsReferenceSheetView }))
+);
+const TbmEvidenceSheetView = lazy(() =>
+  import('./components/TbmEvidenceSheetView').then((m) => ({ default: m.TbmEvidenceSheetView }))
+);
+const WeeklyPackageModal = lazy(() =>
+  import('./components/WeeklyPackageModal').then((m) => ({ default: m.WeeklyPackageModal }))
+);
+const EducationHistoryModal = lazy(() =>
+  import('./components/EducationHistoryModal').then((m) => ({ default: m.EducationHistoryModal }))
+);
+const LegalReferenceDrawer = lazy(() =>
+  import('./components/LegalReferenceDrawer').then((m) => ({ default: m.LegalReferenceDrawer }))
+);
+const CardNewsView = lazy(() =>
+  import('./components/CardNewsView').then((m) => ({ default: m.CardNewsView }))
+);
 import {
   LinkedFolderInfo,
   disconnectLinkedFolder,
@@ -1716,6 +1729,15 @@ export default function App() {
             ? [...c.preventive_measures]
             : undefined,
           custom_tbm: effectiveMaterial.isTbmEdited ? [...c.tbm_checklist] : undefined,
+          education_type: payload.educationType,
+          education_time: payload.educationTime || undefined,
+          evidence_flags:
+            payload.hasSignSheet || payload.hasPhotos
+              ? {
+                  has_sign_sheet: payload.hasSignSheet,
+                  has_photos: payload.hasPhotos,
+                }
+              : undefined,
         };
 
         // Sync confirmed site/date/instructor metadata back to siteInfo for seamless repeat use
@@ -1936,6 +1958,16 @@ export default function App() {
     outputFormat === 'ops' &&
     ((showPage2 && mobileOpsPage === 'page2') || (showEvidence && mobileOpsPage === 'evidence'));
   const isOfficialPrimary = isOfficialKoshaApiCase(effectiveMaterial.primaryCase);
+
+  const isCurrentCaseRecordedToday = useMemo(() => {
+    const activeId = effectiveMaterial.primaryCase.id;
+    const targetDate = siteInfo.educationDate;
+    const normSite = normalizeSiteKey(siteInfo.siteName);
+    return educationRecords.some((r) => {
+      if (r.case_id !== activeId || r.education_date !== targetDate) return false;
+      return normSite ? normalizeSiteKey(r.site_name) === normSite : true;
+    });
+  }, [educationRecords, effectiveMaterial.primaryCase.id, siteInfo.educationDate, siteInfo.siteName]);
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 text-slate-900">
@@ -2271,11 +2303,13 @@ export default function App() {
                 className={`no-print inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
                   confirmBarOpen
                     ? 'bg-emerald-900 text-white'
-                    : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                    : isCurrentCaseRecordedToday
+                      ? 'bg-emerald-50 hover:bg-emerald-100 border border-emerald-400 text-emerald-900'
+                      : 'bg-emerald-700 hover:bg-emerald-800 text-white'
                 }`}
               >
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                <span>교육 실시 완료</span>
+                <span>{isCurrentCaseRecordedToday ? '오늘 기록됨' : '교육 실시 완료'}</span>
               </button>
               <button
                 type="button"
@@ -2318,6 +2352,7 @@ export default function App() {
             isMobileViewport={isMobileViewport}
             material={effectiveMaterial}
             siteInfo={siteInfo}
+            hasEvidencePhotos={Boolean(evidencePhotos[0] || evidencePhotos[1])}
             knownSiteNames={knownSiteNames}
             existingRecords={educationRecords}
             linkedFolder={linkedFolder}
@@ -2360,12 +2395,12 @@ export default function App() {
             </div>
           )}
 
-          {/* Mobile/Tablet Non-Sticky Preview Controls (<1024px) */}
-          <div className="lg:hidden px-3 pt-2.5 pb-1 space-y-2">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+          {/* Mobile/Tablet Compact 2-Row Preview Controls (<1024px) */}
+          <div className="lg:hidden px-3 pt-2 pb-1 space-y-1.5">
+            <div className="flex items-center justify-between gap-1.5 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
                 <span
-                  className="px-2 py-0.5 rounded-sm text-[10.5px] font-extrabold text-white shrink-0"
+                  className="px-1.5 py-0.5 rounded-sm text-[10px] font-extrabold text-white shrink-0"
                   style={{ backgroundColor: sourceBrand.primaryHex }}
                 >
                   {sourceBrand.shortLabel}
@@ -2380,19 +2415,24 @@ export default function App() {
                   </span>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+
+              <div className="flex items-center gap-1 shrink-0">
                 <button
                   type="button"
                   onClick={() => setConfirmBarOpen(true)}
-                  className="min-h-[34px] px-2.5 rounded-md bg-emerald-700 active:bg-emerald-800 text-white text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  className={`min-h-[34px] px-2 rounded-md text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer whitespace-nowrap ${
+                    isCurrentCaseRecordedToday
+                      ? 'bg-emerald-50 border border-emerald-400 text-emerald-900 active:bg-emerald-100'
+                      : 'bg-emerald-700 active:bg-emerald-800 text-white'
+                  }`}
                 >
                   <CheckCircle2 className="w-3 h-3 shrink-0" />
-                  <span>실시 완료</span>
+                  <span>{isCurrentCaseRecordedToday ? '기록됨' : '실시 완료'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setHistoryModalOpen(true)}
-                  className="min-h-[34px] px-2 rounded-md border border-slate-300 bg-white active:bg-slate-100 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer tabular-nums"
+                  className="min-h-[34px] px-2 rounded-md border border-slate-300 bg-white active:bg-slate-100 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer tabular-nums whitespace-nowrap"
                 >
                   <ClipboardList className="w-3 h-3 shrink-0" />
                   <span>이력{educationRecords.length > 0 ? `(${educationRecords.length})` : ''}</span>
@@ -2402,39 +2442,23 @@ export default function App() {
                   onClick={() => {
                     void handleCopyShareLink();
                   }}
+                  title="현재 사례 공유 링크 복사"
                   aria-label="현재 사례 공유 링크 복사"
-                  className="min-h-[34px] px-2 rounded-md border border-slate-300 bg-white active:bg-slate-100 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  className="min-w-[34px] min-h-[34px] rounded-md border border-slate-300 bg-white active:bg-slate-100 text-slate-700 inline-flex items-center justify-center shrink-0 cursor-pointer"
                 >
-                  <Link2 className="w-3 h-3 shrink-0" />
-                  <span>링크</span>
+                  <Link2 className="w-3.5 h-3.5 shrink-0" />
                 </button>
-                {effectiveMaterial.isCustomEdited && (
-                  <button
-                    type="button"
-                    onClick={handleResetAllEditsForCurrentCase}
-                    className="min-h-[34px] px-2 rounded-md bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>
-                      {hasOfficialKoshaMeasures(effectiveMaterial.primaryCase)
-                        ? '공단 원문 복원'
-                        : isSifMatchedMeasures(effectiveMaterial.primaryCase)
-                          ? '공단 권고안 복원'
-                          : '표준 복원'}
-                    </span>
-                  </button>
-                )}
               </div>
             </div>
 
-            <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center justify-between gap-1.5 flex-wrap">
               {outputFormat === 'ops' ? (
                 showPage2 || showEvidence ? (
                   <div className="inline-flex items-center p-0.5 rounded-full bg-slate-200/90 border border-slate-300">
                     <button
                       type="button"
                       onClick={() => setMobileOpsPage('page1')}
-                      className={`min-h-[38px] ${
+                      className={`min-h-[36px] ${
                         showPage2 && showEvidence ? 'px-2.5' : 'px-3'
                       } rounded-full text-[12px] font-extrabold transition-[color,background-color,box-shadow] cursor-pointer whitespace-nowrap ${
                         mobileOpsPage === 'page1'
@@ -2448,7 +2472,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setMobileOpsPage('page2')}
-                        className={`min-h-[38px] ${
+                        className={`min-h-[36px] ${
                           showEvidence ? 'px-2.5' : 'px-3'
                         } rounded-full text-[12px] font-extrabold transition-[color,background-color,box-shadow] cursor-pointer whitespace-nowrap ${
                           mobileOpsPage === 'page2'
@@ -2463,7 +2487,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setMobileOpsPage('evidence')}
-                        className={`min-h-[38px] ${
+                        className={`min-h-[36px] ${
                           showPage2 ? 'px-2.5' : 'px-3'
                         } rounded-full text-[12px] font-extrabold transition-[color,background-color,box-shadow] cursor-pointer whitespace-nowrap ${
                           mobileOpsPage === 'evidence'
@@ -2486,14 +2510,31 @@ export default function App() {
                 </span>
               )}
 
-              <div className="flex items-center gap-1.5 ml-auto">
+              <div className="flex items-center gap-1.5 ml-auto flex-wrap">
+                {effectiveMaterial.isCustomEdited && (
+                  <button
+                    type="button"
+                    onClick={handleResetAllEditsForCurrentCase}
+                    className="min-h-[38px] px-2 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>
+                      {hasOfficialKoshaMeasures(effectiveMaterial.primaryCase)
+                        ? '공단 원문 복원'
+                        : isSifMatchedMeasures(effectiveMaterial.primaryCase)
+                          ? '공단 권고안 복원'
+                          : '표준 복원'}
+                    </span>
+                  </button>
+                )}
+
                 {outputFormat === 'ops' && (
                   <button
                     type="button"
                     onClick={() =>
                       setMobileZoomMode((prev) => (prev === 'fit' ? 'actual' : 'fit'))
                     }
-                    className="min-h-[40px] px-2.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-[12px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    className="min-h-[38px] px-2.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-[12px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
                   >
                     {mobileZoomMode === 'fit' ? (
                       <>
@@ -2512,7 +2553,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setMobileEditSheet({ open: true, tab: 'measures' })}
-                  className="min-h-[40px] px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[12px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  className="min-h-[38px] px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[12px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5 text-orange-400 shrink-0" />
                   <span>대책·TBM 편집</span>
@@ -2522,7 +2563,7 @@ export default function App() {
           </div>
 
           {/* Document Viewport */}
-          <div className="flex-1 overflow-y-auto px-3 py-2.5 lg:p-7 flex flex-col items-center">
+          <div className="flex-1 overflow-y-auto px-3 py-2 lg:p-7 flex flex-col items-center">
             {outputFormat === 'ops' ? (
               <div className="w-full flex flex-col items-center gap-4 lg:gap-6 pb-4 lg:pb-6">
                 <div className={mobileActiveNonPage1 ? 'hidden lg:block w-full' : 'w-full'}>
@@ -2564,15 +2605,17 @@ export default function App() {
                       zoomMode={isMobileViewport ? mobileZoomMode : 'fit'}
                       recalcTrigger={`${mobileTab}-${mobileOpsPage}-${mobileZoomMode}-${effectiveMaterial.primaryCase.id}-${siteInfo.showPage2Appendix}`}
                     >
-                      <OpsReferenceSheetView
-                        material={effectiveMaterial}
-                        siteInfo={siteInfo}
-                        legalRef={resolvedLegalRef}
-                        mediaI18nDb={mediaI18nDb}
-                        sheetRef={appendixSheetRef}
-                        onNotify={showToast}
-                        onOpenImageFallback={handleOpenImageFallback}
-                      />
+                      <Suspense fallback={null}>
+                        <OpsReferenceSheetView
+                          material={effectiveMaterial}
+                          siteInfo={siteInfo}
+                          legalRef={resolvedLegalRef}
+                          mediaI18nDb={mediaI18nDb}
+                          sheetRef={appendixSheetRef}
+                          onNotify={showToast}
+                          onOpenImageFallback={handleOpenImageFallback}
+                        />
+                      </Suspense>
                     </ScaledDocumentFrame>
                   </div>
                 )}
@@ -2591,21 +2634,23 @@ export default function App() {
                       zoomMode={isMobileViewport ? mobileZoomMode : 'fit'}
                       recalcTrigger={`${mobileTab}-${mobileOpsPage}-${mobileZoomMode}-${effectiveMaterial.primaryCase.id}-${siteInfo.showEvidenceSheet}`}
                     >
-                      <TbmEvidenceSheetView
-                        material={effectiveMaterial}
-                        siteInfo={siteInfo}
-                        photos={evidencePhotos}
-                        onUpdatePhoto={handleUpdateEvidencePhoto}
-                        sheetRef={evidenceSheetRef}
-                        isMobileViewport={isMobileViewport}
-                        pageLabel={
-                          showPage2
-                            ? '3면 · TBM 실시 증빙 별지 (A4)'
-                            : '2면 · TBM 실시 증빙 별지 (A4)'
-                        }
-                        onNotify={showToast}
-                        onOpenImageFallback={handleOpenImageFallback}
-                      />
+                      <Suspense fallback={null}>
+                        <TbmEvidenceSheetView
+                          material={effectiveMaterial}
+                          siteInfo={siteInfo}
+                          photos={evidencePhotos}
+                          onUpdatePhoto={handleUpdateEvidencePhoto}
+                          sheetRef={evidenceSheetRef}
+                          isMobileViewport={isMobileViewport}
+                          pageLabel={
+                            showPage2
+                              ? '3면 · TBM 실시 증빙 별지 (A4)'
+                              : '2면 · TBM 실시 증빙 별지 (A4)'
+                          }
+                          onNotify={showToast}
+                          onOpenImageFallback={handleOpenImageFallback}
+                        />
+                      </Suspense>
                     </ScaledDocumentFrame>
                   </div>
                 )}
@@ -2625,14 +2670,23 @@ export default function App() {
                 slideRef={activeSlideRef}
               />
             ) : (
-              <CardNewsView
-                material={effectiveMaterial}
-                siteInfo={siteInfo}
-                legalRef={resolvedLegalRef}
-                isMobileViewport={isMobileViewport}
-                onNotify={showToast}
-                onOpenImageFallback={handleOpenImageFallback}
-              />
+              <Suspense
+                fallback={
+                  <div className="py-16 flex items-center gap-2 text-[13px] font-semibold text-slate-500">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>4컷 카드뉴스 불러오는 중...</span>
+                  </div>
+                }
+              >
+                <CardNewsView
+                  material={effectiveMaterial}
+                  siteInfo={siteInfo}
+                  legalRef={resolvedLegalRef}
+                  isMobileViewport={isMobileViewport}
+                  onNotify={showToast}
+                  onOpenImageFallback={handleOpenImageFallback}
+                />
+              </Suspense>
             )}
           </div>
         </main>
@@ -2734,77 +2788,93 @@ export default function App() {
               isPrintClone
             />
             {siteInfo.showPage2Appendix && deferredPrintLegalRef && (
-              <OpsReferenceSheetView
-                material={deferredPrintMaterial}
-                siteInfo={siteInfo}
-                legalRef={deferredPrintLegalRef}
-                mediaI18nDb={mediaI18nDb}
-                isPrintClone
-              />
+              <Suspense fallback={null}>
+                <OpsReferenceSheetView
+                  material={deferredPrintMaterial}
+                  siteInfo={siteInfo}
+                  legalRef={deferredPrintLegalRef}
+                  mediaI18nDb={mediaI18nDb}
+                  isPrintClone
+                />
+              </Suspense>
             )}
             {siteInfo.showEvidenceSheet && (
-              <TbmEvidenceSheetView
-                material={deferredPrintMaterial}
-                siteInfo={siteInfo}
-                photos={evidencePhotos}
-                isPrintClone
-              />
+              <Suspense fallback={null}>
+                <TbmEvidenceSheetView
+                  material={deferredPrintMaterial}
+                  siteInfo={siteInfo}
+                  photos={evidencePhotos}
+                  isPrintClone
+                />
+              </Suspense>
             )}
           </>
         )}
       </div>
 
-      {/* Weekly 5-Day TBM Package Modal */}
-      <WeeklyPackageModal
-        open={weeklyModalOpen}
-        days={weeklyDays}
-        scopeLabel={weeklyScopeLabel}
-        siteInfo={siteInfo}
-        onClose={() => setWeeklyModalOpen(false)}
-        onShuffle={handleShuffleWeekly}
-        onOpenDayCase={handleOpenWeeklyDay}
-        onPrintWeekly={handlePrintWeekly}
-        onNotify={showToast}
-      />
+      {/* Weekly 5-Day TBM Package Modal (Lazy-loaded on open) */}
+      {weeklyModalOpen && (
+        <Suspense fallback={null}>
+          <WeeklyPackageModal
+            open={weeklyModalOpen}
+            days={weeklyDays}
+            scopeLabel={weeklyScopeLabel}
+            siteInfo={siteInfo}
+            onClose={() => setWeeklyModalOpen(false)}
+            onShuffle={handleShuffleWeekly}
+            onOpenDayCase={handleOpenWeeklyDay}
+            onPrintWeekly={handlePrintWeekly}
+            onNotify={showToast}
+          />
+        </Suspense>
+      )}
 
-      {/* Dedicated-PC Site-based Education History Ledger Modal */}
-      <EducationHistoryModal
-        open={historyModalOpen}
-        records={educationRecords}
-        deletedIds={historyDeletedIds}
-        linkedFolder={linkedFolder}
-        isSyncingFolder={isSyncingFolder}
-        onClose={() => setHistoryModalOpen(false)}
-        onLinkFolder={() => {
-          void handleLinkHistoryFolder();
-        }}
-        onSyncFolder={() => {
-          void handleSyncHistoryFolder();
-        }}
-        onDisconnectFolder={() => {
-          void handleDisconnectHistoryFolder();
-        }}
-        onRestoreRecord={(rec) => {
-          void handleRestoreHistoryRecord(rec);
-        }}
-        onDeleteRecord={(rec) => {
-          void handleDeleteHistoryRecord(rec);
-        }}
-        onImportHistoryJsonFile={(file) => {
-          void handleImportHistoryJsonFile(file);
-        }}
-        onNotify={showToast}
-      />
+      {/* Dedicated-PC Site-based Education History Ledger Modal (Lazy-loaded on open) */}
+      {historyModalOpen && (
+        <Suspense fallback={null}>
+          <EducationHistoryModal
+            open={historyModalOpen}
+            records={educationRecords}
+            deletedIds={historyDeletedIds}
+            linkedFolder={linkedFolder}
+            isSyncingFolder={isSyncingFolder}
+            onClose={() => setHistoryModalOpen(false)}
+            onLinkFolder={() => {
+              void handleLinkHistoryFolder();
+            }}
+            onSyncFolder={() => {
+              void handleSyncHistoryFolder();
+            }}
+            onDisconnectFolder={() => {
+              void handleDisconnectHistoryFolder();
+            }}
+            onRestoreRecord={(rec) => {
+              void handleRestoreHistoryRecord(rec);
+            }}
+            onDeleteRecord={(rec) => {
+              void handleDeleteHistoryRecord(rec);
+            }}
+            onImportHistoryJsonFile={(file) => {
+              void handleImportHistoryJsonFile(file);
+            }}
+            onNotify={showToast}
+          />
+        </Suspense>
+      )}
 
-      {/* Web-only Legal / KOSHA GUIDE / Media Reference Drawer */}
-      <LegalReferenceDrawer
-        open={legalDrawerOpen}
-        onClose={() => setLegalDrawerOpen(false)}
-        legalRef={resolvedLegalRef}
-        primaryCase={effectiveMaterial.primaryCase}
-        foreignLanguage={siteInfo.foreignLanguage}
-        mediaI18nDb={mediaI18nDb}
-      />
+      {/* Web-only Legal / KOSHA GUIDE / Media Reference Drawer (Lazy-loaded on open) */}
+      {legalDrawerOpen && (
+        <Suspense fallback={null}>
+          <LegalReferenceDrawer
+            open={legalDrawerOpen}
+            onClose={() => setLegalDrawerOpen(false)}
+            legalRef={resolvedLegalRef}
+            primaryCase={effectiveMaterial.primaryCase}
+            foreignLanguage={siteInfo.foreignLanguage}
+            mediaI18nDb={mediaI18nDb}
+          />
+        </Suspense>
+      )}
 
       {/* Mobile-only Safe Editing Bottom Sheet (Measures & TBM) */}
       <MobileEditSheet

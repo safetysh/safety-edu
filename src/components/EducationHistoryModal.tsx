@@ -13,11 +13,13 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { EducationHistoryRecord } from '../types/safety';
+import { EducationHistoryRecord, EducationType } from '../types/safety';
 import {
   LinkedFolderInfo,
   downloadHistoryCsv,
   downloadSiteHistoryJson,
+  formatEvidenceSummary,
+  getEducationTypeLabel,
   normalizeSiteKey,
 } from '../utils/educationHistory';
 
@@ -38,6 +40,7 @@ interface EducationHistoryModalProps {
 }
 
 type PeriodFilter = 'ALL' | 'THIS_MONTH' | 'LAST_3M';
+type TypeFilter = 'ALL' | EducationType;
 
 function getMonthPrefix(date: Date): string {
   const y = date.getFullYear();
@@ -70,6 +73,7 @@ export const EducationHistoryModal: React.FC<EducationHistoryModalProps> = ({
   onNotify,
 }) => {
   const [siteFilter, setSiteFilter] = useState<string>('ALL');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('ALL');
   const [periodFilter, setPeriodFilter] = useState<PeriodFilter>('ALL');
   const [query, setQuery] = useState<string>('');
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
@@ -114,6 +118,10 @@ export const EducationHistoryModal: React.FC<EducationHistoryModalProps> = ({
       if (siteFilter !== 'ALL' && normalizeSiteKey(r.site_name) !== siteFilter) {
         return false;
       }
+      const normalizedType: EducationType = r.education_type ?? 'tbm';
+      if (typeFilter !== 'ALL' && normalizedType !== typeFilter) {
+        return false;
+      }
       if (periodFilter === 'THIS_MONTH' && !r.education_date.startsWith(thisMonthPrefix)) {
         return false;
       }
@@ -121,13 +129,14 @@ export const EducationHistoryModal: React.FC<EducationHistoryModalProps> = ({
         return false;
       }
       if (q) {
+        const typeLabel = getEducationTypeLabel(r.education_type);
         const hay =
-          `${r.site_name} ${r.instructor_name} ${r.case_title} ${r.equipment} ${r.hazard_type} ${r.notes}`.toLowerCase();
+          `${r.site_name} ${typeLabel} ${r.education_time || ''} ${r.instructor_name} ${r.case_title} ${r.equipment} ${r.hazard_type} ${r.notes}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [records, siteFilter, periodFilter, query, thisMonthPrefix, threeMonthsAgo]);
+  }, [records, siteFilter, typeFilter, periodFilter, query, thisMonthPrefix, threeMonthsAgo]);
 
   const stats = useMemo(() => {
     let thisMonthCount = 0;
@@ -285,7 +294,7 @@ export const EducationHistoryModal: React.FC<EducationHistoryModalProps> = ({
         {/* Filters & Summary Strip */}
         <div className="shrink-0 bg-white border-b border-slate-200 px-4 sm:px-5 py-3 space-y-2.5">
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-            <div className="sm:col-span-4">
+            <div className="sm:col-span-3">
               <label htmlFor="history-site-filter" className="sr-only">
                 현장명 필터
               </label>
@@ -301,6 +310,23 @@ export const EducationHistoryModal: React.FC<EducationHistoryModalProps> = ({
                     {opt.name} ({opt.count}건)
                   </option>
                 ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="history-type-filter" className="sr-only">
+                실시형태 필터
+              </label>
+              <select
+                id="history-type-filter"
+                value={typeFilter}
+                onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}
+                className="w-full min-h-[38px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[12.5px] font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900"
+              >
+                <option value="ALL">전체 형태</option>
+                <option value="tbm">5분 TBM</option>
+                <option value="regular">정기교육</option>
+                <option value="special">특별교육</option>
               </select>
             </div>
 
@@ -329,7 +355,7 @@ export const EducationHistoryModal: React.FC<EducationHistoryModalProps> = ({
               </div>
             </div>
 
-            <div className="sm:col-span-5 relative">
+            <div className="sm:col-span-4 relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -388,13 +414,14 @@ export const EducationHistoryModal: React.FC<EducationHistoryModalProps> = ({
               </p>
               <p className="text-[12px] text-slate-500 keep-all">
                 {records.length === 0
-                  ? '현장 TBM 교육을 마친 뒤 상단의「교육 실시 완료」버튼으로 기록을 확정하면 이곳에 누적됩니다.'
-                  : '현장명·기간·검색어 필터를 조정해 다시 확인해 주세요.'}
+                  ? '현장 교육을 마친 뒤 상단의「교육 실시 완료」버튼으로 기록을 확정하면 이곳에 누적됩니다.'
+                  : '현장명·실시형태·기간·검색어 필터를 조정해 다시 확인해 주세요.'}
               </p>
             </div>
           ) : (
             filteredRecords.map((rec) => {
               const isConfirmingDelete = pendingDeleteId === rec.record_id;
+              const evidenceLabel = formatEvidenceSummary(rec.evidence_flags);
               return (
                 <article
                   key={rec.record_id}
@@ -402,7 +429,14 @@ export const EducationHistoryModal: React.FC<EducationHistoryModalProps> = ({
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] tabular-nums text-slate-600">
-                      <span className="font-extrabold text-slate-950">{rec.education_date}</span>
+                      <span className="font-extrabold text-slate-950">
+                        {rec.education_date}
+                        {rec.education_time ? ` (${rec.education_time})` : ''}
+                      </span>
+                      <span className="text-slate-300" aria-hidden="true">·</span>
+                      <span className="font-bold text-slate-900">
+                        {getEducationTypeLabel(rec.education_type)}
+                      </span>
                       <span className="text-slate-300" aria-hidden="true">·</span>
                       <span className="font-bold text-emerald-800">{rec.site_name}</span>
                       <span className="text-slate-300" aria-hidden="true">·</span>
@@ -411,6 +445,12 @@ export const EducationHistoryModal: React.FC<EducationHistoryModalProps> = ({
                       <span>
                         참석: {rec.attendee_count !== null ? `${rec.attendee_count}명` : '-'}
                       </span>
+                      {evidenceLabel !== '-' && (
+                        <>
+                          <span className="text-slate-300" aria-hidden="true">·</span>
+                          <span className="font-semibold text-slate-700">증빙: {evidenceLabel}</span>
+                        </>
+                      )}
                       {rec.is_custom_edited && (
                         <>
                           <span className="text-slate-300" aria-hidden="true">·</span>
