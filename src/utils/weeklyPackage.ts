@@ -487,7 +487,7 @@ export async function exportWeeklyPackagePptx(
         tbmRows.push([
           { text: `0${tIdx + 1}`, options: { bold: true, align: 'center', color: '0F172A' } },
           { text: tTrans ? `${item}\n${tTrans}` : item, options: { bold: true, color: '0F172A' } },
-          { text: '□ 양호   □ 조치', options: { align: 'center', color: '334155' } },
+          { text: '□ 적정   □ 부적정', options: { align: 'center', color: '334155' } },
         ]);
       });
 

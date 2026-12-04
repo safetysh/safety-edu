@@ -1262,7 +1262,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                   작업 전 필수 안전점검 항목
                 </th>
                 <th
-                  className={`${isTbmHighlight ? 'py-1.5 w-36' : spaciousSingleCase ? 'py-1.5 w-32' : 'py-1 w-28'} px-2 text-center font-bold`}
+                  className={`${isTbmHighlight ? 'py-1.5 w-36' : spaciousSingleCase ? 'py-1.5 w-32' : 'py-1 w-32'} px-2 text-center font-bold`}
                 >
                   점검 결과
                 </th>
@@ -1383,7 +1383,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                               : 'py-1.5 text-[10px]'
                       }`}
                     >
-                      {isTbmHighlight ? '☐ 양호  ☐ 조치필요' : '□ 양호 \u00A0 □ 조치'}
+                      {isTbmHighlight ? '☐ 적정  ☐ 부적정' : '□ 적정 \u00A0 □ 부적정'}
                     </td>
                   </tr>
                 );
