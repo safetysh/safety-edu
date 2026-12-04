@@ -1608,44 +1608,49 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
           )}
         </div>
 
-        {/* Optional TBM Attendee Signature Table (10 Slots) */}
-        {siteInfo.showTbmSignTable && (
-          <div className="mx-6 mb-1.5 border border-slate-400 rounded-sm overflow-hidden bg-white">
-            <div
-              className={`px-2.5 py-1 flex items-center justify-between text-[9.4px] font-semibold tabular-nums ${
-                inkSaver ? 'bg-slate-100 text-slate-950 border-b border-slate-400' : 'bg-slate-800 text-white'
-              }`}
-            >
-              <span>TBM 안전교육 참석자 확인 서명부 (10인)</span>
-              <span>
-                교육일자: {dateLabel} &nbsp;|&nbsp; 교육강사: {instructorLabel} (서명: _________)
-              </span>
+        {/* Optional TBM Attendee Signature Table (4 or 10 Slots) */}
+        {siteInfo.showTbmSignTable && (() => {
+          const slotCount = siteInfo.tbmSignSlots === 4 ? 4 : 10;
+          const rowStarts = slotCount === 4 ? [0] : [0, 5];
+          const colOffsets = slotCount === 4 ? [0, 1, 2, 3] : [0, 1, 2, 3, 4];
+          return (
+            <div className="mx-6 mb-1.5 border border-slate-400 rounded-sm overflow-hidden bg-white">
+              <div
+                className={`px-2.5 py-1 flex items-center justify-between text-[9.4px] font-semibold tabular-nums ${
+                  inkSaver ? 'bg-slate-100 text-slate-950 border-b border-slate-400' : 'bg-slate-800 text-white'
+                }`}
+              >
+                <span>TBM 안전교육 참석자 확인 서명부 ({slotCount}인)</span>
+                <span>
+                  교육일자: {dateLabel} &nbsp;|&nbsp; 교육강사: {instructorLabel} (서명: _________)
+                </span>
+              </div>
+              <table className="w-full border-collapse text-[9px] text-slate-800 table-fixed">
+                <tbody>
+                  {rowStarts.map((rowStart) => (
+                    <tr key={rowStart} className="border-t border-slate-300">
+                      {colOffsets.map((offset) => {
+                        const num = rowStart + offset + 1;
+                        return (
+                          <td
+                            key={num}
+                            className="border-r last:border-r-0 border-slate-300 px-1.5 py-0.5 align-top"
+                          >
+                            <div className="flex items-center justify-between text-[8.4px] text-slate-500 tabular-nums">
+                              <span className="font-bold text-slate-700">{num}.</span>
+                              <span>성명 / 서명</span>
+                            </div>
+                            <div className={slotCount === 4 ? 'h-3.5' : 'h-2.5'} />
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-            <table className="w-full border-collapse text-[9px] text-slate-800 table-fixed">
-              <tbody>
-                {[0, 5].map((rowStart) => (
-                  <tr key={rowStart} className="border-t border-slate-300">
-                    {[0, 1, 2, 3, 4].map((offset) => {
-                      const num = rowStart + offset + 1;
-                      return (
-                        <td
-                          key={num}
-                          className="border-r last:border-r-0 border-slate-300 px-1.5 py-0.5 align-top"
-                        >
-                          <div className="flex items-center justify-between text-[8.4px] text-slate-500 tabular-nums">
-                            <span className="font-bold text-slate-700">{num}.</span>
-                            <span>성명 / 서명</span>
-                          </div>
-                          <div className="h-2.5" />
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+          );
+        })()}
 
         <footer className="bg-slate-100 border-t border-slate-300 px-6 py-1.5 flex items-center justify-between gap-3 text-[9.2px] text-slate-700 tabular-nums">
           <div className="flex items-center gap-2 min-w-0">

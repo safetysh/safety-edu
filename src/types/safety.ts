@@ -350,6 +350,8 @@ export interface CustomSiteInfo {
   logoDataUrl: string | null;
   logoFileName: string;
   showTbmSignTable: boolean;
+  tbmSignSlots: 4 | 10;
+  showEvidenceSheet: boolean;
   inkSaverMode: boolean;
   showPage1LegalSummary: boolean;
   showPage2Appendix: boolean;

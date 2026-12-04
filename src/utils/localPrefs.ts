@@ -18,6 +18,8 @@ interface PersistedSitePrefs {
   logoDataUrl?: string | null;
   logoFileName?: string;
   showTbmSignTable?: boolean;
+  tbmSignSlots?: 4 | 10;
+  showEvidenceSheet?: boolean;
   inkSaverMode?: boolean;
   showPage1LegalSummary?: boolean;
   showPage2Appendix?: boolean;
@@ -40,6 +42,8 @@ export function loadPersistedSitePrefs(todayDate: string): CustomSiteInfo {
     logoDataUrl: null,
     logoFileName: '',
     showTbmSignTable: false,
+    tbmSignSlots: 10,
+    showEvidenceSheet: false,
     inkSaverMode: false,
     showPage1LegalSummary: true,
     showPage2Appendix: false,
@@ -75,6 +79,8 @@ export function loadPersistedSitePrefs(todayDate: string): CustomSiteInfo {
       logoFileName:
         typeof parsed.logoFileName === 'string' ? parsed.logoFileName : defaults.logoFileName,
       showTbmSignTable: Boolean(parsed.showTbmSignTable),
+      tbmSignSlots: parsed.tbmSignSlots === 4 ? 4 : 10,
+      showEvidenceSheet: Boolean(parsed.showEvidenceSheet),
       inkSaverMode: Boolean(parsed.inkSaverMode),
       showPage1LegalSummary:
         typeof parsed.showPage1LegalSummary === 'boolean'
@@ -113,6 +119,8 @@ export function savePersistedSitePrefs(siteInfo: CustomSiteInfo): 'saved' | 'sav
     logoDataUrl: siteInfo.logoDataUrl,
     logoFileName: siteInfo.logoFileName,
     showTbmSignTable: siteInfo.showTbmSignTable,
+    tbmSignSlots: siteInfo.tbmSignSlots,
+    showEvidenceSheet: siteInfo.showEvidenceSheet,
     inkSaverMode: siteInfo.inkSaverMode,
     showPage1LegalSummary: siteInfo.showPage1LegalSummary,
     showPage2Appendix: siteInfo.showPage2Appendix,

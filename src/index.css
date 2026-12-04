@@ -118,7 +118,7 @@
     overflow: hidden !important;
   }
 
-  /* When 2-page reference appendix is enabled, allow clean 2-page A4 flow */
+  /* When multi-page print (2-page appendix, evidence sheet, or 5-day weekly) is active, allow clean A4 flow */
   html.print-two-page-mode,
   html.print-two-page-mode body,
   .print-only-root.print-two-page {
@@ -139,14 +139,15 @@
     break-after: avoid !important;
   }
 
-  .print-only-root.print-two-page .ops-print-page:not(.ops-appendix-page) {
+  .print-only-root.print-two-page .ops-print-page {
+    page-break-before: auto !important;
+    break-before: auto !important;
     page-break-after: always !important;
     break-after: page !important;
   }
 
-  .print-only-root.print-two-page .ops-appendix-page {
-    page-break-before: auto !important;
-    break-before: auto !important;
+  .print-only-root.print-two-page > :last-child .ops-print-page,
+  .print-only-root.print-two-page > .ops-print-page:last-child {
     page-break-after: avoid !important;
     break-after: avoid !important;
   }

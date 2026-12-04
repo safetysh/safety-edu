@@ -28,6 +28,7 @@ import {
   Filter,
   Upload,
   Download,
+  CalendarDays,
 } from 'lucide-react';
 import {
   AccidentCase,
@@ -122,6 +123,7 @@ interface ControlSidebarProps {
   onChangeVariation: (variation: VariationOption) => void;
   onUpdateSiteInfo: (patch: Partial<CustomSiteInfo>) => void;
   onRegenerate: () => void;
+  onOpenWeeklyPackage: () => void;
   onAppendPresetMeasure: (presetText: string) => void;
   onAddMeasurePreset: (presetText: string) => void;
   onRemoveMeasurePreset: (index: number) => void;
@@ -192,6 +194,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
   onChangeVariation,
   onUpdateSiteInfo,
   onRegenerate,
+  onOpenWeeklyPackage,
   onAppendPresetMeasure,
   onAddMeasurePreset,
   onRemoveMeasurePreset,
@@ -700,32 +703,58 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
         </button>
       </label>
 
-      {/* TBM Signature Table */}
-      <label className="flex items-center justify-between gap-3 py-1 cursor-pointer select-none border-t border-slate-200/80 pt-2">
-        <div>
-          <span className="block text-[12px] font-semibold text-slate-800">
-            TBM 교육 참석자 서명란 (10칸)
-          </span>
-          <span className="block text-[11px] text-slate-500">
-            OPS/A4 인쇄 하단에 교육일자·강사·서명 표 추가
-          </span>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={siteInfo.showTbmSignTable}
-          onClick={() => onUpdateSiteInfo({ showTbmSignTable: !siteInfo.showTbmSignTable })}
-          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-            siteInfo.showTbmSignTable ? 'bg-slate-900' : 'bg-slate-300'
-          }`}
-        >
-          <span
-            className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-              siteInfo.showTbmSignTable ? 'translate-x-6' : 'translate-x-1'
+      {/* TBM Signature Table + 4/10 Slot Selector */}
+      <div className="border-t border-slate-200/80 pt-2 space-y-1.5">
+        <label className="flex items-center justify-between gap-3 py-1 cursor-pointer select-none">
+          <div>
+            <span className="block text-[12px] font-semibold text-slate-800">
+              TBM 교육 참석자 서명란 ({siteInfo.tbmSignSlots === 4 ? '4칸' : '10칸'})
+            </span>
+            <span className="block text-[11px] text-slate-500">
+              OPS/A4 인쇄 하단에 교육일자·강사·서명 표 추가
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={siteInfo.showTbmSignTable}
+            onClick={() => onUpdateSiteInfo({ showTbmSignTable: !siteInfo.showTbmSignTable })}
+            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+              siteInfo.showTbmSignTable ? 'bg-slate-900' : 'bg-slate-300'
             }`}
-          />
-        </button>
-      </label>
+          >
+            <span
+              className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                siteInfo.showTbmSignTable ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            />
+          </button>
+        </label>
+
+        {siteInfo.showTbmSignTable && (
+          <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-slate-200/75">
+            {(
+              [
+                { value: 4 as const, label: '4칸 (소규모)' },
+                { value: 10 as const, label: '10칸 (기본)' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => onUpdateSiteInfo({ tbmSignSlots: opt.value })}
+                className={`py-1 px-2 rounded-md text-[11px] font-bold transition-[color,background-color,box-shadow] cursor-pointer ${
+                  (siteInfo.tbmSignSlots === 4 ? 4 : 10) === opt.value
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-700 hover:text-slate-950'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Cross-Process Toggle */}
       <label className="flex items-center justify-between gap-3 py-1 cursor-pointer select-none border-t border-slate-200/80 pt-2">
@@ -871,6 +900,35 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
           </div>
         )}
       </div>
+
+      {/* TBM Evidence Sheet Toggle (20-slot attendance + 2-slot field photo grid) */}
+      <label className="flex items-center justify-between gap-3 py-1 cursor-pointer select-none border-t border-slate-200/80 pt-2">
+        <div>
+          <span className="block text-[12px] font-semibold text-slate-800">
+            TBM 증빙 별지 출력 (20인 서명부 · 사진 대지)
+          </span>
+          <span className="block text-[11px] text-slate-500">
+            현장 증빙 사진 2컷 + 20인 참석자 서명부 A4 별지 추가
+          </span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={siteInfo.showEvidenceSheet}
+          onClick={() =>
+            onUpdateSiteInfo({ showEvidenceSheet: !siteInfo.showEvidenceSheet })
+          }
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+            siteInfo.showEvidenceSheet ? 'bg-slate-900' : 'bg-slate-300'
+          }`}
+        >
+          <span
+            className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+              siteInfo.showEvidenceSheet ? 'translate-x-6' : 'translate-x-1'
+            }`}
+          />
+        </button>
+      </label>
     </div>
   );
 
@@ -1473,14 +1531,25 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
             )}
 
             {/* Primary Generate CTA */}
-            <button
-              type="button"
-              onClick={onRegenerate}
-              className="w-full min-h-[46px] lg:min-h-0 py-2.5 px-4 rounded-lg bg-orange-700 hover:bg-orange-800 active:scale-[0.99] text-white font-bold text-[13px] flex items-center justify-center gap-2 shadow-xs transition-[background-color,transform,box-shadow] cursor-pointer whitespace-nowrap"
-            >
-              <RefreshCw className={`w-4 h-4 shrink-0 ${isShardLoading ? 'animate-spin' : ''}`} />
-              <span>다른 사례로 새로운 교육자료 제작</span>
-            </button>
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={onRegenerate}
+                className="w-full min-h-[46px] lg:min-h-0 py-2.5 px-4 rounded-lg bg-orange-700 hover:bg-orange-800 active:scale-[0.99] text-white font-bold text-[13px] flex items-center justify-center gap-2 shadow-xs transition-[background-color,transform,box-shadow] cursor-pointer whitespace-nowrap"
+              >
+                <RefreshCw className={`w-4 h-4 shrink-0 ${isShardLoading ? 'animate-spin' : ''}`} />
+                <span>다른 사례로 새로운 교육자료 제작</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenWeeklyPackage}
+                className="w-full min-h-[42px] lg:min-h-0 py-2 px-3.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 font-bold text-[12.5px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <CalendarDays className="w-3.5 h-3.5 text-orange-700 shrink-0" />
+                <span>주간 5일분(월~금) TBM 패키지</span>
+              </button>
+            </div>
 
             <hr className="border-slate-200" />
 

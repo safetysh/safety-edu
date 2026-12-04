@@ -19,6 +19,8 @@ import {
   Minimize2,
   Lock,
   FileText,
+  Link2,
+  WifiOff,
 } from 'lucide-react';
 import { SEED_ACCIDENT_CASES } from './data/seedCases';
 import {
@@ -70,12 +72,16 @@ import {
 import { ControlSidebar } from './components/ControlSidebar';
 import { OpsSheetView } from './components/OpsSheetView';
 import { OpsReferenceSheetView } from './components/OpsReferenceSheetView';
+import { TbmEvidenceSheetView } from './components/TbmEvidenceSheetView';
+import { WeeklyPackageModal } from './components/WeeklyPackageModal';
 import { LegalReferenceDrawer } from './components/LegalReferenceDrawer';
 import { SlideDeckView } from './components/SlideDeckView';
 import { CardNewsView } from './components/CardNewsView';
 import { ScaledDocumentFrame } from './components/ScaledDocumentFrame';
 import { MobileEditSheet } from './components/MobileEditSheet';
 import { ImageShareFallbackModal } from './components/ImageShareFallbackModal';
+import { buildDeepLinkUrl, parseDeepLinkParams } from './utils/deepLink';
+import { WeeklyPackageDayItem, buildWeeklyTbmPackage } from './utils/weeklyPackage';
 import {
   CapturedPngAsset,
   captureNodeAsPngResult,
@@ -121,6 +127,9 @@ interface ToastState {
 }
 
 export default function App() {
+  const [initialDeepLink] = useState(() =>
+    typeof window !== 'undefined' ? parseDeepLinkParams(window.location.search) : {}
+  );
   const [casesDb, setCasesDb] = useState<AccidentCase[]>(() => getCachedCasesSnapshot([]));
   const [customCases, setCustomCases] = useState<AccidentCase[]>([]);
   const [metaSummary, setMetaSummary] = useState<MetaSummaryData | null>(null);
@@ -128,23 +137,43 @@ export default function App() {
   const [mediaI18nDb, setMediaI18nDb] = useState<RefsMediaI18nData | null>(null);
   const [legalDrawerOpen, setLegalDrawerOpen] = useState<boolean>(false);
   const [isShardLoading, setIsShardLoading] = useState<boolean>(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
 
-  const [industry, setIndustry] = useState<IndustryType>('건설현장');
+  const [industry, setIndustry] = useState<IndustryType>(
+    () => initialDeepLink.industry ?? '건설현장'
+  );
   const [workType, setWorkType] = useState<string>('ALL');
   const [sourceFilter, setSourceFilter] = useState<SourceFilterTab>('ALL');
   const [taxonomyFilter, setTaxonomyFilter] = useState<TaxonomyFilter>(EMPTY_TAXONOMY_FILTER);
   const [pinnedCaseId, setPinnedCaseId] = useState<string | null>(null);
-  const [outputFormat, setOutputFormat] = useState<OutputFormat>('ops');
-  const [variationOption, setVariationOption] = useState<VariationOption>('auto');
+  const [outputFormat, setOutputFormat] = useState<OutputFormat>(
+    () => initialDeepLink.outputFormat ?? 'ops'
+  );
+  const [variationOption, setVariationOption] = useState<VariationOption>(
+    () => initialDeepLink.variationOption ?? 'auto'
+  );
   const [activeSlide, setActiveSlide] = useState<number>(0);
   const [showKytAnswers, setShowKytAnswers] = useState<boolean>(true);
+
+  // Weekly 5-day TBM package modal & batch print state
+  const [weeklyModalOpen, setWeeklyModalOpen] = useState<boolean>(false);
+  const [weeklySeed, setWeeklySeed] = useState<number>(0);
+  const [weeklyPrintDays, setWeeklyPrintDays] = useState<WeeklyPackageDayItem[] | null>(null);
+
+  // Memory-only TBM field evidence photos (2 slots, never persisted or uploaded)
+  const [evidencePhotos, setEvidencePhotos] = useState<[string | null, string | null]>([
+    null,
+    null,
+  ]);
 
   // Mobile/Tablet (<1024px) responsive UX state (strictly isolated from >=1024px desktop)
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < 1024 : false
   );
   const [mobileTab, setMobileTab] = useState<'settings' | 'preview'>('preview');
-  const [mobileOpsPage, setMobileOpsPage] = useState<'page1' | 'page2'>('page1');
+  const [mobileOpsPage, setMobileOpsPage] = useState<'page1' | 'page2' | 'evidence'>('page1');
   const [mobileZoomMode, setMobileZoomMode] = useState<'fit' | 'actual'>('fit');
   const [mobileEditSheet, setMobileEditSheet] = useState<{
     open: boolean;
@@ -158,9 +187,24 @@ export default function App() {
   } | null>(null);
   const [isSharingImage, setIsSharingImage] = useState<boolean>(false);
 
-  const [siteInfo, setSiteInfo] = useState<CustomSiteInfo>(() =>
-    loadPersistedSitePrefs(getTodayDateString())
-  );
+  const [siteInfo, setSiteInfo] = useState<CustomSiteInfo>(() => {
+    const base = loadPersistedSitePrefs(getTodayDateString());
+    return {
+      ...base,
+      ...(initialDeepLink.foreignLanguage !== undefined
+        ? { foreignLanguage: initialDeepLink.foreignLanguage }
+        : {}),
+      ...(initialDeepLink.seasonRisk !== undefined
+        ? { seasonRisk: initialDeepLink.seasonRisk }
+        : {}),
+      ...(initialDeepLink.showPage2Appendix !== undefined
+        ? { showPage2Appendix: initialDeepLink.showPage2Appendix }
+        : {}),
+      ...(initialDeepLink.showEvidenceSheet !== undefined
+        ? { showEvidenceSheet: initialDeepLink.showEvidenceSheet }
+        : {}),
+    };
+  });
   const [measurePresets, setMeasurePresets] = useState<string[]>(() => loadMeasurePresets());
   const [caseEditsMap, setCaseEditsMap] = useState<Record<string, CaseEditableOverride>>({});
 
@@ -176,8 +220,23 @@ export default function App() {
 
   const opsSheetRef = useRef<HTMLDivElement | null>(null);
   const appendixSheetRef = useRef<HTMLDivElement | null>(null);
+  const evidenceSheetRef = useRef<HTMLDivElement | null>(null);
   const activeSlideRef = useRef<HTMLDivElement | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const pendingDeepLinkCaseIdRef = useRef<string | null>(initialDeepLink.caseId ?? null);
+  const deepLinkAllShardsRequestedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -191,8 +250,10 @@ export default function App() {
   useEffect(() => {
     if (!siteInfo.showPage2Appendix && mobileOpsPage === 'page2') {
       setMobileOpsPage('page1');
+    } else if (!siteInfo.showEvidenceSheet && mobileOpsPage === 'evidence') {
+      setMobileOpsPage('page1');
     }
-  }, [siteInfo.showPage2Appendix, mobileOpsPage]);
+  }, [siteInfo.showPage2Appendix, siteInfo.showEvidenceSheet, mobileOpsPage]);
 
   // Reset vertical scroll position on mobile/tablet (<1024px) when switching between
   // settings/preview tabs or Page 1/Page 2 so top controls are never tucked under the sticky bar.
@@ -229,15 +290,15 @@ export default function App() {
     () =>
       generateEducationMaterial({
         allCases: SEED_ACCIDENT_CASES,
-        industry: '건설현장',
+        industry: initialDeepLink.industry ?? '건설현장',
         workType: 'ALL',
         sourceFilter: 'ALL',
-        variationOption: 'auto',
+        variationOption: initialDeepLink.variationOption ?? 'auto',
         includeCrossProcess: true,
         history: { version: 0 },
         isRegenerate: false,
       }),
-    []
+    [initialDeepLink.industry, initialDeepLink.variationOption]
   );
 
   const [material, setMaterial] = useState<GeneratedMaterial>(initialGen.material);
@@ -248,13 +309,15 @@ export default function App() {
     savePersistedSitePrefs(siteInfo);
   }, [siteInfo]);
 
-  // Keep @media print 2-page mode synchronized on root <html> element
+  // Keep @media print multi-page mode synchronized on root <html> element
+  const isMultiPagePrintActive =
+    siteInfo.showPage2Appendix || siteInfo.showEvidenceSheet || Boolean(weeklyPrintDays);
   useEffect(() => {
-    document.documentElement.classList.toggle('print-two-page-mode', siteInfo.showPage2Appendix);
+    document.documentElement.classList.toggle('print-two-page-mode', isMultiPagePrintActive);
     return () => {
       document.documentElement.classList.remove('print-two-page-mode');
     };
-  }, [siteInfo.showPage2Appendix]);
+  }, [isMultiPagePrintActive]);
 
   useEffect(() => {
     saveMeasurePresets(measurePresets);
@@ -623,6 +686,54 @@ export default function App() {
     },
     []
   );
+
+  // Deep-link case hydration (?case=FATAL-...): pin exact shared case once its shard loads
+  useEffect(() => {
+    const targetCaseId = pendingDeepLinkCaseIdRef.current;
+    if (!targetCaseId) return;
+
+    const matched = casesDb.find((c) => c.id === targetCaseId);
+    if (matched) {
+      pendingDeepLinkCaseIdRef.current = null;
+      setIndustry(matched.industry);
+      setPinnedCaseId(matched.id);
+      runGeneration({
+        db: casesDb,
+        industry: matched.industry,
+        workType: 'ALL',
+        taxonomyFilter: EMPTY_TAXONOMY_FILTER,
+        pinnedCaseId: matched.id,
+        isRegenerate: false,
+      });
+      showToast('success', `공유 링크의 사례(${matched.industry} · ${matched.hazard_type})를 불러왔습니다.`);
+      return;
+    }
+
+    if (!deepLinkAllShardsRequestedRef.current) {
+      deepLinkAllShardsRequestedRef.current = true;
+      void ensureAllShardsLoaded().then(() => {
+        const stillTarget = pendingDeepLinkCaseIdRef.current;
+        if (!stillTarget) return;
+        const latestAll = getCachedCasesSnapshot(liveStateRef.current.customCases);
+        const found = latestAll.find((c) => c.id === stillTarget);
+        pendingDeepLinkCaseIdRef.current = null;
+        if (!found) return;
+        liveStateRef.current.casesDb = latestAll;
+        setCasesDb(latestAll);
+        setIndustry(found.industry);
+        setPinnedCaseId(found.id);
+        runGeneration({
+          db: latestAll,
+          industry: found.industry,
+          workType: 'ALL',
+          taxonomyFilter: EMPTY_TAXONOMY_FILTER,
+          pinnedCaseId: found.id,
+          isRegenerate: false,
+        });
+        showToast('success', `공유 링크의 사례(${found.industry} · ${found.hazard_type})를 불러왔습니다.`);
+      });
+    }
+  }, [casesDb, ensureAllShardsLoaded, runGeneration, showToast]);
 
   const handleSelectIndustry = (nextIndustry: IndustryType) => {
     guardCaseSwitch(`「${nextIndustry}」 추천 사례`, () => {
@@ -1113,6 +1224,21 @@ export default function App() {
     label: string;
   } => {
     if (outputFormat === 'ops') {
+      const useEvidence =
+        preferMobilePage &&
+        mobileOpsPage === 'evidence' &&
+        siteInfo.showEvidenceSheet &&
+        Boolean(evidenceSheetRef.current);
+
+      if (useEvidence) {
+        return {
+          node: evidenceSheetRef.current,
+          prefix: `TBM실시증빙별지_${effectiveMaterial.selectedWorkType}`,
+          targetPixelWidth: 1600,
+          label: 'TBM 실시 증빙 별지 (고해상도 PNG)',
+        };
+      }
+
       const usePage2 =
         preferMobilePage &&
         mobileOpsPage === 'page2' &&
@@ -1282,6 +1408,141 @@ export default function App() {
     }
   };
 
+  const handleCopyShareLink = async () => {
+    const shareUrl = buildDeepLinkUrl({
+      caseId: effectiveMaterial.primaryCase.id,
+      industry: effectiveMaterial.primaryCase.industry,
+      outputFormat,
+      variationOption,
+      foreignLanguage: siteInfo.foreignLanguage,
+      seasonRisk: siteInfo.seasonRisk,
+      showPage2Appendix: siteInfo.showPage2Appendix,
+      showEvidenceSheet: siteInfo.showEvidenceSheet,
+    });
+    if (!shareUrl) return;
+    try {
+      window.history.replaceState(null, '', shareUrl);
+    } catch {
+      // ignore restricted history environments
+    }
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = shareUrl;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      showToast('success', '현재 사례·설정 공유 링크를 복사했습니다! 카톡·밴드에 붙여넣어 공유하세요.');
+    } catch {
+      showToast('error', '링크 복사가 제한된 환경입니다. 브라우저 주소창의 URL을 직접 복사해 주세요.');
+    }
+  };
+
+  const handleUpdateEvidencePhoto = useCallback((slotIdx: 0 | 1, dataUrl: string | null) => {
+    setEvidencePhotos((prev) => (slotIdx === 0 ? [dataUrl, prev[1]] : [prev[0], dataUrl]));
+  }, []);
+
+  const weeklyScopeLabel = useMemo(() => {
+    const sub = taxonomyFilter.equipGroup
+      ? getEquipGroupLabel(taxonomyFilter.equipGroup)
+      : workType === 'ALL'
+        ? '전체 기인물'
+        : workType;
+    return `${industry} · ${sub}`;
+  }, [industry, workType, taxonomyFilter.equipGroup]);
+
+  const weeklyDays = useMemo<WeeklyPackageDayItem[]>(() => {
+    if (!weeklyModalOpen && !weeklyPrintDays) return [];
+    return buildWeeklyTbmPackage({
+      allCases: casesDb,
+      industry,
+      workType,
+      sourceFilter,
+      taxonomyFilter,
+      includeCrossProcess: siteInfo.includeCrossProcess,
+      anchorDate: siteInfo.educationDate || getTodayDateString(),
+      seedOffset: weeklySeed,
+    });
+  }, [
+    weeklyModalOpen,
+    weeklyPrintDays,
+    casesDb,
+    industry,
+    workType,
+    sourceFilter,
+    taxonomyFilter,
+    siteInfo.includeCrossProcess,
+    siteInfo.educationDate,
+    weeklySeed,
+  ]);
+
+  const handleOpenWeeklyPackage = async () => {
+    if (!isIndustryShardCached(industry)) {
+      setIsShardLoading(true);
+      await loadIndustryShard(industry);
+      const nextCases = getCachedCasesSnapshot(liveStateRef.current.customCases);
+      liveStateRef.current.casesDb = nextCases;
+      setCasesDb(nextCases);
+      setIsShardLoading(false);
+    }
+    setWeeklyModalOpen(true);
+  };
+
+  const handleShuffleWeekly = useCallback(() => {
+    setWeeklySeed((prev) => prev + 1);
+  }, []);
+
+  const handleOpenWeeklyDay = useCallback(
+    (day: WeeklyPackageDayItem) => {
+      const target = day.material.primaryCase;
+      setWeeklyModalOpen(false);
+      setPinnedCaseId(target.id);
+      setActiveSlide(0);
+      setSiteInfo((prev) => ({ ...prev, educationDate: day.dateStr }));
+      runGeneration({
+        pinnedCaseId: target.id,
+        isRegenerate: false,
+      });
+      if (isMobileViewport) {
+        setMobileTab('preview');
+      }
+      showToast(
+        'success',
+        `${day.weekdayLabel}요일(${day.dateStr}) TBM 사례를 편집 화면에 불러왔습니다.`
+      );
+    },
+    [isMobileViewport, runGeneration, showToast]
+  );
+
+  const handlePrintWeekly = useCallback(() => {
+    if (weeklyDays.length === 0) return;
+    setWeeklyModalOpen(false);
+    setWeeklyPrintDays(weeklyDays);
+
+    let cleaned = false;
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      window.removeEventListener('afterprint', cleanup);
+      setWeeklyPrintDays(null);
+    };
+    window.addEventListener('afterprint', cleanup);
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        window.print();
+        // Safety fallback if browser suppresses afterprint event
+        window.setTimeout(cleanup, 1500);
+      });
+    });
+  }, [weeklyDays]);
+
   const handlePrintPdf = () => {
     window.print();
   };
@@ -1308,12 +1569,17 @@ export default function App() {
   const anyMobileOverlayOpen =
     mobileEditSheet.open ||
     legalDrawerOpen ||
+    weeklyModalOpen ||
     Boolean(fallbackImageState) ||
     fullOverviewModalOpen ||
     Boolean(pendingCaseSwitch);
 
   const showPage2 = siteInfo.showPage2Appendix && Boolean(resolvedLegalRef);
-  const mobileActivePage2 = isMobileViewport && outputFormat === 'ops' && showPage2 && mobileOpsPage === 'page2';
+  const showEvidence = siteInfo.showEvidenceSheet;
+  const mobileActiveNonPage1 =
+    isMobileViewport &&
+    outputFormat === 'ops' &&
+    ((showPage2 && mobileOpsPage === 'page2') || (showEvidence && mobileOpsPage === 'evidence'));
   const isOfficialPrimary = isOfficialKoshaApiCase(effectiveMaterial.primaryCase);
 
   return (
@@ -1525,6 +1791,9 @@ export default function App() {
           onChangeVariation={handleChangeVariation}
           onUpdateSiteInfo={handleUpdateSiteInfo}
           onRegenerate={handleRegenerate}
+          onOpenWeeklyPackage={() => {
+            void handleOpenWeeklyPackage();
+          }}
           onAppendPresetMeasure={handleAppendPresetMeasure}
           onAddMeasurePreset={handleAddMeasurePreset}
           onRemoveMeasurePreset={handleRemoveMeasurePreset}
@@ -1558,6 +1827,15 @@ export default function App() {
           <div className="hidden lg:flex bg-white border-b border-slate-200 px-6 xl:px-8 py-2 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-slate-700 tabular-nums min-w-0">
               <span className="font-bold text-slate-900">{effectiveMaterial.perspectiveLabel}</span>
+              {!isOnline && (
+                <>
+                  <span className="text-slate-300" aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold">
+                    <WifiOff className="w-3 h-3 shrink-0" />
+                    <span>오프라인 모드 · 내장 DB 작동 중</span>
+                  </span>
+                </>
+              )}
               {effectiveMaterial.primaryCase.trade_group && (
                 <>
                   <span className="hidden xl:inline text-slate-300" aria-hidden="true">·</span>
@@ -1626,12 +1904,24 @@ export default function App() {
               )}
             </div>
 
-            <div className="flex items-center gap-2.5 text-[12px] shrink-0">
+            <div className="flex items-center gap-2 text-[12px] shrink-0">
               {siteInfo.showAdminMeta && (
                 <span className="text-slate-500 tabular-nums">
                   사례코드: <strong className="text-slate-800">{effectiveMaterial.primaryCase.id}</strong> ({effectiveMaterial.primaryCase.hazard_type})
                 </span>
               )}
+              <button
+                type="button"
+                data-export-hide="true"
+                onClick={() => {
+                  void handleCopyShareLink();
+                }}
+                title="현재 사례와 출력 설정을 그대로 재현하는 공유 링크 복사 (현장명·로고 제외)"
+                className="no-print inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Link2 className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                <span>링크 복사</span>
+              </button>
               <button
                 type="button"
                 data-export-hide="true"
@@ -1686,51 +1976,91 @@ export default function App() {
                 <span className="text-[12px] font-bold text-slate-800 truncate">
                   {effectiveMaterial.selectedIndustry} · {effectiveMaterial.selectedWorkType}
                 </span>
+                {!isOnline && (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 text-[10px] font-extrabold shrink-0">
+                    <WifiOff className="w-2.5 h-2.5" />
+                    <span>오프라인</span>
+                  </span>
+                )}
               </div>
-              {effectiveMaterial.isCustomEdited && (
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={handleResetAllEditsForCurrentCase}
-                  className="min-h-[34px] px-2 rounded-md bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  onClick={() => {
+                    void handleCopyShareLink();
+                  }}
+                  aria-label="현재 사례 공유 링크 복사"
+                  className="min-h-[34px] px-2 rounded-md border border-slate-300 bg-white active:bg-slate-100 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
                 >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>
-                    {hasOfficialKoshaMeasures(effectiveMaterial.primaryCase)
-                      ? '공단 원문 복원'
-                      : isSifMatchedMeasures(effectiveMaterial.primaryCase)
-                        ? '공단 권고안 복원'
-                        : '표준 복원'}
-                  </span>
+                  <Link2 className="w-3 h-3 shrink-0" />
+                  <span>링크</span>
                 </button>
-              )}
+                {effectiveMaterial.isCustomEdited && (
+                  <button
+                    type="button"
+                    onClick={handleResetAllEditsForCurrentCase}
+                    className="min-h-[34px] px-2 rounded-md bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>
+                      {hasOfficialKoshaMeasures(effectiveMaterial.primaryCase)
+                        ? '공단 원문 복원'
+                        : isSifMatchedMeasures(effectiveMaterial.primaryCase)
+                          ? '공단 권고안 복원'
+                          : '표준 복원'}
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="flex items-center justify-between gap-2 flex-wrap">
               {outputFormat === 'ops' ? (
-                showPage2 ? (
+                showPage2 || showEvidence ? (
                   <div className="inline-flex items-center p-0.5 rounded-full bg-slate-200/90 border border-slate-300">
                     <button
                       type="button"
                       onClick={() => setMobileOpsPage('page1')}
-                      className={`min-h-[38px] px-3 rounded-full text-[12px] font-extrabold transition-[color,background-color,box-shadow] cursor-pointer ${
+                      className={`min-h-[38px] ${
+                        showPage2 && showEvidence ? 'px-2.5' : 'px-3'
+                      } rounded-full text-[12px] font-extrabold transition-[color,background-color,box-shadow] cursor-pointer whitespace-nowrap ${
                         mobileOpsPage === 'page1'
                           ? 'bg-slate-900 text-white shadow-xs'
                           : 'text-slate-700'
                       }`}
                     >
-                      1면 OPS
+                      {showPage2 && showEvidence ? '1면' : '1면 OPS'}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setMobileOpsPage('page2')}
-                      className={`min-h-[38px] px-3 rounded-full text-[12px] font-extrabold transition-[color,background-color,box-shadow] cursor-pointer ${
-                        mobileOpsPage === 'page2'
-                          ? 'bg-slate-900 text-white shadow-xs'
-                          : 'text-slate-700'
-                      }`}
-                    >
-                      2면 참고 별지
-                    </button>
+                    {showPage2 && (
+                      <button
+                        type="button"
+                        onClick={() => setMobileOpsPage('page2')}
+                        className={`min-h-[38px] ${
+                          showEvidence ? 'px-2.5' : 'px-3'
+                        } rounded-full text-[12px] font-extrabold transition-[color,background-color,box-shadow] cursor-pointer whitespace-nowrap ${
+                          mobileOpsPage === 'page2'
+                            ? 'bg-slate-900 text-white shadow-xs'
+                            : 'text-slate-700'
+                        }`}
+                      >
+                        {showEvidence ? '2면 별지' : '2면 참고 별지'}
+                      </button>
+                    )}
+                    {showEvidence && (
+                      <button
+                        type="button"
+                        onClick={() => setMobileOpsPage('evidence')}
+                        className={`min-h-[38px] ${
+                          showPage2 ? 'px-2.5' : 'px-3'
+                        } rounded-full text-[12px] font-extrabold transition-[color,background-color,box-shadow] cursor-pointer whitespace-nowrap ${
+                          mobileOpsPage === 'evidence'
+                            ? 'bg-slate-900 text-white shadow-xs'
+                            : 'text-slate-700'
+                        }`}
+                      >
+                        증빙 서명부
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <span className="text-[11.5px] font-bold text-slate-600">
@@ -1782,7 +2112,7 @@ export default function App() {
           <div className="flex-1 overflow-y-auto px-3 py-2.5 lg:p-7 flex flex-col items-center">
             {outputFormat === 'ops' ? (
               <div className="w-full flex flex-col items-center gap-4 lg:gap-6 pb-4 lg:pb-6">
-                <div className={mobileActivePage2 ? 'hidden lg:block w-full' : 'w-full'}>
+                <div className={mobileActiveNonPage1 ? 'hidden lg:block w-full' : 'w-full'}>
                   <ScaledDocumentFrame
                     naturalWidth={794}
                     naturalHeight={1123}
@@ -1827,6 +2157,39 @@ export default function App() {
                         legalRef={resolvedLegalRef}
                         mediaI18nDb={mediaI18nDb}
                         sheetRef={appendixSheetRef}
+                        onNotify={showToast}
+                        onOpenImageFallback={handleOpenImageFallback}
+                      />
+                    </ScaledDocumentFrame>
+                  </div>
+                )}
+
+                {showEvidence && (
+                  <div
+                    className={
+                      isMobileViewport && mobileOpsPage !== 'evidence'
+                        ? 'hidden lg:block w-full'
+                        : 'w-full'
+                    }
+                  >
+                    <ScaledDocumentFrame
+                      naturalWidth={794}
+                      naturalHeight={1123}
+                      zoomMode={isMobileViewport ? mobileZoomMode : 'fit'}
+                      recalcTrigger={`${mobileTab}-${mobileOpsPage}-${mobileZoomMode}-${effectiveMaterial.primaryCase.id}-${siteInfo.showEvidenceSheet}`}
+                    >
+                      <TbmEvidenceSheetView
+                        material={effectiveMaterial}
+                        siteInfo={siteInfo}
+                        photos={evidencePhotos}
+                        onUpdatePhoto={handleUpdateEvidencePhoto}
+                        sheetRef={evidenceSheetRef}
+                        isMobileViewport={isMobileViewport}
+                        pageLabel={
+                          showPage2
+                            ? '3면 · TBM 실시 증빙 별지 (A4)'
+                            : '2면 · TBM 실시 증빙 별지 (A4)'
+                        }
                         onNotify={showToast}
                         onOpenImageFallback={handleOpenImageFallback}
                       />
@@ -1924,29 +2287,72 @@ export default function App() {
         </div>
       )}
 
-      {/* Dedicated A4 Print Container (1-page or 2-page with Reference Appendix) */}
+      {/* Dedicated A4 Print Container (1-page, multi-page with Appendix/Evidence, or 5-day Weekly batch) */}
       <div
         className={`hidden print-only-root ${
-          siteInfo.showPage2Appendix && deferredPrintLegalRef ? 'print-two-page' : ''
+          isMultiPagePrintActive ? 'print-two-page' : ''
         }`}
       >
-        <OpsSheetView
-          material={deferredPrintMaterial}
-          siteInfo={siteInfo}
-          legalRef={deferredPrintLegalRef}
-          showKytAnswers={showKytAnswers}
-          isPrintClone
-        />
-        {siteInfo.showPage2Appendix && deferredPrintLegalRef && (
-          <OpsReferenceSheetView
-            material={deferredPrintMaterial}
-            siteInfo={siteInfo}
-            legalRef={deferredPrintLegalRef}
-            mediaI18nDb={mediaI18nDb}
-            isPrintClone
-          />
+        {weeklyPrintDays ? (
+          weeklyPrintDays.map((day) => {
+            const dayLegal = resolveLegalReferenceForCase(
+              legalDb,
+              day.material.primaryCase,
+              day.material.primaryCase.work_type
+            );
+            return (
+              <OpsSheetView
+                key={`${day.dateStr}-${day.material.primaryCase.id}`}
+                material={day.material}
+                siteInfo={{ ...siteInfo, educationDate: day.dateStr }}
+                legalRef={dayLegal}
+                showKytAnswers={showKytAnswers}
+                isPrintClone
+              />
+            );
+          })
+        ) : (
+          <>
+            <OpsSheetView
+              material={deferredPrintMaterial}
+              siteInfo={siteInfo}
+              legalRef={deferredPrintLegalRef}
+              showKytAnswers={showKytAnswers}
+              isPrintClone
+            />
+            {siteInfo.showPage2Appendix && deferredPrintLegalRef && (
+              <OpsReferenceSheetView
+                material={deferredPrintMaterial}
+                siteInfo={siteInfo}
+                legalRef={deferredPrintLegalRef}
+                mediaI18nDb={mediaI18nDb}
+                isPrintClone
+              />
+            )}
+            {siteInfo.showEvidenceSheet && (
+              <TbmEvidenceSheetView
+                material={deferredPrintMaterial}
+                siteInfo={siteInfo}
+                photos={evidencePhotos}
+                isPrintClone
+              />
+            )}
+          </>
         )}
       </div>
+
+      {/* Weekly 5-Day TBM Package Modal */}
+      <WeeklyPackageModal
+        open={weeklyModalOpen}
+        days={weeklyDays}
+        scopeLabel={weeklyScopeLabel}
+        siteInfo={siteInfo}
+        onClose={() => setWeeklyModalOpen(false)}
+        onShuffle={handleShuffleWeekly}
+        onOpenDayCase={handleOpenWeeklyDay}
+        onPrintWeekly={handlePrintWeekly}
+        onNotify={showToast}
+      />
 
       {/* Web-only Legal / KOSHA GUIDE / Media Reference Drawer */}
       <LegalReferenceDrawer
