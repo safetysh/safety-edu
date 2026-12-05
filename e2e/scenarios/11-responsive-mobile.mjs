@@ -8,15 +8,16 @@ const VIEWPORTS = [
   { name: 'desktop_1440', width: 1440, height: 900 },
   { name: 'laptop_1280', width: 1280, height: 720 },
   { name: 'tablet_768', width: 768, height: 1024 },
+  { name: 'mobile_375', width: 375, height: 812 },
   { name: 'mobile_393', width: 393, height: 852 },
 ];
 
 export const scenario11ResponsiveMobile = {
   id: 'S11-responsive-mobile',
-  name: '4개 뷰포트 반응형 레이아웃(가로 넘침·겹침·잘림) 및 모바일 전용 UX(2탭·확대·편집시트·공유모달)',
+  name: '5개 뷰포트 반응형 레이아웃(가로 넘침·겹침·잘림) 및 모바일 전용 UX(2탭·확대·편집시트·공유모달)',
   featureGroup: '반응형 레이아웃 & 모바일 UX',
   async fn(page, ctx, api) {
-    api.step('4개 뷰포트(1440x900, 1280x720, 768x1024, 393x852) 가로 스크롤·겹침·잘림 실측');
+    api.step('5개 뷰포트(1440x900, 1280x720, 768x1024, 375x812, 393x852) 가로 스크롤·겹침·잘림 실측');
     for (const vp of VIEWPORTS) {
       const res = await verifyViewportLayout(page, ctx, vp);
       if (res.pass) {

@@ -9,6 +9,7 @@ import { scenario08InlineEditAndGuard } from './08-inline-edit-and-guard.mjs';
 import { scenario09DrawerAndFormats } from './09-drawer-and-formats.mjs';
 import { scenario10ExportsPrintClipboard } from './10-exports-print-clipboard.mjs';
 import { scenario11ResponsiveMobile } from './11-responsive-mobile.mjs';
+import { scenario12ResponsiveOverlays } from './12-responsive-overlays.mjs';
 
 /**
  * Modular daily E2E scenario registry covering 100% of implemented features.
@@ -27,4 +28,5 @@ export const DAILY_SCENARIOS = [
   scenario09DrawerAndFormats,
   scenario10ExportsPrintClipboard,
   scenario11ResponsiveMobile,
+  scenario12ResponsiveOverlays,
 ];
