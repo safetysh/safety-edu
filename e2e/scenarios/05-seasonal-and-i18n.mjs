@@ -71,6 +71,15 @@ export const scenario05SeasonalAndI18n = {
           opsText.includes(nativeLabel),
           `외국어 병기「${code}」(${nativeLabel}) 선택 시 OPS에 병기 표기 반영`
         );
+        if (code === 'vi') {
+          // The translation dictionary is a lazily-loaded chunk: verify real translated body text
+          // (Vietnamese diacritics beyond the "Tiếng Việt" label itself) is rendered.
+          const bodyWithoutLabel = opsText.split(nativeLabel).join('');
+          api.assert(
+            /[ạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹđ]/i.test(bodyWithoutLabel),
+            '외국어 병기「vi」선택 시 지연 로드된 다국어 사전의 베트남어 번역 본문이 OPS에 렌더링'
+          );
+        }
       }
     } finally {
       page.off('response', onResp);

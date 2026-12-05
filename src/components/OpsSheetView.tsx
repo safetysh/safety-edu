@@ -25,11 +25,8 @@ import {
   ResolvedLegalReference,
 } from '../types/safety';
 import { AccidentMechanismDiagram, HazardPictogram } from './SafetyVisuals';
-import {
-  getCaseTranslations,
-  getForeignLanguageNativeLabel,
-  getSeasonalTranslation,
-} from '../data/multilingualDict';
+import { getForeignLanguageNativeLabel } from '../data/foreignLanguageOptions';
+import { useMultilingualDict } from '../data/multilingualLoader';
 import { SEASONAL_RISKS } from '../data/seasonalRisks';
 import {
   fitFactualOverviewForA4,
@@ -108,10 +105,14 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
   const dateLabel = siteInfo.educationDate || new Date().toISOString().slice(0, 10);
   const instructorLabel = siteInfo.instructorName.trim() || '________________';
 
-  const translations = getCaseTranslations(c, siteInfo.foreignLanguage);
+  // Heavy translation dictionary is lazy-loaded only when a foreign language is selected
+  const i18nDict = useMultilingualDict(siteInfo.foreignLanguage);
+  const translations = i18nDict ? i18nDict.getCaseTranslations(c, siteInfo.foreignLanguage) : null;
   const langLabel = getForeignLanguageNativeLabel(siteInfo.foreignLanguage);
   const season = SEASONAL_RISKS[siteInfo.seasonRisk];
-  const seasonTrans = getSeasonalTranslation(siteInfo.seasonRisk, siteInfo.foreignLanguage);
+  const seasonTrans = i18nDict
+    ? i18nDict.getSeasonalTranslation(siteInfo.seasonRisk, siteInfo.foreignLanguage)
+    : null;
 
   const isReconstruction = perspectiveMode === 'reconstruction';
   const isTbmHighlight = perspectiveMode === 'tbm_practice';

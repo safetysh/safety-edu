@@ -4,11 +4,8 @@ import {
   GeneratedMaterial,
   ResolvedLegalReference,
 } from '../types/safety';
-import {
-  getCaseTranslations,
-  getForeignLanguageNativeLabel,
-  getSeasonalTranslation,
-} from '../data/multilingualDict';
+import { getForeignLanguageNativeLabel } from '../data/foreignLanguageOptions';
+import { loadMultilingualDictFor } from '../data/multilingualLoader';
 import { SEASONAL_RISKS } from '../data/seasonalRisks';
 import {
   fitFactualOverviewForA4,
@@ -75,10 +72,13 @@ export async function downloadSafetyPptx(
   const dateLabel = siteInfo.educationDate || new Date().toISOString().slice(0, 10);
   const instructorLabel = siteInfo.instructorName.trim() || '________________';
 
-  const translations = getCaseTranslations(c, siteInfo.foreignLanguage);
+  const i18nDict = await loadMultilingualDictFor(siteInfo.foreignLanguage);
+  const translations = i18nDict ? i18nDict.getCaseTranslations(c, siteInfo.foreignLanguage) : null;
   const langLabel = getForeignLanguageNativeLabel(siteInfo.foreignLanguage);
   const season = SEASONAL_RISKS[siteInfo.seasonRisk];
-  const seasonTrans = getSeasonalTranslation(siteInfo.seasonRisk, siteInfo.foreignLanguage);
+  const seasonTrans = i18nDict
+    ? i18nDict.getSeasonalTranslation(siteInfo.seasonRisk, siteInfo.foreignLanguage)
+    : null;
 
   const isMeasuresEdited = Boolean(material.isMeasuresEdited);
   const isTbmEdited = Boolean(material.isTbmEdited);

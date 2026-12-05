@@ -1,23 +1,11 @@
 import { AccidentCase, ForeignLanguageCode, SeasonRiskId } from '../types/safety';
 import { getEquipGroupCoreRules, STANDARD_TBM_I18N } from './equipCoreI18n';
 
+// Lightweight option metadata lives in `foreignLanguageOptions.ts` (kept out of this heavy chunk).
+export { FOREIGN_LANGUAGE_OPTIONS, getForeignLanguageNativeLabel } from './foreignLanguageOptions';
+export type { ForeignLanguageOption } from './foreignLanguageOptions';
+
 export type ActiveForeignLang = Exclude<ForeignLanguageCode, 'none'>;
-
-export interface ForeignLanguageOption {
-  code: ForeignLanguageCode;
-  label: string;
-  nativeLabel: string;
-}
-
-export const FOREIGN_LANGUAGE_OPTIONS: ForeignLanguageOption[] = [
-  { code: 'none', label: '병기 안 함 (한국어 단독)', nativeLabel: '한국어' },
-  { code: 'en', label: '영어 병기 (English)', nativeLabel: 'English' },
-  { code: 'vi', label: '베트남어 병기 (Tiếng Việt)', nativeLabel: 'Tiếng Việt' },
-  { code: 'zh', label: '중국어 병기 (中文)', nativeLabel: '中文' },
-  { code: 'th', label: '태국어 병기 (ภาษาไทย)', nativeLabel: 'ภาษาไทย' },
-  { code: 'km', label: '캄보디아어 병기 (ភាសាខ្មែរ)', nativeLabel: 'ភាសាខ្មែរ' },
-  { code: 'uz', label: '우즈베크어 병기 (Oʻzbekcha)', nativeLabel: 'Oʻzbekcha' },
-];
 
 export interface CaseTranslationPack {
   /** 1:1 matched translation for `worker_slogan`, or `null` if unmatched (never shows wrong equipment text). */
@@ -2516,8 +2504,4 @@ export function getSeasonalTranslation(
 ): string | null {
   if (season === 'always' || lang === 'none') return null;
   return SEASONAL_TRANSLATIONS[season]?.[lang] ?? null;
-}
-
-export function getForeignLanguageNativeLabel(lang: ForeignLanguageCode): string {
-  return FOREIGN_LANGUAGE_OPTIONS.find((o) => o.code === lang)?.nativeLabel ?? '';
 }

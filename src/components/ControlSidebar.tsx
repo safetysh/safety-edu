@@ -48,7 +48,7 @@ import {
   VariationOption,
   normalizeWorkTypeForIndustry,
 } from '../types/safety';
-import { FOREIGN_LANGUAGE_OPTIONS } from '../data/multilingualDict';
+import { FOREIGN_LANGUAGE_OPTIONS } from '../data/foreignLanguageOptions';
 import { SEASONAL_RISKS, SEASONAL_RISK_LIST } from '../data/seasonalRisks';
 import {
   EMPTY_TAXONOMY_FILTER,

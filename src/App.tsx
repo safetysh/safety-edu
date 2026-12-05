@@ -129,7 +129,8 @@ import {
   normalizeLogoFileToDataUrl,
   triggerBlobDownload,
 } from './utils/exportImage';
-import { getForeignLanguageNativeLabel } from './data/multilingualDict';
+import { getForeignLanguageNativeLabel } from './data/foreignLanguageOptions';
+import { loadMultilingualDict, prefetchMultilingualDictOnIdle } from './data/multilingualLoader';
 import { SEASONAL_RISKS } from './data/seasonalRisks';
 import {
   getCaseOverviewVerbatim,
@@ -657,6 +658,20 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
     }, 4200);
+  }, []);
+
+  // Heavy multilingual dictionary is split into its own chunk: load it as soon as a foreign
+  // language (병기) is selected, and surface a clear message if the chunk cannot be fetched.
+  useEffect(() => {
+    if (siteInfo.foreignLanguage === 'none') return;
+    loadMultilingualDict().catch(() => {
+      showToast('error', '외국어 병기 사전을 불러오지 못했습니다. 네트워크 연결을 확인한 뒤 언어를 다시 선택해 주세요.');
+    });
+  }, [siteInfo.foreignLanguage, showToast]);
+
+  // Warm the dictionary chunk during idle time so it is cached by the PWA for offline use.
+  useEffect(() => {
+    prefetchMultilingualDictOnIdle();
   }, []);
 
   const ensureAllShardsLoaded = useCallback(async () => {
