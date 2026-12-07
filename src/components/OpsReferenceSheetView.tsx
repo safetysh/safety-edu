@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Scale,
   BookOpen,
@@ -32,6 +32,14 @@ import {
   downloadNodeAsPng,
   isInAppBrowser,
 } from '../utils/exportImage';
+import {
+  APPENDIX_MAX_TIER,
+  APPENDIX_TIER_SPECS,
+  AppendixScaleTier,
+  getCachedAppendixTier,
+  publishMeasuredAppendixTier,
+  subscribeAppendixTier,
+} from '../utils/opsAutoFit';
 
 interface OpsReferenceSheetViewProps {
   material: GeneratedMaterial;
@@ -345,9 +353,12 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
   }) => {
     const localAppendixRef = useRef<HTMLDivElement | null>(null);
     const appendixRef = sheetRef ?? localAppendixRef;
+    const appendixBodyRef = useRef<HTMLDivElement | null>(null);
+    const lastAppendixFitKeyRef = useRef<string>('');
     const [qrMap, setQrMap] = useState<Record<string, string>>({});
     const [isExportingPng, setIsExportingPng] = useState(false);
     const [isCopying, setIsCopying] = useState(false);
+    const [fontTick, setFontTick] = useState(0);
 
     const { primaryCase: c } = material;
     const inkSaver = Boolean(siteInfo.inkSaverMode);
@@ -389,6 +400,86 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
       return unique;
     }, [c.equipment, c.work_type, c.title, c.hazard_type, legalRef?.matchedGroupKey]);
 
+    // Allocate verbatim legal text budget dynamically across laws so compact articles donate budget to long ones
+    const activeSectionCount =
+      (showLaws ? 1 : 0) + (showGuides ? 1 : 0) + (showMediaQr ? 1 : 0);
+    const lawsToRender = useMemo(
+      () => (legalRef ? legalRef.laws.slice(0, activeSectionCount === 1 ? 3 : 2) : []),
+      [legalRef, activeSectionCount]
+    );
+    const sectionATotalBudget =
+      activeSectionCount === 1 ? 2250 : activeSectionCount === 2 ? 1620 : 1295;
+    const lawBudgets = useMemo(
+      () =>
+        allocateLawCharBudgets(
+          lawsToRender.map((l) => l.content),
+          sectionATotalBudget
+        ),
+      [lawsToRender, sectionATotalBudget]
+    );
+
+    const fallbackAppendixTier: AppendixScaleTier =
+      activeSectionCount === 1 ? 3 : activeSectionCount === 2 ? 2 : 1;
+
+    const appendixFitKey = [
+      c.id,
+      legalRef?.matchedGroupKey ?? 'none',
+      showLaws ? `L${lawsToRender.length}:${lawBudgets.join(',')}` : 'L0',
+      showGuides ? `G${Math.min(3, legalRef?.guides.length ?? 0)}` : 'G0',
+      showMediaQr ? `Q${visibleQrItems.length}` : 'Q0',
+      siteInfo.foreignLanguage,
+      inkSaver ? 'I1' : 'I0',
+      legalRef?.blockedConflicts.length ?? 0,
+    ].join('|');
+
+    const [appendixTier, setAppendixTier] = useState<AppendixScaleTier>(() => {
+      if (isPrintClone) {
+        return getCachedAppendixTier(appendixFitKey) ?? fallbackAppendixTier;
+      }
+      return APPENDIX_MAX_TIER;
+    });
+
+    useEffect(() => {
+      if (isPrintClone) return;
+      if (typeof document === 'undefined' || !('fonts' in document)) return;
+      let active = true;
+      document.fonts.ready.then(() => {
+        if (active) setFontTick((n) => n + 1);
+      });
+      return () => {
+        active = false;
+      };
+    }, [isPrintClone]);
+
+    useEffect(() => {
+      if (!isPrintClone) return;
+      const syncTier = getCachedAppendixTier(appendixFitKey) ?? fallbackAppendixTier;
+      setAppendixTier(syncTier);
+      return subscribeAppendixTier(appendixFitKey, (measured) => {
+        setAppendixTier(measured);
+      });
+    }, [isPrintClone, appendixFitKey, fallbackAppendixTier]);
+
+    useLayoutEffect(() => {
+      if (isPrintClone || !legalRef) return;
+      if (lastAppendixFitKeyRef.current !== appendixFitKey) {
+        lastAppendixFitKeyRef.current = appendixFitKey;
+        if (appendixTier !== APPENDIX_MAX_TIER) {
+          setAppendixTier(APPENDIX_MAX_TIER);
+          return;
+        }
+      }
+      const bodyEl = appendixBodyRef.current;
+      if (!bodyEl || bodyEl.clientHeight === 0) return;
+
+      const overflows = bodyEl.scrollHeight > bodyEl.clientHeight;
+      if (overflows && appendixTier > 0) {
+        setAppendixTier((appendixTier - 1) as AppendixScaleTier);
+      } else {
+        publishMeasuredAppendixTier(appendixFitKey, appendixTier);
+      }
+    }, [isPrintClone, legalRef, appendixFitKey, appendixTier, fontTick]);
+
     useEffect(() => {
       if (!showMediaQr || visibleQrItems.length === 0) return;
       let cancelled = false;
@@ -412,19 +503,9 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
 
     if (!legalRef) return null;
 
+    const sp = APPENDIX_TIER_SPECS[appendixTier];
     const dateLabel = siteInfo.educationDate || new Date().toISOString().slice(0, 10);
     const siteLabel = siteInfo.siteName.trim() || '________________';
-
-    // Allocate verbatim legal text budget dynamically across laws so compact articles donate budget to long ones
-    const activeSectionCount =
-      (showLaws ? 1 : 0) + (showGuides ? 1 : 0) + (showMediaQr ? 1 : 0);
-    const lawsToRender = legalRef.laws.slice(0, activeSectionCount === 1 ? 3 : 2);
-    const sectionATotalBudget =
-      activeSectionCount === 1 ? 2250 : activeSectionCount === 2 ? 1620 : 1295;
-    const lawBudgets = allocateLawCharBudgets(
-      lawsToRender.map((l) => l.content),
-      sectionATotalBudget
-    );
 
     const handleExportAppendixPng = async () => {
       if (!appendixRef.current || isExportingPng) return;
@@ -525,6 +606,7 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
         {/* A4 210mm x 297mm Reference Appendix Sheet */}
         <div
           ref={appendixRef}
+          data-appendix-tier={appendixTier}
           className={`ops-print-page ops-appendix-page bg-white text-slate-900 border border-slate-300 flex flex-col overflow-hidden ${
             isPrintClone ? 'w-[210mm] h-[297mm]' : 'w-[794px] h-[1123px] ops-sheet-shadow'
           }`}
@@ -539,7 +621,7 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
               }`}
             >
               <div className="min-w-0 space-y-0.5">
-                <div className="flex items-center gap-1.5 text-[10px] font-bold">
+                <div className="flex items-center gap-1.5 text-[10.5px] font-bold">
                   <span
                     className={`px-1.5 py-0.5 rounded-sm ${
                       inkSaver
@@ -553,7 +635,7 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                     {material.selectedIndustry} · {legalRef.matchedGroupKey}
                   </span>
                 </div>
-                <h2 className="text-[14.5px] font-extrabold tracking-tight leading-snug truncate keep-all">
+                <h2 className="text-[15.5px] font-extrabold tracking-tight leading-snug truncate keep-all">
                   관련 최신 법령 · 기술지원규정(KOSHA GUIDE) · 현장 교육미디어
                 </h2>
               </div>
@@ -574,7 +656,7 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
 
             {/* Fixed Legal Hierarchy Warning Banner */}
             <div
-              className={`px-6 py-1.5 text-[10px] font-bold flex items-center gap-1.5 border-b keep-all ${
+              className={`px-6 py-1.5 text-[10.5px] font-bold flex items-center gap-1.5 border-b keep-all ${
                 inkSaver
                   ? 'bg-white text-slate-950 border-slate-900'
                   : 'bg-amber-50 text-amber-950 border-amber-200'
@@ -587,9 +669,12 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
 
           {/* Dynamic Checked Sections Body */}
           <div
-            className={`flex-1 px-6 py-4 flex flex-col justify-start overflow-hidden ${
-              activeSectionCount === 3 ? 'gap-4' : 'gap-5'
-            }`}
+            ref={appendixBodyRef}
+            className="flex-1 flex flex-col justify-start overflow-hidden"
+            style={{
+              padding: `${Math.max(14, sp.cardPadPx + 4)}px 24px`,
+              gap: `${sp.secGapPx}px`,
+            }}
           >
             {activeSectionCount === 0 && (
               <div className="flex-1 flex items-center justify-center text-[12px] text-slate-500 border border-dashed border-slate-300 rounded-md">
@@ -599,11 +684,17 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
 
             {/* SECTION A: Tier 1 Mandatory Legal Rules (cat 4) */}
             {showLaws && (
-              <section className="space-y-1.5 min-h-0">
+              <section
+                className="flex flex-col shrink-0"
+                style={{ gap: `${sp.subGapPx}px` }}
+              >
                 <div className="flex items-center justify-between border-b border-slate-300 pb-1 gap-2">
                   <div className="flex items-center gap-1.5">
-                    <Scale className="w-3.5 h-3.5 text-slate-900 shrink-0" />
-                    <h3 className="text-[12.2px] font-extrabold text-slate-950">
+                    <Scale className="w-4 h-4 text-slate-900 shrink-0" />
+                    <h3
+                      className="font-extrabold text-slate-950"
+                      style={{ fontSize: `${sp.h3Px}px` }}
+                    >
                       A. 최신 강제 법령 핵심 조문 (1순위 · 산업안전보건기준에 관한 규칙)
                     </h3>
                   </div>
@@ -613,7 +704,8 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                       target="_blank"
                       rel="noopener noreferrer"
                       title="국가법령정보센터(law.go.kr)에서 최신 조문 열람"
-                      className="inline-flex items-center gap-1 text-[9.5px] font-bold text-slate-800 hover:text-orange-700 hover:underline tabular-nums shrink-0 transition-colors"
+                      className="inline-flex items-center gap-1 font-bold text-slate-800 hover:text-orange-700 hover:underline tabular-nums shrink-0 transition-colors"
+                      style={{ fontSize: `${sp.metaPx}px` }}
                     >
                       <span>최신 조문 확인: law.go.kr</span>
                       <ExternalLink
@@ -622,13 +714,16 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                       />
                     </a>
                   ) : (
-                    <span className="text-[9.5px] font-semibold text-slate-600 tabular-nums shrink-0">
+                    <span
+                      className="font-semibold text-slate-600 tabular-nums shrink-0"
+                      style={{ fontSize: `${sp.metaPx}px` }}
+                    >
                       최신 조문 확인: law.go.kr
                     </span>
                   )}
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="flex flex-col" style={{ gap: `${sp.subGapPx}px` }}>
                   {lawsToRender.map((law, lawIdx) => {
                     const fitted = fitLegalTextForPage2(
                       law.content,
@@ -639,41 +734,50 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                     return (
                       <div
                         key={law.id}
-                        className={`rounded-md border p-2.5 space-y-1 ${
+                        className={`rounded-md border space-y-1.5 ${
                           inkSaver
                             ? 'border-slate-900 bg-white'
                             : 'border-slate-300 bg-slate-50/70'
                         }`}
+                        style={{ padding: `${sp.cardPadPx}px ${sp.cardPadPx + 2}px` }}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span
-                              className={`px-1.5 py-0.5 rounded-sm text-[9px] font-extrabold shrink-0 ${
+                              className={`px-1.5 py-0.5 rounded-sm font-extrabold shrink-0 ${
                                 inkSaver
                                   ? 'border border-slate-900 text-slate-950 bg-white'
                                   : 'bg-slate-900 text-white'
                               }`}
+                              style={{ fontSize: `${Math.max(9.2, sp.metaPx - 0.4)}px` }}
                             >
                               강제 법규
                             </span>
-                            <span className="text-[11px] font-extrabold text-slate-950 truncate">
+                            <span
+                              className="font-extrabold text-slate-950 truncate"
+                              style={{ fontSize: `${sp.lawTitlePx}px` }}
+                            >
                               {law.law_name} {law.title}
                             </span>
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
                             {law.latest_amended_date && (
                               <span
-                                className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                className={`px-1.5 py-0.5 rounded font-bold ${
                                   inkSaver
                                     ? 'border border-slate-700 text-slate-900'
                                     : 'bg-orange-100 text-orange-950'
                                 }`}
+                                style={{ fontSize: `${Math.max(9.2, sp.metaPx - 0.3)}px` }}
                               >
                                 개정/신설 {law.latest_amended_date}
                               </span>
                             )}
                             {fitted.isExcerpted && (
-                              <span className="text-[8.8px] font-bold text-slate-600">
+                              <span
+                                className="font-bold text-slate-600"
+                                style={{ fontSize: `${Math.max(9.0, sp.metaPx - 0.5)}px` }}
+                              >
                                 [핵심 항 발췌]
                               </span>
                             )}
@@ -681,9 +785,11 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                         </div>
 
                         <p
-                          className={`text-slate-900 whitespace-pre-line keep-all leading-[1.42] ${
-                            activeSectionCount === 3 ? 'text-[9.2px]' : 'text-[9.8px]'
-                          }`}
+                          className="text-slate-900 whitespace-pre-line keep-all"
+                          style={{
+                            fontSize: `${sp.lawBodyPx}px`,
+                            lineHeight: sp.lawBodyLh,
+                          }}
                         >
                           {fitted.text}
                         </p>
@@ -693,13 +799,14 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
 
                   {legalRef.blockedConflicts.length > 0 && (
                     <div
-                      className={`rounded border px-2.5 py-1 text-[9.2px] font-semibold flex items-center gap-1.5 keep-all ${
+                      className={`rounded border px-2.5 py-1.5 font-semibold flex items-center gap-1.5 keep-all ${
                         inkSaver
                           ? 'border-slate-800 bg-white text-slate-950'
                           : 'border-red-200 bg-red-50/70 text-red-900'
                       }`}
+                      style={{ fontSize: `${sp.metaPx}px` }}
                     >
-                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                       <span>
                         구버전 고시({legalRef.blockedConflicts[0].title}) 대신 최신 안전보건규칙 기준 적용
                       </span>
@@ -711,37 +818,47 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
 
             {/* SECTION B: Tier 3 Voluntary KOSHA GUIDE */}
             {showGuides && (
-              <section className="space-y-1.5 shrink-0">
+              <section
+                className="flex flex-col shrink-0"
+                style={{ gap: `${sp.subGapPx}px` }}
+              >
                 <div className="flex items-center justify-between border-b border-slate-300 pb-1 gap-2">
                   <div className="flex items-center gap-1.5">
-                    <BookOpen className="w-3.5 h-3.5 text-slate-900 shrink-0" />
-                    <h3 className="text-[12.2px] font-extrabold text-slate-950">
+                    <BookOpen className="w-4 h-4 text-slate-900 shrink-0" />
+                    <h3
+                      className="font-extrabold text-slate-950"
+                      style={{ fontSize: `${sp.h3Px}px` }}
+                    >
                       B. 관련 기술지원규정 (3순위 · KOSHA GUIDE 자율 권고)
                     </h3>
                   </div>
                   {!isPrintClone ? (
                     <span
                       data-export-hide="true"
-                      className="no-print text-[9.3px] font-medium text-slate-600 shrink-0"
+                      className="no-print font-medium text-slate-600 shrink-0"
+                      style={{ fontSize: `${sp.metaPx}px` }}
                     >
                       항목 클릭 → 원문 PDF 즉시 다운로드
                     </span>
                   ) : (
-                    <span className="text-[9.3px] font-medium text-slate-600 shrink-0">
+                    <span
+                      className="font-medium text-slate-600 shrink-0"
+                      style={{ fontSize: `${sp.metaPx}px` }}
+                    >
                       원문 PDF는 웹 참고 별지·법령 탭에서 다운로드
                     </span>
                   )}
                 </div>
 
                 {legalRef.guides.length === 0 ? (
-                  <p className="text-[10px] text-slate-500 py-1">
+                  <p className="text-slate-500 py-1" style={{ fontSize: `${sp.guideTitlePx}px` }}>
                     해당 공종에 매칭된 KOSHA GUIDE가 없습니다.
                   </p>
                 ) : (
-                  <div className="space-y-1.5">
+                  <div className="flex flex-col" style={{ gap: `${sp.subGapPx}px` }}>
                     {legalRef.guides.slice(0, 3).map((g) => {
                       const canDownload = Boolean(!isPrintClone && g.download_url);
-                      const cardClassName = `group block rounded-md border px-3 py-2 keep-all space-y-1 ${
+                      const cardClassName = `group block rounded-md border keep-all space-y-1 ${
                         canDownload
                           ? 'cursor-pointer hover:border-slate-500 hover:bg-slate-50/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600'
                           : ''
@@ -752,32 +869,43 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                             ? 'border-red-300 bg-red-50/50'
                             : 'border-slate-200 bg-white'
                       }`;
+                      const cardStyle: React.CSSProperties = {
+                        padding: `${Math.max(7, sp.cardPadPx - 1)}px 12px`,
+                      };
 
                       const cardInner = (
                         <>
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span
-                                className={`px-1.5 py-0.5 rounded-sm text-[9.2px] font-extrabold tabular-nums shrink-0 border ${
+                                className={`px-1.5 py-0.5 rounded-sm font-extrabold tabular-nums shrink-0 border ${
                                   inkSaver
                                     ? 'border-slate-900 text-slate-950 bg-white'
                                     : 'border-slate-400 bg-slate-100 text-slate-900'
                                 }`}
+                                style={{ fontSize: `${sp.metaPx}px` }}
                               >
                                 KOSHA GUIDE {g.no}
                               </span>
-                              <span className="text-[10.4px] font-bold text-slate-950 truncate group-hover:text-orange-900 transition-colors">
+                              <span
+                                className="font-bold text-slate-950 truncate group-hover:text-orange-900 transition-colors"
+                                style={{ fontSize: `${sp.guideTitlePx}px` }}
+                              >
                                 {g.name}
                               </span>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
-                              <span className="text-[9.4px] font-semibold text-slate-600 tabular-nums">
+                              <span
+                                className="font-semibold text-slate-600 tabular-nums"
+                                style={{ fontSize: `${sp.metaPx}px` }}
+                              >
                                 공표 {g.published_date || '-'}
                               </span>
                               {canDownload && (
                                 <span
                                   data-export-hide="true"
-                                  className="no-print inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 group-hover:bg-orange-700 text-white text-[9.4px] font-bold transition-colors"
+                                  className="no-print inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 group-hover:bg-orange-700 text-white font-bold transition-colors"
+                                  style={{ fontSize: `${sp.metaPx}px` }}
                                 >
                                   <Download className="w-2.5 h-2.5 shrink-0" />
                                   <span>PDF 원문</span>
@@ -788,9 +916,10 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
 
                           {g.staleness_level === 'critical' && g.staleness_note && (
                             <div
-                              className={`text-[9.2px] font-bold flex items-start gap-1 leading-snug ${
+                              className={`font-bold flex items-start gap-1 leading-snug ${
                                 inkSaver ? 'text-slate-950' : 'text-red-900'
                               }`}
+                              style={{ fontSize: `${sp.metaPx}px` }}
                             >
                               <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" />
                               <span>[개정 법령 우선 확인] {g.staleness_note}</span>
@@ -798,7 +927,10 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                           )}
 
                           {g.staleness_level === 'info' && g.staleness_note && (
-                            <div className="text-[9.1px] font-semibold text-slate-700 flex items-center gap-1">
+                            <div
+                              className="font-semibold text-slate-700 flex items-center gap-1"
+                              style={{ fontSize: `${sp.metaPx}px` }}
+                            >
                               <Info className="w-3 h-3 shrink-0" />
                               <span>{g.staleness_note}</span>
                             </div>
@@ -814,11 +946,12 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                           rel="noopener noreferrer"
                           title={`${g.name} PDF 원문 다운로드`}
                           className={cardClassName}
+                          style={cardStyle}
                         >
                           {cardInner}
                         </a>
                       ) : (
-                        <div key={g.no} className={cardClassName}>
+                        <div key={g.no} className={cardClassName} style={cardStyle}>
                           {cardInner}
                         </div>
                       );
@@ -830,15 +963,24 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
 
             {/* SECTION C: Mobile-ready Official KOSHA Media QR Cards */}
             {showMediaQr && (
-              <section className="space-y-1.5 shrink-0">
+              <section
+                className="flex flex-col shrink-0"
+                style={{ gap: `${sp.subGapPx}px` }}
+              >
                 <div className="flex items-center justify-between border-b border-slate-300 pb-1 gap-2">
                   <div className="flex items-center gap-1.5">
-                    <QrCode className="w-3.5 h-3.5 text-slate-900 shrink-0" />
-                    <h3 className="text-[12.2px] font-extrabold text-slate-950">
+                    <QrCode className="w-4 h-4 text-slate-900 shrink-0" />
+                    <h3
+                      className="font-extrabold text-slate-950"
+                      style={{ fontSize: `${sp.h3Px}px` }}
+                    >
                       C. 근로자 현장 시청용 공단 공식 교육미디어 QR
                     </h3>
                   </div>
-                  <span className="text-[9.3px] font-medium text-slate-600 shrink-0">
+                  <span
+                    className="font-medium text-slate-600 shrink-0"
+                    style={{ fontSize: `${sp.metaPx}px` }}
+                  >
                     <span>스마트폰 카메라 스캔 → 공단 포털 즉시 열람</span>
                     {!isPrintClone && (
                       <span data-export-hide="true" className="no-print">
@@ -850,21 +992,22 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                 </div>
 
                 {visibleQrItems.length === 0 ? (
-                  <p className="text-[10px] text-slate-500 py-1">
+                  <p className="text-slate-500 py-1" style={{ fontSize: `${sp.guideTitlePx}px` }}>
                     연결된 공단 공식 미디어 자료가 없습니다.
                   </p>
                 ) : (
                   <div
-                    className={`grid gap-2 ${
+                    className={`grid ${
                       visibleQrItems.length <= 2
                         ? 'grid-cols-2'
                         : visibleQrItems.length === 3
                           ? 'grid-cols-3'
                           : 'grid-cols-4'
                     }`}
+                    style={{ gap: `${Math.max(8, sp.subGapPx)}px` }}
                   >
                     {visibleQrItems.map((m) => {
-                      const qrCardClassName = `group rounded-md border p-2 flex flex-col items-center text-center justify-between gap-1.5 keep-all ${
+                      const qrCardClassName = `group rounded-md border flex flex-col items-center text-center justify-between gap-1.5 keep-all ${
                         !isPrintClone
                           ? 'cursor-pointer hover:border-slate-500 hover:bg-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-600'
                           : ''
@@ -873,44 +1016,59 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                           ? 'border-slate-900 bg-white'
                           : 'border-slate-300 bg-slate-50/50'
                       }`;
+                      const qrCardStyle: React.CSSProperties = {
+                        padding: `${sp.cardPadPx}px`,
+                      };
 
                       const qrCardInner = (
                         <>
                           <span
-                            className={`inline-block px-1.5 py-0.5 rounded-sm text-[8.8px] font-extrabold whitespace-nowrap shrink-0 ${
+                            className={`inline-block px-1.5 py-0.5 rounded-sm font-extrabold whitespace-nowrap shrink-0 ${
                               inkSaver
                                 ? 'border border-slate-900 text-slate-950 bg-white'
                                 : siteInfo.foreignLanguage !== 'none' && inferMediaLang(m) !== 'ko'
                                   ? 'bg-orange-700 text-white'
                                   : 'bg-slate-900 text-white'
                             }`}
+                            style={{ fontSize: `${Math.max(8.8, sp.metaPx - 0.5)}px` }}
                           >
                             {formatMediaQrBadgeLabel(m, siteInfo.foreignLanguage)}
                           </span>
 
-                          {/* Print-grade QR: Pure black #000 on #FFF, ~19mm (74px) + 2mm quiet zone */}
+                          {/* Print-grade QR: Pure black #000 on #FFF, dynamically scaled (72..96px) + quiet zone */}
                           <div className="bg-white p-[6px] rounded border border-slate-300 flex items-center justify-center">
                             {qrMap[m.url] ? (
                               <img
                                 src={qrMap[m.url]}
                                 alt={`${m.title} QR코드`}
-                                className="w-[74px] h-[74px] block"
+                                className="block"
+                                style={{ width: `${sp.qrPx}px`, height: `${sp.qrPx}px` }}
                               />
                             ) : (
-                              <div className="w-[74px] h-[74px] flex items-center justify-center text-[9px] text-slate-400">
+                              <div
+                                className="flex items-center justify-center text-[9px] text-slate-400"
+                                style={{ width: `${sp.qrPx}px`, height: `${sp.qrPx}px` }}
+                              >
                                 QR 생성 중
                               </div>
                             )}
                           </div>
 
-                          <p className="text-[9.3px] font-bold text-slate-950 leading-tight line-clamp-2 min-h-[24px]">
+                          <p
+                            className="font-bold text-slate-950 leading-tight line-clamp-2"
+                            style={{
+                              fontSize: `${sp.qrTitlePx}px`,
+                              minHeight: `${Math.round(sp.qrTitlePx * 2.5)}px`,
+                            }}
+                          >
                             {m.title}
                           </p>
 
                           {!isPrintClone && (
                             <span
                               data-export-hide="true"
-                              className="no-print inline-flex items-center gap-0.5 text-[8.8px] font-bold text-orange-700 group-hover:underline"
+                              className="no-print inline-flex items-center gap-0.5 font-bold text-orange-700 group-hover:underline"
+                              style={{ fontSize: `${Math.max(8.8, sp.metaPx - 0.4)}px` }}
                             >
                               <span>바로 열기</span>
                               <ExternalLink className="w-2.5 h-2.5" />
@@ -927,11 +1085,12 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
                           rel="noopener noreferrer"
                           title={`${m.title} 공단 포털 열기`}
                           className={qrCardClassName}
+                          style={qrCardStyle}
                         >
                           {qrCardInner}
                         </a>
                       ) : (
-                        <div key={m.url} className={qrCardClassName}>
+                        <div key={m.url} className={qrCardClassName} style={qrCardStyle}>
                           {qrCardInner}
                         </div>
                       );
@@ -943,7 +1102,7 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
           </div>
 
           {/* Bottom Footer pinned cleanly to the bottom of A4 */}
-          <footer className="mt-auto shrink-0 border-t border-slate-300 px-6 py-2 bg-slate-50 flex items-center justify-between gap-3 text-[9.5px] text-slate-600 tabular-nums">
+          <footer className="mt-auto shrink-0 border-t border-slate-300 px-6 py-2 bg-slate-50 flex items-center justify-between gap-3 text-[10.2px] text-slate-600 tabular-nums">
             <div className="flex items-center gap-2 min-w-0">
               {siteInfo.logoDataUrl && (
                 <img

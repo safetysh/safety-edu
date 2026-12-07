@@ -218,14 +218,14 @@ export const TbmEvidenceSheetView: React.FC<TbmEvidenceSheetViewProps> = React.m
         >
           {/* Header */}
           <div
-            className={`shrink-0 px-6 py-3 flex items-center justify-between gap-3 ${
+            className={`shrink-0 px-6 py-3.5 flex items-center justify-between gap-3 ${
               inkSaver
                 ? 'bg-white text-slate-950 border-b-2 border-slate-950'
                 : 'bg-slate-900 text-white'
             }`}
           >
             <div className="min-w-0 space-y-0.5">
-              <div className="flex items-center gap-1.5 text-[10px] font-bold">
+              <div className="flex items-center gap-1.5 text-[10.8px] font-bold">
                 <span
                   className={`px-1.5 py-0.5 rounded-sm ${
                     inkSaver
@@ -239,11 +239,11 @@ export const TbmEvidenceSheetView: React.FC<TbmEvidenceSheetViewProps> = React.m
                   {material.selectedIndustry} · {material.selectedWorkType}
                 </span>
               </div>
-              <h2 className="text-[15px] font-extrabold tracking-tight leading-snug">
+              <h2 className="text-[16px] font-extrabold tracking-tight leading-snug">
                 작업 전 5분 TBM 교육 실시 사진 대지 및 참석자 서명부 (20인)
               </h2>
             </div>
-            <div className="shrink-0 text-right text-[10px] tabular-nums leading-snug">
+            <div className="shrink-0 text-right text-[10.8px] tabular-nums leading-snug">
               <p className="font-bold">교육일자: {dateLabel}</p>
               <p className={inkSaver ? 'text-slate-700' : 'text-slate-300'}>
                 실시시간: ____ : ____ ~ ____ : ____
@@ -255,40 +255,40 @@ export const TbmEvidenceSheetView: React.FC<TbmEvidenceSheetViewProps> = React.m
             {/* 1. TBM Overview Table */}
             <section className="space-y-1.5 shrink-0">
               <div className="flex items-center gap-1.5 border-b border-slate-300 pb-1">
-                <ClipboardCheck className="w-3.5 h-3.5 text-slate-900 shrink-0" />
-                <h3 className="text-[12px] font-extrabold text-slate-950">
+                <ClipboardCheck className="w-4 h-4 text-slate-900 shrink-0" />
+                <h3 className="text-[13.5px] font-extrabold text-slate-950">
                   1. TBM 안전교육 실시 개요
                 </h3>
               </div>
-              <table className="w-full border-collapse border border-slate-400 text-[10px] keep-all">
+              <table className="w-full border-collapse border border-slate-400 text-[11.2px] keep-all">
                 <tbody>
                   <tr className="border-b border-slate-300">
-                    <th className="w-24 bg-slate-100 border-r border-slate-300 px-2.5 py-1.5 text-left font-bold text-slate-800">
+                    <th className="w-28 bg-slate-100 border-r border-slate-300 px-2.5 py-2 text-left font-bold text-slate-800">
                       사업장 / 현장명
                     </th>
-                    <td className="border-r border-slate-300 px-2.5 py-1.5 font-semibold text-slate-950">
+                    <td className="border-r border-slate-300 px-2.5 py-2 font-semibold text-slate-950">
                       {siteLabel}
                     </td>
-                    <th className="w-24 bg-slate-100 border-r border-slate-300 px-2.5 py-1.5 text-left font-bold text-slate-800">
+                    <th className="w-28 bg-slate-100 border-r border-slate-300 px-2.5 py-2 text-left font-bold text-slate-800">
                       관리감독자·강사
                     </th>
-                    <td className="w-44 px-2.5 py-1.5 font-semibold text-slate-950">
+                    <td className="w-48 px-2.5 py-2 font-semibold text-slate-950">
                       {instructorLabel} (서명)
                     </td>
                   </tr>
                   <tr className="border-b border-slate-300">
-                    <th className="bg-slate-100 border-r border-slate-300 px-2.5 py-1.5 text-left font-bold text-slate-800">
+                    <th className="bg-slate-100 border-r border-slate-300 px-2.5 py-2 text-left font-bold text-slate-800">
                       금일 교육 주제
                     </th>
-                    <td colSpan={3} className="px-2.5 py-1.5 font-bold text-slate-950">
+                    <td colSpan={3} className="px-2.5 py-2 font-bold text-slate-950 leading-snug">
                       {c.title} <span className="font-medium text-slate-600">(기인물: {c.equipment})</span>
                     </td>
                   </tr>
                   <tr>
-                    <th className="bg-slate-100 border-r border-slate-300 px-2.5 py-1.5 text-left font-bold text-slate-800">
+                    <th className="bg-slate-100 border-r border-slate-300 px-2.5 py-2 text-left font-bold text-slate-800">
                       핵심 전달 수칙
                     </th>
-                    <td colSpan={3} className="px-2.5 py-1.5 text-slate-900 leading-snug">
+                    <td colSpan={3} className="px-2.5 py-2 text-slate-900 leading-snug">
                       {c.preventive_measures.slice(0, 2).join(' / ')}
                     </td>
                   </tr>
@@ -300,13 +300,13 @@ export const TbmEvidenceSheetView: React.FC<TbmEvidenceSheetViewProps> = React.m
             <section className="space-y-1.5 shrink-0">
               <div className="flex items-center justify-between border-b border-slate-300 pb-1">
                 <div className="flex items-center gap-1.5">
-                  <Camera className="w-3.5 h-3.5 text-slate-900 shrink-0" />
-                  <h3 className="text-[12px] font-extrabold text-slate-950">
+                  <Camera className="w-4 h-4 text-slate-900 shrink-0" />
+                  <h3 className="text-[13.5px] font-extrabold text-slate-950">
                     2. TBM 실시 현장 증빙 사진 대지
                   </h3>
                 </div>
                 {!isPrintClone && (
-                  <span data-export-hide="true" className="no-print text-[9.3px] font-medium text-slate-500">
+                  <span data-export-hide="true" className="no-print text-[10px] font-medium text-slate-500">
                     사진 영역 클릭 시 로컬 사진 첨부 가능 (서버 미전송)
                   </span>
                 )}
@@ -321,7 +321,7 @@ export const TbmEvidenceSheetView: React.FC<TbmEvidenceSheetViewProps> = React.m
                       key={slotIdx}
                       className="rounded-md border border-slate-400 overflow-hidden flex flex-col bg-white"
                     >
-                      <div className="relative h-[196px] bg-slate-50 flex items-center justify-center overflow-hidden">
+                      <div className="relative h-[204px] bg-slate-50 flex items-center justify-center overflow-hidden">
                         {photoUrl ? (
                           <>
                             <img
@@ -347,22 +347,22 @@ export const TbmEvidenceSheetView: React.FC<TbmEvidenceSheetViewProps> = React.m
                             onClick={() => inputRef.current?.click()}
                             className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100/70 transition-colors cursor-pointer px-4 text-center"
                           >
-                            <Camera className="w-6 h-6 text-slate-400" />
-                            <span className="text-[10.5px] font-bold">
+                            <Camera className="w-7 h-7 text-slate-400" />
+                            <span className="text-[11.5px] font-bold">
                               현장 TBM 증빙 사진 부착란
                             </span>
-                            <span data-export-hide="true" className="no-print text-[9.2px] text-slate-500">
+                            <span data-export-hide="true" className="no-print text-[10px] text-slate-500">
                               클릭하여 사진 파일 첨부 (미첨부 시 출력 후 수기 부착)
                             </span>
                           </button>
                         ) : (
-                          <div className="flex flex-col items-center justify-center gap-1 text-slate-400">
-                            <Camera className="w-5 h-5" />
-                            <span className="text-[10px] font-semibold">현장 증빙 사진 부착란</span>
+                          <div className="flex flex-col items-center justify-center gap-1.5 text-slate-400">
+                            <Camera className="w-6 h-6" />
+                            <span className="text-[11px] font-semibold">현장 증빙 사진 부착란</span>
                           </div>
                         )}
                       </div>
-                      <div className="border-t border-slate-300 px-2.5 py-1.5 bg-slate-50 flex items-center justify-between text-[9.3px] text-slate-700">
+                      <div className="border-t border-slate-300 px-2.5 py-1.5 bg-slate-50 flex items-center justify-between text-[10.2px] text-slate-700">
                         <span className="font-bold">{PHOTO_SLOT_LABELS[slotIdx]}</span>
                         <span className="tabular-nums text-slate-500">일자: {dateLabel}</span>
                       </div>
@@ -375,11 +375,11 @@ export const TbmEvidenceSheetView: React.FC<TbmEvidenceSheetViewProps> = React.m
             {/* 3. 20-Person Attendance & Sign-in Sheet (2 cols x 10 rows) */}
             <section className="flex-1 flex flex-col space-y-1.5 min-h-0">
               <div className="flex items-center justify-between border-b border-slate-300 pb-1">
-                <h3 className="text-[12px] font-extrabold text-slate-950">
+                <h3 className="text-[13.5px] font-extrabold text-slate-950">
                   3. TBM 교육 참석자 확인 서명부 (20인)
                 </h3>
-                <span className="text-[9.5px] font-semibold text-slate-600 tabular-nums">
-                  참석 인원: 총 _____ 명 / 이상 유무: □ 양호 □ 조치완료
+                <span className="text-[10.5px] font-semibold text-slate-700 tabular-nums">
+                  참석 인원: 총 _____ 명 / 이상 유무: □ 적정 □ 부적정(조치완료)
                 </span>
               </div>
 
@@ -387,7 +387,7 @@ export const TbmEvidenceSheetView: React.FC<TbmEvidenceSheetViewProps> = React.m
                 {[0, 10].map((offset) => (
                   <table
                     key={offset}
-                    className="w-full h-full border-collapse border border-slate-400 text-[9.6px] table-fixed"
+                    className="w-full h-full border-collapse border border-slate-400 text-[11px] table-fixed"
                   >
                     <thead>
                       <tr
@@ -397,16 +397,16 @@ export const TbmEvidenceSheetView: React.FC<TbmEvidenceSheetViewProps> = React.m
                             : 'bg-slate-800 text-white'
                         }
                       >
-                        <th className="w-9 py-1.5 border-r border-slate-400 text-center font-bold">
+                        <th className="w-10 py-2 border-r border-slate-400 text-center font-bold">
                           번호
                         </th>
-                        <th className="w-28 py-1.5 border-r border-slate-400 text-center font-bold">
+                        <th className="w-28 py-2 border-r border-slate-400 text-center font-bold">
                           소속 / 공종
                         </th>
-                        <th className="py-1.5 border-r border-slate-400 text-center font-bold">
+                        <th className="py-2 border-r border-slate-400 text-center font-bold">
                           성명
                         </th>
-                        <th className="w-20 py-1.5 text-center font-bold">서명</th>
+                        <th className="w-20 py-2 text-center font-bold">서명</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -424,7 +424,7 @@ export const TbmEvidenceSheetView: React.FC<TbmEvidenceSheetViewProps> = React.m
                             </td>
                             <td className="border-r border-slate-300 px-1.5" />
                             <td className="border-r border-slate-300 px-1.5" />
-                            <td className="px-1.5 text-right text-[8.5px] text-slate-400">(인)</td>
+                            <td className="px-2 text-right text-[9.8px] text-slate-400">(인)</td>
                           </tr>
                         );
                       })}
@@ -436,7 +436,7 @@ export const TbmEvidenceSheetView: React.FC<TbmEvidenceSheetViewProps> = React.m
           </div>
 
           {/* Footer */}
-          <footer className="mt-auto shrink-0 border-t border-slate-300 px-6 py-2 bg-slate-50 flex items-center justify-between gap-3 text-[9.3px] text-slate-600 tabular-nums">
+          <footer className="mt-auto shrink-0 border-t border-slate-300 px-6 py-2 bg-slate-50 flex items-center justify-between gap-3 text-[10.2px] text-slate-600 tabular-nums">
             <div className="flex items-center gap-2 min-w-0">
               {siteInfo.logoDataUrl && (
                 <img

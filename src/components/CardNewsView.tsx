@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Archive, Copy, Download, Loader2, AlertTriangle, CloudAlert, Lock, FileText } from 'lucide-react';
 import {
   CustomSiteInfo,
@@ -33,6 +33,7 @@ import {
   getTbmSourceCaption,
   isOfficialKoshaApiCase,
 } from '../utils/textFit';
+import { CARD_TIER_SPECS, CardScaleTier } from '../utils/opsAutoFit';
 
 interface CardNewsViewProps {
   material: GeneratedMaterial;
@@ -50,6 +51,9 @@ const CARD_SLUGS = [
   { index: 3, label: '카드 4 · 5분 TBM 체크', slug: '5분TBM체크' },
 ];
 
+type CardTiersTuple = [CardScaleTier, CardScaleTier, CardScaleTier, CardScaleTier];
+const MAX_CARD_TIERS: CardTiersTuple = [4, 4, 4, 4];
+
 export const CardNewsView: React.FC<CardNewsViewProps> = ({
   material,
   siteInfo,
@@ -59,9 +63,14 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
   onOpenImageFallback,
 }) => {
   const cardRefs = useRef<Array<HTMLDivElement | null>>([null, null, null, null]);
+  const cardBodyRefs = useRef<Array<HTMLDivElement | null>>([null, null, null, null]);
   const [exportingZip, setExportingZip] = useState(false);
   const [exportingIndex, setExportingIndex] = useState<number | null>(null);
   const [copyingIndex, setCopyingIndex] = useState<number | null>(null);
+  const [cardTiers, setCardTiers] = useState<CardTiersTuple>(MAX_CARD_TIERS);
+  const [fontTick, setFontTick] = useState(0);
+  const [widthBucket, setWidthBucket] = useState(0);
+  const lastCardFitKeyRef = useRef<string>('');
 
   const { primaryCase: c, theme, isExactMatch } = material;
   const inkSaver = Boolean(siteInfo.inkSaverMode);
@@ -90,6 +99,86 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
     Boolean(material.isMeasuresEdited)
   );
   const tbmSourceTag = getTbmSourceCaption(c, Boolean(material.isTbmEdited));
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || !('fonts' in document)) return;
+    let active = true;
+    document.fonts.ready.then(() => {
+      if (active) setFontTick((n) => n + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const firstCard = cardRefs.current[0];
+    if (!firstCard || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? 0;
+      if (w > 0) {
+        const bucket = Math.round(w / 12);
+        setWidthBucket((prev) => (prev === bucket ? prev : bucket));
+      }
+    });
+    ro.observe(firstCard);
+    return () => ro.disconnect();
+  }, []);
+
+  const cardFitKey = [
+    c.id,
+    c.title.length,
+    overviewFit.displayText.length,
+    c.direct_causes.join('\u001f').length,
+    c.hazard_factor?.length ?? 0,
+    c.ox_comparison.map((p) => `${p.wrong}\u001f${p.right}`).join('\u001f').length,
+    c.preventive_measures[0]?.length ?? 0,
+    c.tbm_checklist.slice(0, 5).join('\u001f').length,
+    c.worker_slogan.length,
+    siteInfo.foreignLanguage,
+    siteInfo.seasonRisk,
+    siteInfo.showPage1LegalSummary ? 'L1' : 'L0',
+    inkSaver ? 'I1' : 'I0',
+    material.isCustomEdited ? 'E1' : 'E0',
+    material.isMeasuresEdited ? 'M1' : 'M0',
+    material.isTbmEdited ? 'T1' : 'T0',
+    isExactMatch ? 'X1' : 'X0',
+    `W${widthBucket}`,
+  ].join('|');
+
+  useLayoutEffect(() => {
+    if (lastCardFitKeyRef.current !== cardFitKey) {
+      lastCardFitKeyRef.current = cardFitKey;
+      if (cardTiers.some((t) => t !== 4)) {
+        setCardTiers(MAX_CARD_TIERS);
+        return;
+      }
+    }
+
+    let changed = false;
+    const next: CardTiersTuple = [...cardTiers];
+    for (let i = 0; i < 4; i++) {
+      if (next[i] === 0) continue;
+      const bodyEl = cardBodyRefs.current[i];
+      if (!bodyEl || bodyEl.clientHeight === 0) continue;
+      const checkEls = Array.from(bodyEl.querySelectorAll<HTMLElement>('[data-card-check="true"]'));
+      const overflows =
+        bodyEl.scrollHeight > bodyEl.clientHeight ||
+        checkEls.some((el) => el.clientHeight > 0 && el.scrollHeight > el.clientHeight);
+      if (overflows) {
+        next[i] = (next[i] - 1) as CardScaleTier;
+        changed = true;
+      }
+    }
+    if (changed) {
+      setCardTiers(next);
+    }
+  }, [cardFitKey, cardTiers, fontTick]);
+
+  const c1 = CARD_TIER_SPECS[cardTiers[0]];
+  const c2 = CARD_TIER_SPECS[cardTiers[1]];
+  const c3 = CARD_TIER_SPECS[cardTiers[2]];
+  const c4 = CARD_TIER_SPECS[cardTiers[3]];
 
   const handleDownloadSingle = async (idx: number) => {
     const node = cardRefs.current[idx];
@@ -271,15 +360,16 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
             ref={(el) => {
               cardRefs.current[0] = el;
             }}
+            data-card-tier={cardTiers[0]}
             className={`w-full aspect-square ops-sheet-shadow flex flex-col justify-between overflow-hidden border border-slate-300 keep-all ${
               inkSaver ? 'bg-white text-slate-950' : 'bg-slate-900 text-white'
             }`}
           >
-            <div>
+            <div className="shrink-0">
               <div className="h-2.5 w-full" style={{ backgroundColor: accentHex }} />
               {season.id !== 'always' && (
                 <div
-                  className="px-4 py-1.5 flex items-center gap-1.5 text-[10.5px] font-bold text-white"
+                  className="px-4 py-1.5 flex items-center gap-1.5 text-[10.8px] font-bold text-white"
                   style={{ backgroundColor: inkSaver ? '#0F172A' : season.badgeBgHex }}
                 >
                   <CloudAlert className="w-3.5 h-3.5 shrink-0" />
@@ -288,10 +378,19 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
               )}
             </div>
 
-            <div className="flex-1 px-6 py-4 flex flex-col justify-between">
-              <div className="flex items-start justify-between gap-3">
+            <div
+              ref={(el) => {
+                cardBodyRefs.current[0] = el;
+              }}
+              className="flex-1 flex flex-col justify-between overflow-hidden"
+              style={{ padding: `${Math.max(12, c1.padPx + 2)}px 22px`, gap: `${c1.gapPx}px` }}
+            >
+              <div className="flex items-start justify-between gap-3 shrink-0">
                 <div className="space-y-1.5 min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
+                  <div
+                    className="flex flex-wrap items-center gap-1.5 font-bold"
+                    style={{ fontSize: `${Math.max(10.5, c1.metaPx)}px` }}
+                  >
                     <span
                       className="px-2 py-0.5 rounded-sm text-white"
                       style={{ backgroundColor: accentHex }}
@@ -302,52 +401,85 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                       {material.selectedIndustry}
                     </span>
                   </div>
-                  <p className={`text-[12px] font-semibold ${inkSaver ? 'text-slate-700' : 'text-slate-300'}`}>
+                  <p
+                    className={`font-semibold ${inkSaver ? 'text-slate-700' : 'text-slate-300'}`}
+                    style={{ fontSize: `${Math.max(11.8, c1.bodyPx - 0.8)}px` }}
+                  >
                     {material.selectedWorkType}
                   </p>
                 </div>
                 <div className="shrink-0 bg-white rounded-md p-1.5 border border-slate-200">
-                  <HazardPictogram hazardType={c.hazard_type} size={46} inkSaver={inkSaver} />
+                  <HazardPictogram
+                    hazardType={c.hazard_type}
+                    size={c1.tier >= 3 ? 52 : 46}
+                    inkSaver={inkSaver}
+                  />
                 </div>
               </div>
 
-              <div className="space-y-2 my-auto py-2">
+              <div className="space-y-2 my-auto py-1 shrink-0">
                 {!isExactMatch && (
-                  <div className="inline-flex items-center gap-1 text-[10.5px] font-bold text-amber-500">
+                  <div
+                    className="inline-flex items-center gap-1 font-bold text-amber-500"
+                    style={{ fontSize: `${Math.max(10.5, c1.metaPx)}px` }}
+                  >
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                     <span>유사 공정 기반 위험요인 분석</span>
                   </div>
                 )}
-                <h3 className="text-[20px] font-extrabold leading-snug tracking-tight [text-wrap:balance]">
+                <h3
+                  className="font-extrabold leading-snug tracking-tight [text-wrap:balance]"
+                  style={{ fontSize: `${c1.coverTitlePx}px` }}
+                >
                   {c.title}
                 </h3>
                 {season.id !== 'always' ? (
-                  <p className={`text-[11px] leading-snug ${inkSaver ? 'text-slate-700' : 'text-amber-200/95'}`}>
+                  <p
+                    className={`leading-snug ${inkSaver ? 'text-slate-700' : 'text-amber-200/95'}`}
+                    style={{ fontSize: `${Math.max(11, c1.metaPx + 0.4)}px` }}
+                  >
                     {season.extraRule}
                   </p>
                 ) : (
-                  <p className={`text-[11.5px] font-semibold ${inkSaver ? 'text-slate-600' : 'text-slate-300'}`}>
+                  <p
+                    className={`font-semibold ${inkSaver ? 'text-slate-600' : 'text-slate-300'}`}
+                    style={{ fontSize: `${Math.max(11.5, c1.metaPx + 0.6)}px` }}
+                  >
                     중점 기인물: {c.equipment} · {c.hazard_type}
                   </p>
                 )}
               </div>
 
               <div
-                className={`rounded-md px-4 py-3 border ${
+                className={`shrink-0 rounded-md border ${
                   inkSaver ? 'bg-slate-50 border-slate-900' : 'bg-slate-800'
                 }`}
-                style={inkSaver ? undefined : { borderColor: accentHex }}
+                style={{
+                  padding: `${Math.max(10, c1.padPx - 2)}px 16px`,
+                  ...(inkSaver ? {} : { borderColor: accentHex }),
+                }}
               >
                 <span
-                  className={`block text-[10px] font-bold mb-0.5 ${
+                  className={`block font-bold mb-0.5 ${
                     inkSaver ? 'text-slate-600' : 'text-amber-300'
                   }`}
+                  style={{ fontSize: `${Math.max(10, c1.metaPx - 0.6)}px` }}
                 >
                   오늘의 현장 안전구호 {translations?.slogan ? `· ${langLabel}` : ''}
                 </span>
-                <p className="text-[14px] font-extrabold leading-snug">“{c.worker_slogan}”</p>
+                <p
+                  className="font-extrabold leading-snug"
+                  style={{ fontSize: `${c1.sloganPx}px` }}
+                >
+                  “{c.worker_slogan}”
+                </p>
                 {translations?.slogan && (
-                  <p className={`text-[11px] font-semibold leading-snug mt-1 ${inkSaver ? 'text-slate-700' : 'text-amber-200'}`}>
+                  <p
+                    className={`font-semibold leading-snug mt-1 ${
+                      inkSaver ? 'text-slate-700' : 'text-amber-200'
+                    }`}
+                    style={{ fontSize: `${Math.max(10.5, c1.metaPx + 0.2)}px` }}
+                  >
                     {translations.slogan}
                   </p>
                 )}
@@ -369,9 +501,10 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
             ref={(el) => {
               cardRefs.current[1] = el;
             }}
+            data-card-tier={cardTiers[1]}
             className="w-full aspect-square ops-sheet-shadow bg-white text-slate-900 flex flex-col justify-between overflow-hidden border border-slate-300 keep-all"
           >
-            <div>
+            <div className="shrink-0">
               <div
                 className={`px-5 py-3 flex items-center justify-between ${
                   inkSaver
@@ -379,7 +512,7 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                     : 'bg-slate-900 text-white'
                 }`}
               >
-                <span className="text-[13.5px] font-extrabold">01. 재해개요 및 발생원인</span>
+                <span className="text-[14px] font-extrabold">01. 재해개요 및 발생원인</span>
                 <span
                   className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-sm ${
                     inkSaver
@@ -405,35 +538,68 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
               {!inkSaver && <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />}
             </div>
 
-            <div className="flex-1 px-5 py-3.5 flex flex-col justify-start gap-3 overflow-hidden">
-              <div className="flex-1 rounded-md border border-slate-200 bg-slate-50 p-3.5 flex flex-col justify-center space-y-1.5 overflow-hidden">
-                <p className="text-[11px] font-bold text-slate-600 shrink-0">
+            <div
+              ref={(el) => {
+                cardBodyRefs.current[1] = el;
+              }}
+              className="flex-1 flex flex-col justify-start overflow-hidden"
+              style={{ padding: `${Math.max(10, c2.padPx)}px 20px`, gap: `${c2.gapPx}px` }}
+            >
+              <div
+                data-card-check="true"
+                className="flex-1 rounded-md border border-slate-200 bg-slate-50 flex flex-col justify-center space-y-1.5 overflow-hidden"
+                style={{ padding: `${Math.max(10, c2.padPx)}px 14px` }}
+              >
+                <p
+                  className="font-bold text-slate-600 shrink-0"
+                  style={{ fontSize: `${c2.metaPx}px` }}
+                >
                   기인물: {c.equipment}
                 </p>
-                <p className="text-[11.5px] text-slate-900 leading-relaxed font-medium">
+                <p
+                  className="text-slate-900 font-medium"
+                  style={{ fontSize: `${c2.bodyPx}px`, lineHeight: c2.bodyLh }}
+                >
                   {overviewFit.displayText}
                 </p>
               </div>
 
               <div
-                className="rounded-md border p-3.5 space-y-1.5 shrink-0"
+                className="rounded-md border space-y-1.5 shrink-0"
                 style={{
+                  padding: `${Math.max(10, c2.padPx)}px 14px`,
                   backgroundColor: inkSaver ? '#F8FAFC' : sourceBrand.softBgHex,
                   borderColor: inkSaver ? '#334155' : sourceBrand.borderHex,
                 }}
               >
-                <p className="text-[11.5px] font-extrabold" style={{ color: accentHex }}>
+                <p
+                  className="font-extrabold"
+                  style={{ color: accentHex, fontSize: `${Math.max(11.5, c2.bodyPx - 0.3)}px` }}
+                >
                   {c.source_type === 'SIF' ? 'SIF 재해유발요인 (원문)' : '핵심 사고 원인 (절대 주의)'}
                 </p>
                 {c.source_type === 'SIF' && c.hazard_factor ? (
-                  <p className="text-[11.2px] font-semibold text-slate-900 leading-snug">
+                  <p
+                    className="font-semibold text-slate-900"
+                    style={{
+                      fontSize: `${Math.max(10.8, c2.bodyPx - 0.5)}px`,
+                      lineHeight: c2.bodyLh,
+                    }}
+                  >
                     {c.hazard_factor}
                   </p>
                 ) : (
                   c.direct_causes.map((cause, idx) => (
-                    <div key={idx} className="flex items-start gap-2 text-[11px] text-slate-900 leading-snug">
+                    <div
+                      key={idx}
+                      className="flex items-start gap-2 text-slate-900"
+                      style={{
+                        fontSize: `${Math.max(10.6, c2.bodyPx - 0.6)}px`,
+                        lineHeight: c2.bodyLh,
+                      }}
+                    >
                       <span
-                        className="shrink-0 w-4 h-4 rounded-sm text-white text-[9.5px] font-bold flex items-center justify-center mt-0.5 tabular-nums"
+                        className="shrink-0 w-4 h-4 rounded-sm text-white text-[9.8px] font-bold flex items-center justify-center mt-0.5 tabular-nums"
                         style={{ backgroundColor: accentHex }}
                       >
                         {idx + 1}
@@ -460,9 +626,10 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
             ref={(el) => {
               cardRefs.current[2] = el;
             }}
+            data-card-tier={cardTiers[2]}
             className="w-full aspect-square ops-sheet-shadow bg-white text-slate-900 flex flex-col justify-between overflow-hidden border border-slate-300 keep-all"
           >
-            <div>
+            <div className="shrink-0">
               <div
                 className={`px-5 py-3 flex items-center justify-between ${
                   inkSaver
@@ -470,7 +637,7 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                     : 'bg-slate-900 text-white'
                 }`}
               >
-                <span className="text-[13.5px] font-extrabold">02. 위험 관행(X) vs 안전 원칙(O)</span>
+                <span className="text-[14px] font-extrabold">02. 위험 관행(X) vs 안전 원칙(O)</span>
                 {(material.isMeasuresEdited || siteInfo.showAdminMeta) && (
                   <span
                     data-export-hide={!material.isMeasuresEdited ? 'true' : undefined}
@@ -488,18 +655,27 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
               {!inkSaver && <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />}
             </div>
 
-            <div className="flex-1 px-5 py-3.5 flex flex-col justify-between gap-2.5 overflow-hidden">
+            <div
+              ref={(el) => {
+                cardBodyRefs.current[2] = el;
+              }}
+              className="flex-1 flex flex-col justify-between overflow-hidden"
+              style={{
+                padding: `${Math.max(10, c3.padPx)}px 20px`,
+                gap: `${Math.max(6, c3.gapPx - 2)}px`,
+              }}
+            >
               {c.ox_comparison.map((pair, idx) => (
                 <div
                   key={idx}
-                  className={`rounded-md border overflow-hidden ${
+                  data-card-check="true"
+                  className={`shrink-0 rounded-md border overflow-hidden ${
                     inkSaver ? 'border-slate-900' : 'border-slate-200'
                   }`}
                 >
                   <div
-                    className={`px-3 py-2 flex items-start gap-2 ${
-                      inkSaver ? 'bg-white' : 'bg-red-50'
-                    }`}
+                    className={`flex items-start gap-2 ${inkSaver ? 'bg-white' : 'bg-red-50'}`}
+                    style={{ padding: `${Math.max(6, c3.padPx - 4)}px 12px` }}
                   >
                     <span
                       className={`shrink-0 w-4 h-4 rounded-sm text-white text-[10px] font-bold flex items-center justify-center mt-0.5 ${
@@ -509,17 +685,17 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                       X
                     </span>
                     <p
-                      className={`text-[11px] font-bold leading-snug ${
-                        inkSaver ? 'text-slate-950' : 'text-red-950'
-                      }`}
+                      className={`font-bold ${inkSaver ? 'text-slate-950' : 'text-red-950'}`}
+                      style={{ fontSize: `${c3.bodyPx}px`, lineHeight: c3.bodyLh }}
                     >
                       {pair.wrong}
                     </p>
                   </div>
                   <div
-                    className={`px-3 py-2 border-t flex items-start gap-2 ${
+                    className={`border-t flex items-start gap-2 ${
                       inkSaver ? 'bg-slate-50 border-slate-400' : 'bg-emerald-50 border-slate-200'
                     }`}
+                    style={{ padding: `${Math.max(6, c3.padPx - 4)}px 12px` }}
                   >
                     <span
                       className={`shrink-0 w-4 h-4 rounded-sm text-white text-[10px] font-bold flex items-center justify-center mt-0.5 ${
@@ -529,9 +705,8 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                       O
                     </span>
                     <p
-                      className={`text-[11px] font-bold leading-snug ${
-                        inkSaver ? 'text-slate-950' : 'text-emerald-950'
-                      }`}
+                      className={`font-bold ${inkSaver ? 'text-slate-950' : 'text-emerald-950'}`}
+                      style={{ fontSize: `${c3.bodyPx}px`, lineHeight: c3.bodyLh }}
                     >
                       {pair.right}
                     </p>
@@ -540,35 +715,44 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
               ))}
 
               <div
-                className={`rounded-md px-3.5 py-2.5 ${
+                className={`rounded-md shrink-0 ${
                   inkSaver
                     ? 'bg-white text-slate-950 border-2 border-slate-950'
                     : 'bg-slate-900 text-white'
                 }`}
+                style={{ padding: `${Math.max(8, c3.padPx - 2)}px 14px` }}
               >
                 <span
-                  className={`block text-[9.8px] font-bold mb-0.5 ${
+                  className={`block font-bold mb-0.5 ${
                     inkSaver ? 'text-slate-700' : 'text-amber-300'
                   }`}
+                  style={{ fontSize: `${Math.max(9.6, c3.metaPx - 0.6)}px` }}
                 >
                   {material.isMeasuresEdited
                     ? `최우선 예방수칙 (${measuresSourceTag})`
                     : '최우선 예방수칙'}
                 </span>
-                <p className="text-[11.2px] font-bold leading-snug">{c.preventive_measures[0]}</p>
+                <p
+                  className="font-bold"
+                  style={{ fontSize: `${c3.bodyPx}px`, lineHeight: c3.bodyLh }}
+                >
+                  {c.preventive_measures[0]}
+                </p>
                 {translations?.measures[0] ? (
                   <p
-                    className={`text-[10px] leading-snug mt-1 ${
+                    className={`leading-snug mt-1 ${
                       inkSaver ? 'text-slate-700' : 'text-slate-300'
                     }`}
+                    style={{ fontSize: `${c3.metaPx}px` }}
                   >
                     {translations.measures[0]}
                   </p>
                 ) : translations?.fallbackCoreRules[0] ? (
                   <p
-                    className={`text-[9.6px] leading-snug mt-1 ${
+                    className={`leading-snug mt-1 ${
                       inkSaver ? 'text-slate-700' : 'text-amber-200'
                     }`}
+                    style={{ fontSize: `${Math.max(9.6, c3.metaPx - 0.4)}px` }}
                   >
                     [{langLabel} 공통 수칙] {translations.fallbackCoreRules[0].translated}
                   </p>
@@ -591,9 +775,10 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
             ref={(el) => {
               cardRefs.current[3] = el;
             }}
+            data-card-tier={cardTiers[3]}
             className="w-full aspect-square ops-sheet-shadow bg-white text-slate-900 flex flex-col justify-between overflow-hidden border border-slate-300 keep-all"
           >
-            <div>
+            <div className="shrink-0">
               <div
                 className={`px-5 py-3 flex items-center justify-between ${
                   inkSaver
@@ -601,7 +786,7 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                     : 'bg-slate-900 text-white'
                 }`}
               >
-                <span className="text-[13.5px] font-extrabold">03. 작업 전 5분 TBM 체크</span>
+                <span className="text-[14px] font-extrabold">03. 작업 전 5분 TBM 체크</span>
                 {(material.isTbmEdited || siteInfo.showAdminMeta) && (
                   <span
                     data-export-hide={!material.isTbmEdited ? 'true' : undefined}
@@ -619,14 +804,31 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
               {!inkSaver && <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />}
             </div>
 
-            <div className="flex-1 px-5 py-3 flex flex-col justify-between gap-2 overflow-hidden">
-              <ul className="space-y-1.5">
+            <div
+              ref={(el) => {
+                cardBodyRefs.current[3] = el;
+              }}
+              className="flex-1 flex flex-col justify-between overflow-hidden"
+              style={{
+                padding: `${Math.max(10, c4.padPx - 1)}px 20px`,
+                gap: `${Math.max(6, c4.gapPx - 3)}px`,
+              }}
+            >
+              <ul
+                className="flex flex-col shrink-0"
+                style={{ gap: `${Math.max(5, Math.round(c4.gapPx * 0.55))}px` }}
+              >
                 {c.tbm_checklist.slice(0, 5).map((item, idx) => (
                   <li
                     key={idx}
-                    className={`flex items-start gap-2 rounded border px-2.5 py-1.5 text-[10.8px] text-slate-900 leading-snug ${
+                    className={`flex items-start gap-2 rounded border text-slate-900 ${
                       inkSaver ? 'border-slate-700 bg-white' : 'border-slate-200 bg-slate-50/80'
                     }`}
+                    style={{
+                      padding: `${Math.max(5, c4.padPx - 5)}px 10px`,
+                      fontSize: `${Math.max(10.6, c4.bodyPx - 0.5)}px`,
+                      lineHeight: c4.bodyLh,
+                    }}
                   >
                     <span
                       className="w-3.5 h-3.5 mt-0.5 shrink-0 border-2 rounded-[2px] bg-white"
@@ -635,7 +837,10 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                     <div className="min-w-0">
                       <span className="font-semibold block">{item}</span>
                       {translations?.tbm[idx] && (
-                        <span className="block text-[9.4px] font-medium text-slate-600 leading-tight mt-0.5">
+                        <span
+                          className="block font-medium text-slate-600 leading-tight mt-0.5"
+                          style={{ fontSize: `${Math.max(9.2, c4.metaPx - 0.6)}px` }}
+                        >
                           {translations.tbm[idx]}
                         </span>
                       )}
@@ -646,18 +851,19 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
 
               {seasonTrans && (
                 <div
-                  className={`rounded px-2.5 py-1.5 text-[9.8px] font-semibold border ${
+                  className={`rounded px-2.5 py-1.5 font-semibold border shrink-0 ${
                     inkSaver ? 'bg-white border-slate-900 text-slate-950' : ''
                   }`}
-                  style={
-                    inkSaver
-                      ? undefined
+                  style={{
+                    fontSize: `${Math.max(9.6, c4.metaPx - 0.3)}px`,
+                    ...(inkSaver
+                      ? {}
                       : {
                           backgroundColor: season.bgHex,
                           borderColor: season.borderHex,
                           color: season.textHex,
-                        }
-                  }
+                        }),
+                  }}
                 >
                   {seasonTrans}
                 </div>
@@ -665,28 +871,38 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
 
               {siteInfo.showPage1LegalSummary && (
                 <div
-                  className={`rounded border px-2.5 py-1 text-[9.5px] font-bold text-slate-900 truncate ${
+                  className={`rounded border px-2.5 py-1 font-bold text-slate-900 truncate shrink-0 ${
                     inkSaver ? 'border-slate-900 bg-white' : 'border-slate-300 bg-slate-100'
                   }`}
+                  style={{ fontSize: `${Math.max(9.5, c4.metaPx - 0.4)}px` }}
                 >
                   [관계법령] {legalRef?.primaryLawShort || c.legal_ref}
                 </div>
               )}
 
               <div
-                className={`rounded-md px-3.5 py-2.5 ${
+                className={`rounded-md shrink-0 ${
                   inkSaver
                     ? 'bg-white text-slate-950 border-2 border-slate-950'
                     : 'text-white'
                 }`}
-                style={inkSaver ? undefined : { backgroundColor: accentHex }}
+                style={{
+                  padding: `${Math.max(8, c4.padPx - 2)}px 14px`,
+                  ...(inkSaver ? {} : { backgroundColor: accentHex }),
+                }}
               >
-                <p className="text-[12px] font-extrabold leading-snug">“{c.worker_slogan}”</p>
+                <p
+                  className="font-extrabold leading-snug"
+                  style={{ fontSize: `${Math.max(12, c4.sloganPx - 1.2)}px` }}
+                >
+                  “{c.worker_slogan}”
+                </p>
                 {translations?.slogan && (
                   <p
-                    className={`text-[10px] font-semibold leading-snug mt-0.5 ${
+                    className={`font-semibold leading-snug mt-0.5 ${
                       inkSaver ? 'text-slate-700' : 'text-white/90'
                     }`}
+                    style={{ fontSize: `${c4.metaPx}px` }}
                   >
                     {translations.slogan}
                   </p>
