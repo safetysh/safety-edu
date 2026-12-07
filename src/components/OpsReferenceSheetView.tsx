@@ -36,7 +36,9 @@ import {
   APPENDIX_MAX_TIER,
   APPENDIX_TIER_SPECS,
   AppendixScaleTier,
+  clearAppendixTierCache,
   getCachedAppendixTier,
+  measureFlexBodyOverflow,
   publishMeasuredAppendixTier,
   subscribeAppendixTier,
 } from '../utils/opsAutoFit';
@@ -443,13 +445,33 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
       if (isPrintClone) return;
       if (typeof document === 'undefined' || !('fonts' in document)) return;
       let active = true;
-      document.fonts.ready.then(() => {
-        if (active) setFontTick((n) => n + 1);
-      });
+      const onFontsSettled = () => {
+        if (!active) return;
+        clearAppendixTierCache();
+        setFontTick((n) => n + 1);
+      };
+      document.fonts.ready.then(onFontsSettled);
+      document.fonts.addEventListener?.('loadingdone', onFontsSettled);
       return () => {
         active = false;
+        document.fonts.removeEventListener?.('loadingdone', onFontsSettled);
       };
     }, [isPrintClone]);
+
+    useEffect(() => {
+      if (isPrintClone || !legalRef || typeof ResizeObserver === 'undefined') return;
+      const bodyEl = appendixBodyRef.current;
+      if (!bodyEl) return;
+      const ro = new ResizeObserver(() => {
+        if (bodyEl.clientHeight === 0) return;
+        if (measureFlexBodyOverflow(bodyEl, { tolerancePx: 1 }).overflows) {
+          setFontTick((n) => n + 1);
+        }
+      });
+      ro.observe(bodyEl);
+      Array.from(bodyEl.children).forEach((child) => ro.observe(child));
+      return () => ro.disconnect();
+    }, [isPrintClone, legalRef, appendixFitKey]);
 
     useEffect(() => {
       if (!isPrintClone) return;
@@ -472,7 +494,7 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
       const bodyEl = appendixBodyRef.current;
       if (!bodyEl || bodyEl.clientHeight === 0) return;
 
-      const overflows = bodyEl.scrollHeight > bodyEl.clientHeight;
+      const { overflows } = measureFlexBodyOverflow(bodyEl, { tolerancePx: 1 });
       if (overflows && appendixTier > 0) {
         setAppendixTier((appendixTier - 1) as AppendixScaleTier);
       } else {

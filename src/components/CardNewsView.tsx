@@ -103,11 +103,14 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
   useEffect(() => {
     if (typeof document === 'undefined' || !('fonts' in document)) return;
     let active = true;
-    document.fonts.ready.then(() => {
+    const onFontsSettled = () => {
       if (active) setFontTick((n) => n + 1);
-    });
+    };
+    document.fonts.ready.then(onFontsSettled);
+    document.fonts.addEventListener?.('loadingdone', onFontsSettled);
     return () => {
       active = false;
+      document.fonts.removeEventListener?.('loadingdone', onFontsSettled);
     };
   }, []);
 
@@ -163,8 +166,8 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
       if (!bodyEl || bodyEl.clientHeight === 0) continue;
       const checkEls = Array.from(bodyEl.querySelectorAll<HTMLElement>('[data-card-check="true"]'));
       const overflows =
-        bodyEl.scrollHeight > bodyEl.clientHeight ||
-        checkEls.some((el) => el.clientHeight > 0 && el.scrollHeight > el.clientHeight);
+        bodyEl.scrollHeight > bodyEl.clientHeight + 1 ||
+        checkEls.some((el) => el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 1);
       if (overflows) {
         next[i] = (next[i] - 1) as CardScaleTier;
         changed = true;

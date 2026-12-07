@@ -7,7 +7,7 @@ import type React from 'react';
  * into card breathing room and pen-friendly TBM row height.
  */
 export type OpsScaleTier = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
-export type OpsPadBoost = 0 | 2 | 4;
+export type OpsPadBoost = 0 | 2 | 4 | 6;
 
 export interface OpsFitState {
   tier: OpsScaleTier;
@@ -33,6 +33,7 @@ export interface OpsTierSpec {
 }
 
 export const OPS_MAX_TIER: OpsScaleTier = 7;
+export const OPS_MAX_PAD_BOOST: OpsPadBoost = 6;
 
 export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
   0: {
@@ -179,6 +180,7 @@ export function resolveEffectiveTierSpec(tier: OpsScaleTier, padBoost: OpsPadBoo
   return {
     ...base,
     bodyPyPx: base.bodyPyPx + padBoost,
+    secGapPx: base.secGapPx + Math.round(padBoost * 1.5),
     subGapPx: base.subGapPx + Math.round(padBoost * 0.75),
     cardPadPx: base.cardPadPx + padBoost,
     rowPyPx: base.rowPyPx + padBoost,
@@ -207,6 +209,57 @@ export function buildOpsTierCssVars(tier: OpsScaleTier, padBoost: OpsPadBoost = 
 }
 
 /**
+ * Unscaled layout-pixel overflow and free-space measurement for flex-column document bodies.
+ * Uses offsetHeight / clientHeight (never getBoundingClientRect) so measurements stay exact
+ * inside ScaledDocumentFrame CSS transform: scale(...) and immune to Windows DirectWrite 1px
+ * subpixel border rounding.
+ */
+export interface FlexBodyMeasureResult {
+  overflows: boolean;
+  freePx: number;
+  contentH: number;
+  innerH: number;
+}
+
+export function measureFlexBodyOverflow(
+  bodyEl: HTMLElement,
+  opts?: { checkSelector?: string; tolerancePx?: number }
+): FlexBodyMeasureResult {
+  const tolerance = opts?.tolerancePx ?? 1;
+  const cs = window.getComputedStyle(bodyEl);
+  const padTop = parseFloat(cs.paddingTop) || 0;
+  const padBot = parseFloat(cs.paddingBottom) || 0;
+  const rowGap = parseFloat(cs.rowGap) || 0;
+  const innerH = Math.max(0, bodyEl.clientHeight - padTop - padBot);
+
+  const children = Array.from(bodyEl.children) as HTMLElement[];
+  let sumChildH = 0;
+  for (let i = 0; i < children.length; i++) {
+    sumChildH += children[i].offsetHeight;
+  }
+  const minGaps = Math.max(0, children.length - 1) * rowGap;
+  const contentH = sumChildH + minGaps;
+
+  let nestedOverflows = false;
+  if (opts?.checkSelector) {
+    const checkEls = bodyEl.querySelectorAll<HTMLElement>(opts.checkSelector);
+    for (let i = 0; i < checkEls.length; i++) {
+      const el = checkEls[i];
+      if (el.clientHeight > 0 && el.scrollHeight > el.clientHeight + tolerance) {
+        nestedOverflows = true;
+        break;
+      }
+    }
+  }
+
+  const bodyScrollOverflows = bodyEl.scrollHeight > bodyEl.clientHeight + tolerance;
+  const overflows = contentH > innerH + tolerance || bodyScrollOverflows || nestedOverflows;
+  const freePx = Math.max(0, Math.round(innerH - contentH));
+
+  return { overflows, freePx, contentH, innerH };
+}
+
+/**
  * Conservative fallback fit state for hidden print clones (e.g., unviewed weekly 5-day print pages)
  * whose DOM `clientHeight` is 0 while off-screen.
  */
@@ -231,6 +284,10 @@ const fitListeners = new Map<string, Set<(fit: OpsFitState) => void>>();
 
 export function getCachedOpsFit(fitKey: string): OpsFitState | undefined {
   return measuredFitCache.get(fitKey);
+}
+
+export function clearOpsFitCache(): void {
+  measuredFitCache.clear();
 }
 
 export function publishMeasuredOpsFit(fitKey: string, fit: OpsFitState): void {
@@ -529,6 +586,10 @@ const appendixListeners = new Map<string, Set<(tier: AppendixScaleTier) => void>
 
 export function getCachedAppendixTier(fitKey: string): AppendixScaleTier | undefined {
   return measuredAppendixCache.get(fitKey);
+}
+
+export function clearAppendixTierCache(): void {
+  measuredAppendixCache.clear();
 }
 
 export function publishMeasuredAppendixTier(fitKey: string, tier: AppendixScaleTier): void {
