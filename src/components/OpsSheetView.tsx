@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Eye,
   EyeOff,
@@ -51,19 +51,8 @@ import {
 } from '../utils/textFit';
 import {
   buildOpsTierCssVars,
-  clearOpsFitCache,
-  estimateFallbackOpsFit,
-  estimateStartingOpsTier,
-  getCachedOpsFit,
-  measureDocumentFlexFit,
-  OPS_MAX_PAD_BOOST,
-  OPS_MAX_TIER,
-  OpsFitState,
-  OpsPadBoost,
-  OpsScaleTier,
-  publishMeasuredOpsFit,
+  computeDeterministicOpsFit,
   resolveEffectiveTierSpec,
-  subscribeOpsFit,
 } from '../utils/opsAutoFit';
 
 interface OpsSheetViewProps {
@@ -103,22 +92,6 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
   const [expandFullOverview, setExpandFullOverview] = useState(false);
   const [editingMeasureIdx, setEditingMeasureIdx] = useState<number | null>(null);
   const [editingTbmIdx, setEditingTbmIdx] = useState<number | null>(null);
-  const [fontReadyTick, setFontReadyTick] = useState(0);
-
-  const localSheetRef = useRef<HTMLDivElement | null>(null);
-  const headerRef = useRef<HTMLDivElement | null>(null);
-  const bodyRef = useRef<HTMLDivElement | null>(null);
-  const footerRef = useRef<HTMLDivElement | null>(null);
-
-  const setSheetNode = useCallback(
-    (node: HTMLDivElement | null) => {
-      localSheetRef.current = node;
-      if (sheetRef) {
-        (sheetRef as React.MutableRefObject<HTMLDivElement | null>).current = node;
-      }
-    },
-    [sheetRef]
-  );
 
   useEffect(() => {
     setExpandFullOverview(false);
@@ -150,7 +123,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
   const isOxCompare = perspectiveMode === 'ox_compare';
   const isKytQuiz = perspectiveMode === 'kyt_quiz';
 
-  // Adaptive vertical slot budget metadata + 9-tier pure-geometry Auto-Fit engine
+  // Adaptive vertical slot budget metadata
   const hasCrossProcess = Boolean(relatedCase);
   const rawExtraCount =
     (translations?.hasRenderedMeasureTranslations ? 1 : 0) +
@@ -161,286 +134,84 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
   const extraCount = Math.max(0, rawExtraCount - (hasCrossProcess ? 0 : 1));
   const allowWebAutoHeight = !isPrintClone && expandFullOverview;
 
-  const fitKey = [
-    c.id,
-    perspectiveMode,
-    hasCrossProcess ? `cross:${relatedCase?.id ?? ''}` : 'single',
-    showKytAnswers ? 'ans1' : 'ans0',
-    siteInfo.showTbmSignTable ? `sig${siteInfo.tbmSignSlots ?? 10}` : 'sig0',
-    siteInfo.seasonRisk,
-    siteInfo.foreignLanguage,
-    siteInfo.showPage1LegalSummary ? 'law1' : 'law0',
-    inkSaver ? 'ink1' : 'ink0',
-    showAdminMeta ? 'adm1' : 'adm0',
-    isExactMatch ? 'ex1' : 'ex0',
-    c.preventive_measures.join('\u001f'),
-    c.tbm_checklist.join('\u001f'),
-  ].join('|');
-
-  const startingTier = estimateStartingOpsTier({
-    hasCrossProcess,
-    rawExtraCount,
-    measureCount: c.preventive_measures.length,
-  });
-
-  const fallbackFit = estimateFallbackOpsFit({
-    hasCrossProcess,
-    rawExtraCount,
-    measureCount: c.preventive_measures.length,
-  });
-
-  const [fitState, setFitState] = useState<OpsFitState>(() => {
-    if (allowWebAutoHeight) return { tier: 3, padBoost: 0, freePx: 0 };
-    const cached = getCachedOpsFit(fitKey);
-    if (cached !== undefined) return cached;
-    return isPrintClone ? fallbackFit : { tier: startingTier, padBoost: 0, freePx: 0 };
-  });
-  const fitPhaseRef = useRef<'init' | 'up' | 'down' | 'pad-ready' | 'pad' | 'done'>(
-    getCachedOpsFit(fitKey) !== undefined ? 'done' : 'init'
+  const overviewVerbatim = getCaseOverviewVerbatim(c);
+  const overviewFit = fitFactualOverviewForA4(
+    overviewVerbatim,
+    extraCount,
+    !isPrintClone && expandFullOverview,
+    225
   );
-  const lastFitKeyRef = useRef<string>(fitKey);
-  const isEditingInline = editingMeasureIdx !== null || editingTbmIdx !== null;
 
-  // Debounced webfont verification: coalesce rapid Google Fonts unicode-range subset loads into one check
-  useEffect(() => {
-    if (isPrintClone || typeof document === 'undefined' || !('fonts' in document)) return;
-    let active = true;
-    let timer: number | undefined;
-    const scheduleVerify = () => {
-      if (!active) return;
-      if (timer !== undefined) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        if (!active) return;
-        clearOpsFitCache();
-        setFontReadyTick((n) => n + 1);
-      }, 80);
-    };
-    document.fonts.ready.then(scheduleVerify);
-    document.fonts.addEventListener?.('loadingdone', scheduleVerify);
-    return () => {
-      active = false;
-      if (timer !== undefined) window.clearTimeout(timer);
-      document.fonts.removeEventListener?.('loadingdone', scheduleVerify);
-    };
-  }, [isPrintClone]);
-
-  // Watch sections for genuine post-settle geometric growth (e.g., async webfont wrap)
-  useEffect(() => {
-    if (isPrintClone || allowWebAutoHeight || typeof ResizeObserver === 'undefined') return;
-    const bodyEl = bodyRef.current;
-    const sheetEl = localSheetRef.current;
-    if (!bodyEl || !sheetEl) return;
-
-    const ro = new ResizeObserver(() => {
-      if (fitPhaseRef.current !== 'done') return;
-      if (bodyEl.clientHeight === 0 || sheetEl.clientHeight === 0) return;
-      const spec = resolveEffectiveTierSpec(fitState.tier, fitState.padBoost);
-      const m = measureDocumentFlexFit({
-        sheetEl,
-        headerEl: headerRef.current,
-        bodyEl,
-        footerEl: footerRef.current,
-        baseGapPx: spec.secGapPx,
-        basePadYPx: spec.bodyPyPx,
-        safetyMarginPx: 2,
-      });
-      if (m.overflows) {
-        setFontReadyTick((n) => n + 1);
-      }
-    });
-
-    ro.observe(bodyEl);
-    Array.from(bodyEl.children).forEach((child) => ro.observe(child));
-    return () => ro.disconnect();
-  }, [fitKey, fitState.tier, fitState.padBoost, isPrintClone, allowWebAutoHeight]);
-
-  // Synchronize hidden print clones with the visible sheet's measured fit state
-  useEffect(() => {
-    if (!isPrintClone) return;
-    const cached = getCachedOpsFit(fitKey);
-    setFitState(cached !== undefined ? cached : fallbackFit);
-    return subscribeOpsFit(fitKey, (measured) => {
-      setFitState(measured);
-    });
-  }, [isPrintClone, fitKey, fallbackFit.tier, fallbackFit.padBoost]);
-
-  // Synchronous pure-geometry Auto-Fit (monotonic: init -> up/down -> pad-ready -> pad -> done)
-  useLayoutEffect(() => {
-    if (isPrintClone) return;
+  // 100% pure deterministic content-budget solver (0ms flicker, zero DOM/font feedback loops)
+  const fitState = useMemo(() => {
     if (allowWebAutoHeight) {
-      lastFitKeyRef.current = '';
-      fitPhaseRef.current = 'done';
-      if (fitState.tier !== 3 || fitState.padBoost !== 0 || fitState.freePx !== 0) {
-        setFitState({ tier: 3, padBoost: 0, freePx: 0 });
-      }
-      return;
+      return { tier: 3 as const, padBoost: 0 as const, freePx: 0 };
     }
-    if (isEditingInline) return;
-
-    if (lastFitKeyRef.current !== fitKey) {
-      lastFitKeyRef.current = fitKey;
-      const cached = getCachedOpsFit(fitKey);
-      if (cached !== undefined) {
-        fitPhaseRef.current = 'done';
-        if (
-          fitState.tier !== cached.tier ||
-          fitState.padBoost !== cached.padBoost ||
-          fitState.freePx !== cached.freePx
-        ) {
-          setFitState(cached);
-          return;
-        }
-      } else {
-        fitPhaseRef.current = 'init';
-        if (fitState.tier !== startingTier || fitState.padBoost !== 0 || fitState.freePx !== 0) {
-          setFitState({ tier: startingTier, padBoost: 0, freePx: 0 });
-          return;
-        }
-      }
-    }
-
-    const sheetEl = localSheetRef.current;
-    const bodyEl = bodyRef.current;
-    if (!sheetEl || !bodyEl || sheetEl.clientHeight === 0 || bodyEl.clientHeight === 0) {
-      return;
-    }
-
-    const activeSpec = resolveEffectiveTierSpec(fitState.tier, fitState.padBoost);
-    const { overflows, freePx } = measureDocumentFlexFit({
-      sheetEl,
-      headerEl: headerRef.current,
-      bodyEl,
-      footerEl: footerRef.current,
-      baseGapPx: activeSpec.secGapPx,
-      basePadYPx: activeSpec.bodyPyPx,
-      safetyMarginPx: 2,
+    const crossSummaryText = relatedCase
+      ? formatCrossProcessSummaryVerbatim(relatedCase).text
+      : '';
+    const overviewTierMode: 'normal' | 'medium' | 'compact' =
+      overviewFit.tierLabel === '10.5pt'
+        ? 'normal'
+        : overviewFit.tierLabel === '9.5pt'
+          ? 'medium'
+          : 'compact';
+    return computeDeterministicOpsFit({
+      title: c.title,
+      overviewText: overviewFit.displayText,
+      overviewTierMode,
+      timelineDetails: c.timeline.map((s) => s.detail || ''),
+      perspectiveMode,
+      isSif,
+      isTbmEdited,
+      directCauses: c.direct_causes,
+      rootCauses: c.root_causes,
+      wrongPractice: c.ox_comparison?.[0]?.wrong ?? '',
+      sloganText: c.worker_slogan,
+      hazardFactor: c.hazard_factor,
+      situation: c.high_risk_work,
+      oxComparison: c.ox_comparison,
+      measures: c.preventive_measures,
+      tbmItems: c.tbm_checklist,
+      hasCrossProcess,
+      crossSummaryText,
+      showKytAnswers,
+      showTbmSignTable: Boolean(siteInfo.showTbmSignTable),
+      tbmSignSlots: siteInfo.tbmSignSlots === 4 ? 4 : 10,
+      hasSeasonRibbon: season.id !== 'always',
+      hasSeasonTrans: Boolean(seasonTrans),
+      hasSimilarityRibbon: !isExactMatch,
+      hasDisclaimer: Boolean(c.disclaimer),
+      hasBilingualMeasures: Boolean(translations?.hasRenderedMeasureTranslations),
+      hasBilingualTbm: Boolean(translations && translations.tbm.some(Boolean)),
+      hasBilingualSlogan: Boolean(translations?.slogan),
+      hasFallbackCoreRules: Boolean(translations && translations.fallbackCoreRules.length > 0),
+      hasOverviewExpandToggle: !isPrintClone && overviewFit.isExcerpted,
+      hasExtraSiteMetaWrap:
+        siteInfo.siteName.trim().length > 14 || siteInfo.instructorName.trim().length > 12,
     });
-
-    const finalize = (tier: OpsScaleTier, padBoost: OpsPadBoost, finalFreePx: number) => {
-      fitPhaseRef.current = 'done';
-      const next: OpsFitState = { tier, padBoost, freePx: finalFreePx };
-      publishMeasuredOpsFit(fitKey, next);
-      if (
-        fitState.tier !== next.tier ||
-        fitState.padBoost !== next.padBoost ||
-        fitState.freePx !== next.freePx
-      ) {
-        setFitState(next);
-      }
-    };
-
-    const startOrFinishPad = (tier: OpsScaleTier, currentFreePx: number) => {
-      if (currentFreePx > 55 && OPS_MAX_PAD_BOOST > 0) {
-        fitPhaseRef.current = 'pad';
-        setFitState({ tier, padBoost: 2, freePx: currentFreePx });
-      } else {
-        finalize(tier, 0, currentFreePx);
-      }
-    };
-
-    // Phase 'init': decide monotonic direction (step UP if generous room, DOWN if overflowing)
-    if (fitPhaseRef.current === 'init') {
-      if (overflows) {
-        if (fitState.tier > 0) {
-          fitPhaseRef.current = 'down';
-          setFitState({ tier: (fitState.tier - 1) as OpsScaleTier, padBoost: 0, freePx: 0 });
-        } else {
-          finalize(0, 0, 0);
-        }
-        return;
-      }
-      if (fitState.tier < OPS_MAX_TIER && freePx > 32) {
-        fitPhaseRef.current = 'up';
-        setFitState({ tier: (fitState.tier + 1) as OpsScaleTier, padBoost: 0, freePx: 0 });
-        return;
-      }
-      startOrFinishPad(fitState.tier, freePx);
-      return;
-    }
-
-    // Phase 'up': climb toward T8 until first overflow (then roll back 1 step cleanly)
-    if (fitPhaseRef.current === 'up') {
-      if (overflows) {
-        const safeTier = Math.max(0, fitState.tier - 1) as OpsScaleTier;
-        fitPhaseRef.current = 'pad-ready';
-        setFitState({ tier: safeTier, padBoost: 0, freePx: 0 });
-        return;
-      }
-      if (fitState.tier < OPS_MAX_TIER && freePx > 32) {
-        setFitState({ tier: (fitState.tier + 1) as OpsScaleTier, padBoost: 0, freePx: 0 });
-        return;
-      }
-      startOrFinishPad(fitState.tier, freePx);
-      return;
-    }
-
-    // Phase 'down': descend toward T0 until exact pure-geometry fit
-    if (fitPhaseRef.current === 'down') {
-      if (overflows && fitState.tier > 0) {
-        setFitState({ tier: (fitState.tier - 1) as OpsScaleTier, padBoost: 0, freePx: 0 });
-        return;
-      }
-      if (!overflows) {
-        startOrFinishPad(fitState.tier, freePx);
-      } else {
-        finalize(0, 0, 0);
-      }
-      return;
-    }
-
-    // Phase 'pad-ready': rolled back from 'up' overflow — measure exact freePx before padBoost
-    if (fitPhaseRef.current === 'pad-ready') {
-      if (overflows && fitState.tier > 0) {
-        fitPhaseRef.current = 'down';
-        setFitState({ tier: (fitState.tier - 1) as OpsScaleTier, padBoost: 0, freePx: 0 });
-        return;
-      }
-      startOrFinishPad(fitState.tier, freePx);
-      return;
-    }
-
-    // Phase 'pad': absorb remaining freePx into card breathing & pen-friendly TBM row height
-    if (fitPhaseRef.current === 'pad') {
-      if (overflows) {
-        const safePad = Math.max(0, fitState.padBoost - 2) as OpsPadBoost;
-        fitPhaseRef.current = 'done';
-        const rolled: OpsFitState = { tier: fitState.tier, padBoost: safePad, freePx: 0 };
-        setFitState(rolled);
-        publishMeasuredOpsFit(fitKey, rolled);
-        return;
-      }
-      if (freePx > 55 && fitState.padBoost < OPS_MAX_PAD_BOOST) {
-        setFitState({
-          tier: fitState.tier,
-          padBoost: (fitState.padBoost + 2) as OpsPadBoost,
-          freePx,
-        });
-        return;
-      }
-      finalize(fitState.tier, fitState.padBoost, freePx);
-      return;
-    }
-
-    // Phase 'done': safety guard ONLY on genuine post-settle geometric overflow (or minor freePx sync)
-    if (overflows) {
-      if (fitState.padBoost > 0) {
-        const next: OpsFitState = {
-          tier: fitState.tier,
-          padBoost: Math.max(0, fitState.padBoost - 2) as OpsPadBoost,
-          freePx: 0,
-        };
-        setFitState(next);
-        publishMeasuredOpsFit(fitKey, next);
-      } else if (fitState.tier > 0) {
-        fitPhaseRef.current = 'down';
-        setFitState({ tier: (fitState.tier - 1) as OpsScaleTier, padBoost: 0, freePx: 0 });
-      }
-    } else if (Math.abs((fitState.freePx ?? 0) - freePx) > 8) {
-      const synced: OpsFitState = { tier: fitState.tier, padBoost: fitState.padBoost, freePx };
-      setFitState(synced);
-      publishMeasuredOpsFit(fitKey, synced);
-    }
-  }, [fitKey, fitState, startingTier, isPrintClone, allowWebAutoHeight, isEditingInline, fontReadyTick]);
+  }, [
+    allowWebAutoHeight,
+    c,
+    overviewFit.displayText,
+    overviewFit.tierLabel,
+    overviewFit.isExcerpted,
+    perspectiveMode,
+    isSif,
+    isTbmEdited,
+    hasCrossProcess,
+    relatedCase,
+    showKytAnswers,
+    siteInfo.showTbmSignTable,
+    siteInfo.tbmSignSlots,
+    siteInfo.siteName,
+    siteInfo.instructorName,
+    season.id,
+    seasonTrans,
+    isExactMatch,
+    translations,
+    isPrintClone,
+  ]);
 
   const scaleTier = fitState.tier;
   const padBoost = fitState.padBoost;
@@ -453,10 +224,10 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
   const spacious = scaleTier >= 5;
 
   // Editorial balanced spacing: prevent giant white chasms (> 42px) between sections on short cases
-  const convergedFreePx = fitState.freePx ?? 0;
+  const convergedFreePx = fitState.freePx;
   const activeSectionCount = hasCrossProcess ? 4 : 3;
   const activeGapCount = Math.max(1, activeSectionCount - 1);
-  const useJustifyBetween = !allowWebAutoHeight && convergedFreePx <= 56;
+  const useJustifyBetween = !allowWebAutoHeight && convergedFreePx <= 96;
   const extraGapPerSlot = useJustifyBetween
     ? 0
     : Math.min(18, Math.floor(convergedFreePx / (activeGapCount + 2)));
@@ -494,13 +265,6 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
         ? 'hazard-stripe-amber'
         : theme.stripeClass;
 
-  const overviewVerbatim = getCaseOverviewVerbatim(c);
-  const overviewFit = fitFactualOverviewForA4(
-    overviewVerbatim,
-    extraCount,
-    !isPrintClone && expandFullOverview,
-    225
-  );
   const overviewFontPx =
     overviewFit.tierLabel === '10.5pt'
       ? tierSpec.overviewPx
@@ -1900,7 +1664,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
 
   return (
     <div
-      ref={setSheetNode}
+      ref={sheetRef}
       data-ops-scale-tier={scaleTier}
       data-ops-pad-boost={padBoost}
       style={tierCssVars}
@@ -1909,7 +1673,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
       } flex flex-col border border-slate-300 select-text keep-all`}
     >
       {/* Top Industrial Header + Source 1-Second Recognition Badge */}
-      <div ref={headerRef} className="shrink-0">
+      <div className="shrink-0">
         <div className={`h-2 w-full ${stripeClass}`} />
 
         <header
@@ -2061,7 +1825,6 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
 
       {/* Main Content Body: STRICT 01 -> 02 -> (03 Cross-Process) -> TBM educational flow */}
       <div
-        ref={bodyRef}
         data-ops-body="true"
         className={`flex-1 min-h-0 px-6 flex flex-col ${
           useJustifyBetween ? 'justify-between' : 'justify-start'
@@ -2079,7 +1842,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
       </div>
 
       {/* Bottom Worker Slogan + Optional Fatality Disclaimer + Signature Table + Source Footer */}
-      <div ref={footerRef} className="shrink-0">
+      <div className="shrink-0">
         {c.disclaimer && (
           <div
             className={`mx-6 mb-1.5 px-3 py-1 rounded text-[9.2px] font-semibold keep-all ${

@@ -1,5 +1,5 @@
 /* Offline-first Service Worker for safetysh/safety-edu (Zero-External-API Static PWA) */
-const CACHE_NAME = 'safety-edu-pwa-v1';
+const CACHE_NAME = 'safety-edu-pwa-v2';
 
 const CORE_PRECACHE_PATHS = [
   './',

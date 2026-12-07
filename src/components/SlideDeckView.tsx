@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -39,7 +39,7 @@ import {
   isOfficialKoshaApiCase,
   splitSifBracketHighlights,
 } from '../utils/textFit';
-import { SLIDE_TIER_SPECS, SlideScaleTier } from '../utils/opsAutoFit';
+import { computeDeterministicSlideTier, SLIDE_TIER_SPECS } from '../utils/opsAutoFit';
 
 interface SlideDeckViewProps {
   material: GeneratedMaterial;
@@ -79,35 +79,11 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
   const { primaryCase: c, relatedCase, theme, isExactMatch, perspectiveMode } = material;
   const [editingMeasureIdx, setEditingMeasureIdx] = useState<number | null>(null);
   const [editingTbmIdx, setEditingTbmIdx] = useState<number | null>(null);
-  const [slideTier, setSlideTier] = useState<SlideScaleTier>(4);
-  const [fontTick, setFontTick] = useState(0);
-  const slideBodyRef = useRef<HTMLDivElement | null>(null);
-  const lastSlideFitKeyRef = useRef<string>('');
 
   useEffect(() => {
     setEditingMeasureIdx(null);
     setEditingTbmIdx(null);
   }, [c.id, activeSlide]);
-
-  useEffect(() => {
-    if (typeof document === 'undefined' || !('fonts' in document)) return;
-    let active = true;
-    let timer: number | undefined;
-    const scheduleVerify = () => {
-      if (!active) return;
-      if (timer !== undefined) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        if (active) setFontTick((n) => n + 1);
-      }, 80);
-    };
-    document.fonts.ready.then(scheduleVerify);
-    document.fonts.addEventListener?.('loadingdone', scheduleVerify);
-    return () => {
-      active = false;
-      if (timer !== undefined) window.clearTimeout(timer);
-      document.fonts.removeEventListener?.('loadingdone', scheduleVerify);
-    };
-  }, []);
 
   const inkSaver = Boolean(siteInfo.inkSaverMode);
   const sourceBrand = getSourceBrandStyle(c);
@@ -136,42 +112,34 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
   const season = SEASONAL_RISKS[siteInfo.seasonRisk];
   const seasonTrans = getSeasonalTranslation(siteInfo.seasonRisk, siteInfo.foreignLanguage);
 
-  const slideFitKey = [
-    c.id,
-    `s${activeSlide}`,
-    perspectiveMode,
-    relatedCase?.id ?? 'single',
-    showKytAnswers ? 'a1' : 'a0',
-    siteInfo.foreignLanguage,
-    siteInfo.seasonRisk,
-    inkSaver ? 'i1' : 'i0',
-    c.preventive_measures.join('\u001f'),
-    c.tbm_checklist.join('\u001f'),
-  ].join('|');
-
-  const isEditingInline = editingMeasureIdx !== null || editingTbmIdx !== null;
-
-  useLayoutEffect(() => {
-    if (isEditingInline) return;
-    if (lastSlideFitKeyRef.current !== slideFitKey) {
-      lastSlideFitKeyRef.current = slideFitKey;
-      if (slideTier !== 4) {
-        setSlideTier(4);
-        return;
-      }
-    }
-    const bodyEl = slideBodyRef.current;
-    if (!bodyEl || bodyEl.clientHeight === 0) return;
-
-    const checkEls = Array.from(bodyEl.querySelectorAll<HTMLElement>('[data-slide-check="true"]'));
-    const overflows =
-      bodyEl.scrollHeight > bodyEl.clientHeight + 5 ||
-      checkEls.some((el) => el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 5);
-
-    if (overflows && slideTier > 0) {
-      setSlideTier((slideTier - 1) as SlideScaleTier);
-    }
-  }, [slideFitKey, slideTier, isEditingInline, fontTick]);
+  const slideTier = useMemo(() => {
+    const overviewLen = Math.min(250, getCaseOverviewVerbatim(c).length);
+    const directCausesChars = c.direct_causes.reduce((acc, s) => acc + s.length, 0);
+    const rootCausesChars = c.root_causes.reduce((acc, s) => acc + s.length, 0);
+    const oxTotalChars = c.ox_comparison.reduce(
+      (acc, p) => acc + p.wrong.length + p.right.length,
+      0
+    );
+    const measureTotalChars = c.preventive_measures.reduce((acc, m) => acc + m.length, 0);
+    const tbmTotalChars = c.tbm_checklist.reduce((acc, t) => acc + t.length, 0);
+    return computeDeterministicSlideTier({
+      activeSlide,
+      titleLen: c.title.length,
+      overviewLen,
+      directCausesCount: c.direct_causes.length,
+      directCausesChars,
+      rootCausesChars,
+      oxTotalChars,
+      measureCount: c.preventive_measures.length,
+      measureTotalChars,
+      hasCrossProcess: Boolean(relatedCase),
+      tbmCount: c.tbm_checklist.length,
+      tbmTotalChars,
+      showKytAnswers,
+      hasBilingual: Boolean(translations),
+      hasSeason: season.id !== 'always',
+    });
+  }, [c, activeSlide, relatedCase, showKytAnswers, translations, season.id]);
 
   const s = SLIDE_TIER_SPECS[slideTier];
 
@@ -246,7 +214,7 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
           }`}
         >
           <div className="h-3 w-full shrink-0" style={{ backgroundColor: accentHex }} />
-          <div ref={slideBodyRef} data-slide-body="true" className="flex-1 grid grid-cols-12 overflow-hidden">
+          <div data-slide-body="true" className="flex-1 grid grid-cols-12 overflow-hidden">
             <div data-slide-check="true" className="col-span-9 p-7 flex flex-col justify-between gap-3 overflow-hidden">
               <div className="space-y-2">
                 {season.id !== 'always' && (
@@ -410,7 +378,6 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
               : '01. 중대재해 사고 개요 [표준 교육모델] 및 발생 메커니즘'
           )}
           <div
-            ref={slideBodyRef}
             data-slide-body="true"
             className="flex-1 px-6 flex flex-col justify-between overflow-hidden"
             style={{ paddingTop: `${s.padPx}px`, paddingBottom: `${s.padPx}px`, gap: `${s.gapPx}px` }}
@@ -489,7 +456,6 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                 : '02. 핵심 위험요인 및 관리적 근본원인 분석'
           )}
           <div
-            ref={slideBodyRef}
             data-slide-body="true"
             className="flex-1 px-6 flex flex-col justify-center overflow-hidden"
             style={{ paddingTop: `${s.padPx}px`, paddingBottom: `${s.padPx}px` }}
@@ -796,7 +762,6 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
             `03. ${isSif ? 'SIF 위험성감소대책' : '핵심 예방대책'} [${measuresSourceLabel}]`
           )}
           <div
-            ref={slideBodyRef}
             data-slide-body="true"
             className="flex-1 px-6 grid grid-cols-12 gap-4 overflow-hidden"
             style={{ paddingTop: `${s.padPx}px`, paddingBottom: `${s.padPx}px` }}
@@ -1055,7 +1020,6 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
       <div className="w-full h-full bg-white flex flex-col justify-between overflow-hidden">
         {renderSlideHeader('04. 작업 전 5분 TBM 체크리스트 및 위험예지(KYT) 퀴즈')}
         <div
-          ref={slideBodyRef}
           data-slide-body="true"
           className="flex-1 px-6 grid grid-cols-12 gap-4 overflow-hidden"
           style={{ paddingTop: `${s.padPx}px`, paddingBottom: `${s.padPx}px` }}

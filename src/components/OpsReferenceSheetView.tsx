@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Scale,
   BookOpen,
@@ -33,14 +33,8 @@ import {
   isInAppBrowser,
 } from '../utils/exportImage';
 import {
-  APPENDIX_MAX_TIER,
   APPENDIX_TIER_SPECS,
-  AppendixScaleTier,
-  clearAppendixTierCache,
-  getCachedAppendixTier,
-  measureFlexBodyOverflow,
-  publishMeasuredAppendixTier,
-  subscribeAppendixTier,
+  computeDeterministicAppendixTier,
 } from '../utils/opsAutoFit';
 
 interface OpsReferenceSheetViewProps {
@@ -355,12 +349,9 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
   }) => {
     const localAppendixRef = useRef<HTMLDivElement | null>(null);
     const appendixRef = sheetRef ?? localAppendixRef;
-    const appendixBodyRef = useRef<HTMLDivElement | null>(null);
-    const lastAppendixFitKeyRef = useRef<string>('');
     const [qrMap, setQrMap] = useState<Record<string, string>>({});
     const [isExportingPng, setIsExportingPng] = useState(false);
     const [isCopying, setIsCopying] = useState(false);
-    const [fontTick, setFontTick] = useState(0);
 
     const { primaryCase: c } = material;
     const inkSaver = Boolean(siteInfo.inkSaverMode);
@@ -420,93 +411,34 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
       [lawsToRender, sectionATotalBudget]
     );
 
-    const fallbackAppendixTier: AppendixScaleTier =
-      activeSectionCount === 1 ? 3 : activeSectionCount === 2 ? 2 : 1;
-
-    const appendixFitKey = [
-      c.id,
-      legalRef?.matchedGroupKey ?? 'none',
-      showLaws ? `L${lawsToRender.length}:${lawBudgets.join(',')}` : 'L0',
-      showGuides ? `G${Math.min(3, legalRef?.guides.length ?? 0)}` : 'G0',
-      showMediaQr ? `Q${visibleQrItems.length}` : 'Q0',
-      siteInfo.foreignLanguage,
-      inkSaver ? 'I1' : 'I0',
-      legalRef?.blockedConflicts.length ?? 0,
-    ].join('|');
-
-    const [appendixTier, setAppendixTier] = useState<AppendixScaleTier>(() => {
-      if (isPrintClone) {
-        return getCachedAppendixTier(appendixFitKey) ?? fallbackAppendixTier;
-      }
-      return APPENDIX_MAX_TIER;
-    });
-
-    useEffect(() => {
-      if (isPrintClone) return;
-      if (typeof document === 'undefined' || !('fonts' in document)) return;
-      let active = true;
-      let timer: number | undefined;
-      const scheduleVerify = () => {
-        if (!active) return;
-        if (timer !== undefined) window.clearTimeout(timer);
-        timer = window.setTimeout(() => {
-          if (!active) return;
-          clearAppendixTierCache();
-          setFontTick((n) => n + 1);
-        }, 80);
-      };
-      document.fonts.ready.then(scheduleVerify);
-      document.fonts.addEventListener?.('loadingdone', scheduleVerify);
-      return () => {
-        active = false;
-        if (timer !== undefined) window.clearTimeout(timer);
-        document.fonts.removeEventListener?.('loadingdone', scheduleVerify);
-      };
-    }, [isPrintClone]);
-
-    useEffect(() => {
-      if (isPrintClone || !legalRef || typeof ResizeObserver === 'undefined') return;
-      const bodyEl = appendixBodyRef.current;
-      if (!bodyEl) return;
-      const ro = new ResizeObserver(() => {
-        if (bodyEl.clientHeight === 0) return;
-        if (measureFlexBodyOverflow(bodyEl, { safetyMarginPx: 2 }).overflows) {
-          setFontTick((n) => n + 1);
-        }
+    const appendixTier = useMemo(() => {
+      if (!legalRef) return 2 as const;
+      const renderedLawTexts = lawsToRender.map((law, i) =>
+        fitLegalTextForPage2(
+          law.content,
+          lawBudgets[i] ?? 650,
+          contextKeywords
+        ).text
+      );
+      return computeDeterministicAppendixTier({
+        showLaws,
+        lawTexts: renderedLawTexts,
+        showGuides,
+        guideCount: Math.min(3, legalRef.guides.length),
+        showMediaQr,
+        qrCount: visibleQrItems.length,
+        hasConflictNotice: legalRef.blockedConflicts.length > 0,
       });
-      ro.observe(bodyEl);
-      Array.from(bodyEl.children).forEach((child) => ro.observe(child));
-      return () => ro.disconnect();
-    }, [isPrintClone, legalRef, appendixFitKey]);
-
-    useEffect(() => {
-      if (!isPrintClone) return;
-      const syncTier = getCachedAppendixTier(appendixFitKey) ?? fallbackAppendixTier;
-      setAppendixTier(syncTier);
-      return subscribeAppendixTier(appendixFitKey, (measured) => {
-        setAppendixTier(measured);
-      });
-    }, [isPrintClone, appendixFitKey, fallbackAppendixTier]);
-
-    useLayoutEffect(() => {
-      if (isPrintClone || !legalRef) return;
-      if (lastAppendixFitKeyRef.current !== appendixFitKey) {
-        lastAppendixFitKeyRef.current = appendixFitKey;
-        if (appendixTier !== APPENDIX_MAX_TIER) {
-          setAppendixTier(APPENDIX_MAX_TIER);
-          return;
-        }
-      }
-      const bodyEl = appendixBodyRef.current;
-      if (!bodyEl || bodyEl.clientHeight === 0) return;
-
-      const { overflows } = measureFlexBodyOverflow(bodyEl, { safetyMarginPx: 2 });
-      if (overflows && appendixTier > 0) {
-        setAppendixTier((appendixTier - 1) as AppendixScaleTier);
-      } else {
-        publishMeasuredAppendixTier(appendixFitKey, appendixTier);
-      }
-    }, [isPrintClone, legalRef, appendixFitKey, appendixTier, fontTick]);
+    }, [
+      legalRef,
+      lawsToRender,
+      contextKeywords,
+      lawBudgets,
+      showLaws,
+      showGuides,
+      showMediaQr,
+      visibleQrItems.length,
+    ]);
 
     useEffect(() => {
       if (!showMediaQr || visibleQrItems.length === 0) return;
@@ -697,7 +629,6 @@ export const OpsReferenceSheetView: React.FC<OpsReferenceSheetViewProps> = React
 
           {/* Dynamic Checked Sections Body */}
           <div
-            ref={appendixBodyRef}
             className="flex-1 flex flex-col justify-start overflow-hidden"
             style={{
               padding: `${Math.max(14, sp.cardPadPx + 4)}px 24px`,

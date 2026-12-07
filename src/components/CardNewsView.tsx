@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Archive, Copy, Download, Loader2, AlertTriangle, CloudAlert, Lock, FileText } from 'lucide-react';
 import {
   CustomSiteInfo,
@@ -33,7 +33,7 @@ import {
   getTbmSourceCaption,
   isOfficialKoshaApiCase,
 } from '../utils/textFit';
-import { CARD_TIER_SPECS, CardScaleTier } from '../utils/opsAutoFit';
+import { CARD_TIER_SPECS, computeDeterministicCardTiers } from '../utils/opsAutoFit';
 
 interface CardNewsViewProps {
   material: GeneratedMaterial;
@@ -51,9 +51,6 @@ const CARD_SLUGS = [
   { index: 3, label: '카드 4 · 5분 TBM 체크', slug: '5분TBM체크' },
 ];
 
-type CardTiersTuple = [CardScaleTier, CardScaleTier, CardScaleTier, CardScaleTier];
-const MAX_CARD_TIERS: CardTiersTuple = [4, 4, 4, 4];
-
 export const CardNewsView: React.FC<CardNewsViewProps> = ({
   material,
   siteInfo,
@@ -63,14 +60,9 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
   onOpenImageFallback,
 }) => {
   const cardRefs = useRef<Array<HTMLDivElement | null>>([null, null, null, null]);
-  const cardBodyRefs = useRef<Array<HTMLDivElement | null>>([null, null, null, null]);
   const [exportingZip, setExportingZip] = useState(false);
   const [exportingIndex, setExportingIndex] = useState<number | null>(null);
   const [copyingIndex, setCopyingIndex] = useState<number | null>(null);
-  const [cardTiers, setCardTiers] = useState<CardTiersTuple>(MAX_CARD_TIERS);
-  const [fontTick, setFontTick] = useState(0);
-  const [widthBucket, setWidthBucket] = useState(0);
-  const lastCardFitKeyRef = useRef<string>('');
 
   const { primaryCase: c, theme, isExactMatch } = material;
   const inkSaver = Boolean(siteInfo.inkSaverMode);
@@ -100,89 +92,36 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
   );
   const tbmSourceTag = getTbmSourceCaption(c, Boolean(material.isTbmEdited));
 
-  useEffect(() => {
-    if (typeof document === 'undefined' || !('fonts' in document)) return;
-    let active = true;
-    let timer: number | undefined;
-    const scheduleVerify = () => {
-      if (!active) return;
-      if (timer !== undefined) window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        if (active) setFontTick((n) => n + 1);
-      }, 80);
-    };
-    document.fonts.ready.then(scheduleVerify);
-    document.fonts.addEventListener?.('loadingdone', scheduleVerify);
-    return () => {
-      active = false;
-      if (timer !== undefined) window.clearTimeout(timer);
-      document.fonts.removeEventListener?.('loadingdone', scheduleVerify);
-    };
-  }, []);
-
-  useEffect(() => {
-    const firstCard = cardRefs.current[0];
-    if (!firstCard || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver((entries) => {
-      const w = entries[0]?.contentRect.width ?? 0;
-      if (w > 0) {
-        const bucket = Math.round(w / 12);
-        setWidthBucket((prev) => (prev === bucket ? prev : bucket));
-      }
+  const cardTiers = useMemo(() => {
+    const causeLen = c.hazard_factor
+      ? c.hazard_factor.length
+      : c.direct_causes.join(' ').length;
+    const oxTotalChars = c.ox_comparison.reduce(
+      (acc, p) => acc + p.wrong.length + p.right.length,
+      0
+    );
+    const tbmSlice = c.tbm_checklist.slice(0, 5);
+    const tbmTotalChars = tbmSlice.reduce((acc, t) => acc + t.length, 0);
+    return computeDeterministicCardTiers({
+      titleLen: c.title.length,
+      sloganLen: c.worker_slogan.length,
+      overviewLen: overviewFit.displayText.length,
+      causeLen,
+      oxTotalChars,
+      tbmCount: tbmSlice.length,
+      tbmTotalChars,
+      hasBilingual: Boolean(translations),
+      hasSeason: season.id !== 'always',
+      hasLegalStrip: Boolean(siteInfo.showPage1LegalSummary && legalRef?.laws.length),
     });
-    ro.observe(firstCard);
-    return () => ro.disconnect();
-  }, []);
-
-  const cardFitKey = [
-    c.id,
-    c.title.length,
+  }, [
+    c,
     overviewFit.displayText.length,
-    c.direct_causes.join('\u001f').length,
-    c.hazard_factor?.length ?? 0,
-    c.ox_comparison.map((p) => `${p.wrong}\u001f${p.right}`).join('\u001f').length,
-    c.preventive_measures[0]?.length ?? 0,
-    c.tbm_checklist.slice(0, 5).join('\u001f').length,
-    c.worker_slogan.length,
-    siteInfo.foreignLanguage,
-    siteInfo.seasonRisk,
-    siteInfo.showPage1LegalSummary ? 'L1' : 'L0',
-    inkSaver ? 'I1' : 'I0',
-    material.isCustomEdited ? 'E1' : 'E0',
-    material.isMeasuresEdited ? 'M1' : 'M0',
-    material.isTbmEdited ? 'T1' : 'T0',
-    isExactMatch ? 'X1' : 'X0',
-    `W${widthBucket}`,
-  ].join('|');
-
-  useLayoutEffect(() => {
-    if (lastCardFitKeyRef.current !== cardFitKey) {
-      lastCardFitKeyRef.current = cardFitKey;
-      if (cardTiers.some((t) => t !== 4)) {
-        setCardTiers(MAX_CARD_TIERS);
-        return;
-      }
-    }
-
-    let changed = false;
-    const next: CardTiersTuple = [...cardTiers];
-    for (let i = 0; i < 4; i++) {
-      if (next[i] === 0) continue;
-      const bodyEl = cardBodyRefs.current[i];
-      if (!bodyEl || bodyEl.clientHeight === 0) continue;
-      const checkEls = Array.from(bodyEl.querySelectorAll<HTMLElement>('[data-card-check="true"]'));
-      const overflows =
-        bodyEl.scrollHeight > bodyEl.clientHeight + 5 ||
-        checkEls.some((el) => el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 5);
-      if (overflows) {
-        next[i] = (next[i] - 1) as CardScaleTier;
-        changed = true;
-      }
-    }
-    if (changed) {
-      setCardTiers(next);
-    }
-  }, [cardFitKey, cardTiers, fontTick]);
+    translations,
+    season.id,
+    siteInfo.showPage1LegalSummary,
+    legalRef?.laws.length,
+  ]);
 
   const c1 = CARD_TIER_SPECS[cardTiers[0]];
   const c2 = CARD_TIER_SPECS[cardTiers[1]];
@@ -387,11 +326,7 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
               )}
             </div>
 
-            <div
-              ref={(el) => {
-                cardBodyRefs.current[0] = el;
-              }}
-              className="flex-1 flex flex-col justify-between overflow-hidden"
+            <div className="flex-1 flex flex-col justify-between overflow-hidden"
               style={{ padding: `${Math.max(12, c1.padPx + 2)}px 22px`, gap: `${c1.gapPx}px` }}
             >
               <div className="flex items-start justify-between gap-3 shrink-0">
@@ -547,11 +482,7 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
               {!inkSaver && <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />}
             </div>
 
-            <div
-              ref={(el) => {
-                cardBodyRefs.current[1] = el;
-              }}
-              className="flex-1 flex flex-col justify-start overflow-hidden"
+            <div className="flex-1 flex flex-col justify-start overflow-hidden"
               style={{ padding: `${Math.max(10, c2.padPx)}px 20px`, gap: `${c2.gapPx}px` }}
             >
               <div
@@ -664,11 +595,7 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
               {!inkSaver && <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />}
             </div>
 
-            <div
-              ref={(el) => {
-                cardBodyRefs.current[2] = el;
-              }}
-              className="flex-1 flex flex-col justify-between overflow-hidden"
+            <div className="flex-1 flex flex-col justify-between overflow-hidden"
               style={{
                 padding: `${Math.max(10, c3.padPx)}px 20px`,
                 gap: `${Math.max(6, c3.gapPx - 2)}px`,
@@ -813,11 +740,7 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
               {!inkSaver && <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />}
             </div>
 
-            <div
-              ref={(el) => {
-                cardBodyRefs.current[3] = el;
-              }}
-              className="flex-1 flex flex-col justify-between overflow-hidden"
+            <div className="flex-1 flex flex-col justify-between overflow-hidden"
               style={{
                 padding: `${Math.max(10, c4.padPx - 1)}px 20px`,
                 gap: `${Math.max(6, c4.gapPx - 3)}px`,
