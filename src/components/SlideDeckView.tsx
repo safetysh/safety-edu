@@ -92,14 +92,20 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
   useEffect(() => {
     if (typeof document === 'undefined' || !('fonts' in document)) return;
     let active = true;
-    const onFontsSettled = () => {
-      if (active) setFontTick((n) => n + 1);
+    let timer: number | undefined;
+    const scheduleVerify = () => {
+      if (!active) return;
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (active) setFontTick((n) => n + 1);
+      }, 80);
     };
-    document.fonts.ready.then(onFontsSettled);
-    document.fonts.addEventListener?.('loadingdone', onFontsSettled);
+    document.fonts.ready.then(scheduleVerify);
+    document.fonts.addEventListener?.('loadingdone', scheduleVerify);
     return () => {
       active = false;
-      document.fonts.removeEventListener?.('loadingdone', onFontsSettled);
+      if (timer !== undefined) window.clearTimeout(timer);
+      document.fonts.removeEventListener?.('loadingdone', scheduleVerify);
     };
   }, []);
 
@@ -159,8 +165,8 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
 
     const checkEls = Array.from(bodyEl.querySelectorAll<HTMLElement>('[data-slide-check="true"]'));
     const overflows =
-      bodyEl.scrollHeight > bodyEl.clientHeight + 1 ||
-      checkEls.some((el) => el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 1);
+      bodyEl.scrollHeight > bodyEl.clientHeight + 5 ||
+      checkEls.some((el) => el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 5);
 
     if (overflows && slideTier > 0) {
       setSlideTier((slideTier - 1) as SlideScaleTier);

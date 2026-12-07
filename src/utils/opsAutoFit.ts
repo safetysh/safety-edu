@@ -1,17 +1,19 @@
 import type React from 'react';
 
 /**
- * 8-step fine-grained measured Auto-Fit scale (0.4px increments) for the A4 OPS sheet (794×1123px).
- * Eliminates multi-line wrap cliffs so every case lands on the exact highest readable font size
- * with 0px A4 overflow, followed by optional `padBoost` (0 / 2 / 4px) to absorb remaining voids
- * into card breathing room and pen-friendly TBM row height.
+ * 9-step fine-grained measured Auto-Fit scale for the A4 OPS sheet (794×1123px).
+ * Eliminates multi-line wrap cliffs and scales short cases all the way up to bold poster-grade
+ * typography (T7–T8: 14.8–15.5px body, 17.0–17.8px overview) with 0px A4 clipping, followed by
+ * `padBoost` (0..10px) to absorb remaining voids into card breathing room and pen-friendly TBM rows.
  */
-export type OpsScaleTier = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
-export type OpsPadBoost = 0 | 2 | 4 | 6;
+export type OpsScaleTier = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export type OpsPadBoost = 0 | 2 | 4 | 6 | 8 | 10;
 
 export interface OpsFitState {
   tier: OpsScaleTier;
   padBoost: OpsPadBoost;
+  /** Residual vertical free space (unscaled px) after tier + padBoost convergence */
+  freePx?: number;
 }
 
 export interface OpsTierSpec {
@@ -32,20 +34,20 @@ export interface OpsTierSpec {
   tbmCheckColClass: string;
 }
 
-export const OPS_MAX_TIER: OpsScaleTier = 7;
-export const OPS_MAX_PAD_BOOST: OpsPadBoost = 6;
+export const OPS_MAX_TIER: OpsScaleTier = 8;
+export const OPS_MAX_PAD_BOOST: OpsPadBoost = 10;
 
 export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
   0: {
     tier: 0,
     name: 'compact',
     h2Px: 12.5,
-    overviewPx: 11.7,
-    overviewLh: 1.32,
-    bodyPx: 10.2,
-    bodyLh: 1.34,
-    metaPx: 9.2,
-    sloganPx: 13.0,
+    overviewPx: 11.8,
+    overviewLh: 1.34,
+    bodyPx: 10.4,
+    bodyLh: 1.36,
+    metaPx: 9.3,
+    sloganPx: 13.2,
     bodyPyPx: 8,
     secGapPx: 8,
     subGapPx: 5,
@@ -56,30 +58,30 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
   1: {
     tier: 1,
     name: 'tight',
-    h2Px: 13.1,
-    overviewPx: 12.4,
-    overviewLh: 1.37,
-    bodyPx: 10.8,
-    bodyLh: 1.38,
-    metaPx: 9.7,
-    sloganPx: 13.8,
+    h2Px: 13.2,
+    overviewPx: 12.6,
+    overviewLh: 1.38,
+    bodyPx: 11.0,
+    bodyLh: 1.4,
+    metaPx: 9.8,
+    sloganPx: 14.0,
     bodyPyPx: 10,
     secGapPx: 10,
     subGapPx: 6,
     cardPadPx: 7,
     rowPyPx: 5,
-    tbmCheckColClass: 'w-34',
+    tbmCheckColClass: 'w-36',
   },
   2: {
     tier: 2,
     name: 'base',
-    h2Px: 13.7,
-    overviewPx: 13.2,
+    h2Px: 13.8,
+    overviewPx: 13.4,
     overviewLh: 1.42,
-    bodyPx: 11.5,
-    bodyLh: 1.42,
-    metaPx: 10.2,
-    sloganPx: 14.4,
+    bodyPx: 11.6,
+    bodyLh: 1.43,
+    metaPx: 10.3,
+    sloganPx: 14.6,
     bodyPyPx: 12,
     secGapPx: 12,
     subGapPx: 7,
@@ -90,14 +92,14 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
   3: {
     tier: 3,
     name: 'comfort',
-    h2Px: 14.2,
-    overviewPx: 14.0,
-    overviewLh: 1.45,
-    bodyPx: 12.1,
-    bodyLh: 1.44,
-    metaPx: 10.7,
-    sloganPx: 15.0,
-    bodyPyPx: 14,
+    h2Px: 14.4,
+    overviewPx: 14.2,
+    overviewLh: 1.46,
+    bodyPx: 12.3,
+    bodyLh: 1.46,
+    metaPx: 10.8,
+    sloganPx: 15.2,
+    bodyPyPx: 13,
     secGapPx: 14,
     subGapPx: 8,
     cardPadPx: 9,
@@ -107,31 +109,31 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
   4: {
     tier: 4,
     name: 'medium-large',
-    h2Px: 14.6,
-    overviewPx: 14.5,
+    h2Px: 15.0,
+    overviewPx: 14.9,
     overviewLh: 1.48,
-    bodyPx: 12.6,
-    bodyLh: 1.46,
-    metaPx: 11.1,
-    sloganPx: 15.4,
-    bodyPyPx: 15,
+    bodyPx: 12.9,
+    bodyLh: 1.48,
+    metaPx: 11.3,
+    sloganPx: 15.8,
+    bodyPyPx: 14,
     secGapPx: 16,
     subGapPx: 9,
     cardPadPx: 10,
     rowPyPx: 8,
-    tbmCheckColClass: 'w-38',
+    tbmCheckColClass: 'w-40',
   },
   5: {
     tier: 5,
     name: 'large',
-    h2Px: 15.0,
-    overviewPx: 15.0,
+    h2Px: 15.6,
+    overviewPx: 15.6,
     overviewLh: 1.5,
-    bodyPx: 13.0,
-    bodyLh: 1.48,
-    metaPx: 11.4,
-    sloganPx: 15.8,
-    bodyPyPx: 16,
+    bodyPx: 13.5,
+    bodyLh: 1.5,
+    metaPx: 11.8,
+    sloganPx: 16.4,
+    bodyPyPx: 15,
     secGapPx: 18,
     subGapPx: 10,
     cardPadPx: 11,
@@ -141,36 +143,53 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
   6: {
     tier: 6,
     name: 'xl-comfort',
-    h2Px: 15.4,
-    overviewPx: 15.4,
+    h2Px: 16.2,
+    overviewPx: 16.3,
     overviewLh: 1.52,
-    bodyPx: 13.4,
-    bodyLh: 1.5,
-    metaPx: 11.7,
-    sloganPx: 16.2,
-    bodyPyPx: 17,
-    secGapPx: 19,
+    bodyPx: 14.1,
+    bodyLh: 1.52,
+    metaPx: 12.2,
+    sloganPx: 17.0,
+    bodyPyPx: 16,
+    secGapPx: 20,
     subGapPx: 11,
     cardPadPx: 12,
     rowPyPx: 10,
-    tbmCheckColClass: 'w-40',
+    tbmCheckColClass: 'w-44',
   },
   7: {
     tier: 7,
     name: 'xlarge',
-    h2Px: 15.8,
-    overviewPx: 15.8,
+    h2Px: 16.8,
+    overviewPx: 17.0,
     overviewLh: 1.54,
-    bodyPx: 13.8,
-    bodyLh: 1.52,
-    metaPx: 12.0,
-    sloganPx: 16.6,
+    bodyPx: 14.8,
+    bodyLh: 1.54,
+    metaPx: 12.6,
+    sloganPx: 17.6,
     bodyPyPx: 18,
-    secGapPx: 20,
+    secGapPx: 22,
     subGapPx: 12,
     cardPadPx: 13,
     rowPyPx: 11,
-    tbmCheckColClass: 'w-40',
+    tbmCheckColClass: 'w-44',
+  },
+  8: {
+    tier: 8,
+    name: 'poster',
+    h2Px: 17.4,
+    overviewPx: 17.8,
+    overviewLh: 1.56,
+    bodyPx: 15.5,
+    bodyLh: 1.56,
+    metaPx: 13.0,
+    sloganPx: 18.2,
+    bodyPyPx: 20,
+    secGapPx: 24,
+    subGapPx: 13,
+    cardPadPx: 14,
+    rowPyPx: 12,
+    tbmCheckColClass: 'w-48',
   },
 };
 
@@ -180,8 +199,8 @@ export function resolveEffectiveTierSpec(tier: OpsScaleTier, padBoost: OpsPadBoo
   return {
     ...base,
     bodyPyPx: base.bodyPyPx + padBoost,
-    secGapPx: base.secGapPx + Math.round(padBoost * 1.5),
-    subGapPx: base.subGapPx + Math.round(padBoost * 0.75),
+    secGapPx: base.secGapPx + Math.round(padBoost * 1.4),
+    subGapPx: base.subGapPx + Math.round(padBoost * 0.7),
     cardPadPx: base.cardPadPx + padBoost,
     rowPyPx: base.rowPyPx + padBoost,
   };
@@ -209,10 +228,18 @@ export function buildOpsTierCssVars(tier: OpsScaleTier, padBoost: OpsPadBoost = 
 }
 
 /**
- * Unscaled layout-pixel overflow and free-space measurement for flex-column document bodies.
- * Uses offsetHeight / clientHeight (never getBoundingClientRect) so measurements stay exact
- * inside ScaledDocumentFrame CSS transform: scale(...) and immune to Windows DirectWrite 1px
- * subpixel border rounding.
+ * Pure unscaled layout-geometry overflow & free-space measurement for fixed-height A4 flex documents.
+ *
+ * CRITICAL ENGINEERING INVARIANT:
+ * Never relies on `scrollHeight > clientHeight` (+1/2px) because Windows DirectWrite font metrics
+ * (`Noto Sans KR` / `Malgun Gothic` / `Segoe UI Symbol` WinAscent+WinDescent > line-height) and
+ * `border-collapse` tables routinely inflate `scrollHeight` by 1–4px even when 350px of free vertical
+ * space remains, which previously caused false-positive collapse all the way down to Tier 0.
+ *
+ * Because every `<section>` and inner card/table inside `bodyEl` carries `shrink-0` and `height: auto`,
+ * summing `child.offsetHeight` + base gaps + base padding vs exact available height
+ * (`sheetEl.clientHeight - headerEl.offsetHeight - footerEl.offsetHeight`) is 100% deterministic
+ * across every OS, DPI scaling (100%–175%), browser zoom, and `ScaledDocumentFrame` CSS transform.
  */
 export interface FlexBodyMeasureResult {
   overflows: boolean;
@@ -221,16 +248,26 @@ export interface FlexBodyMeasureResult {
   innerH: number;
 }
 
-export function measureFlexBodyOverflow(
-  bodyEl: HTMLElement,
-  opts?: { checkSelector?: string; tolerancePx?: number }
-): FlexBodyMeasureResult {
-  const tolerance = opts?.tolerancePx ?? 1;
+export function measureDocumentFlexFit(params: {
+  sheetEl?: HTMLElement | null;
+  headerEl?: HTMLElement | null;
+  bodyEl: HTMLElement;
+  footerEl?: HTMLElement | null;
+  baseGapPx?: number;
+  basePadYPx?: number;
+  safetyMarginPx?: number;
+}): FlexBodyMeasureResult {
+  const { sheetEl, headerEl, bodyEl, footerEl, safetyMarginPx = 2 } = params;
   const cs = window.getComputedStyle(bodyEl);
-  const padTop = parseFloat(cs.paddingTop) || 0;
-  const padBot = parseFloat(cs.paddingBottom) || 0;
-  const rowGap = parseFloat(cs.rowGap) || 0;
-  const innerH = Math.max(0, bodyEl.clientHeight - padTop - padBot);
+  const padTop = params.basePadYPx ?? (parseFloat(cs.paddingTop) || 0);
+  const padBot = params.basePadYPx ?? (parseFloat(cs.paddingBottom) || 0);
+  const rowGap = params.baseGapPx ?? (parseFloat(cs.rowGap) || 0);
+
+  const availBodyH =
+    sheetEl && headerEl && footerEl && sheetEl.clientHeight > 0
+      ? Math.max(0, sheetEl.clientHeight - headerEl.offsetHeight - footerEl.offsetHeight)
+      : bodyEl.clientHeight;
+  const innerH = Math.max(0, availBodyH - padTop - padBot);
 
   const children = Array.from(bodyEl.children) as HTMLElement[];
   let sumChildH = 0;
@@ -240,23 +277,37 @@ export function measureFlexBodyOverflow(
   const minGaps = Math.max(0, children.length - 1) * rowGap;
   const contentH = sumChildH + minGaps;
 
-  let nestedOverflows = false;
-  if (opts?.checkSelector) {
-    const checkEls = bodyEl.querySelectorAll<HTMLElement>(opts.checkSelector);
-    for (let i = 0; i < checkEls.length; i++) {
-      const el = checkEls[i];
-      if (el.clientHeight > 0 && el.scrollHeight > el.clientHeight + tolerance) {
-        nestedOverflows = true;
-        break;
-      }
-    }
-  }
-
-  const bodyScrollOverflows = bodyEl.scrollHeight > bodyEl.clientHeight + tolerance;
-  const overflows = contentH > innerH + tolerance || bodyScrollOverflows || nestedOverflows;
+  const overflows = contentH > innerH - safetyMarginPx;
   const freePx = Math.max(0, Math.round(innerH - contentH));
 
   return { overflows, freePx, contentH, innerH };
+}
+
+export function measureFlexBodyOverflow(
+  bodyEl: HTMLElement,
+  opts?: { safetyMarginPx?: number; tolerancePx?: number }
+): FlexBodyMeasureResult {
+  const safety = opts?.safetyMarginPx ?? 2;
+  return measureDocumentFlexFit({ bodyEl, safetyMarginPx: safety });
+}
+
+/**
+ * Estimates a tight upper-bound starting tier so Auto-Fit converges in 1–2 synchronous passes
+ * instead of stepping through 8 tiers from T8 on dense cases.
+ */
+export function estimateStartingOpsTier(params: {
+  hasCrossProcess: boolean;
+  rawExtraCount: number;
+  measureCount: number;
+}): OpsScaleTier {
+  const { hasCrossProcess, rawExtraCount, measureCount } = params;
+  if (hasCrossProcess && rawExtraCount >= 2) return 3;
+  if (hasCrossProcess && rawExtraCount === 1) return 4;
+  if (hasCrossProcess) return 5;
+  if (rawExtraCount >= 2) return 5;
+  if (rawExtraCount === 1) return 6;
+  if (measureCount <= 3) return 8;
+  return 7;
 }
 
 /**
@@ -270,9 +321,9 @@ export function estimateFallbackOpsFit(params: {
 }): OpsFitState {
   const { hasCrossProcess, rawExtraCount, measureCount } = params;
   if (rawExtraCount >= 2) return { tier: hasCrossProcess ? 0 : 2, padBoost: 0 };
-  if (rawExtraCount === 1) return { tier: hasCrossProcess ? 2 : 3, padBoost: 0 };
-  if (!hasCrossProcess && measureCount <= 3) return { tier: 5, padBoost: 0 };
-  return { tier: 3, padBoost: 0 };
+  if (rawExtraCount === 1) return { tier: hasCrossProcess ? 2 : 4, padBoost: 0 };
+  if (!hasCrossProcess && measureCount <= 3) return { tier: 6, padBoost: 0 };
+  return { tier: hasCrossProcess ? 3 : 5, padBoost: 0 };
 }
 
 // =========================================================================
@@ -292,7 +343,14 @@ export function clearOpsFitCache(): void {
 
 export function publishMeasuredOpsFit(fitKey: string, fit: OpsFitState): void {
   const prev = measuredFitCache.get(fitKey);
-  if (prev && prev.tier === fit.tier && prev.padBoost === fit.padBoost) return;
+  if (
+    prev &&
+    prev.tier === fit.tier &&
+    prev.padBoost === fit.padBoost &&
+    prev.freePx === fit.freePx
+  ) {
+    return;
+  }
   if (measuredFitCache.size >= MAX_CACHE_SIZE) {
     const firstKey = measuredFitCache.keys().next().value;
     if (firstKey !== undefined) measuredFitCache.delete(firstKey);
