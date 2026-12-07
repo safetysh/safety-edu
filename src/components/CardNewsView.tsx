@@ -669,7 +669,7 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                     inkSaver ? 'border-slate-900 bg-white' : 'border-slate-300 bg-slate-100'
                   }`}
                 >
-                  [필수 법령] {legalRef?.primaryLawShort || c.legal_ref}
+                  [관계법령] {legalRef?.primaryLawShort || c.legal_ref}
                 </div>
               )}
 

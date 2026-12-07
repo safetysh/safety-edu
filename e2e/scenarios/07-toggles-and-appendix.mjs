@@ -59,10 +59,10 @@ export const scenario07TogglesAndAppendix = {
     api.step('스위치 4: 1면 법령·지침 요약 표기 OFF -> ON');
     await toggleSwitchByLabel(aside, '1면 법령·지침 요약 표기');
     const noLawBadge = await opsSheet.innerText();
-    api.assert(!noLawBadge.includes('필수 법령 ·'), '1면 법령 요약 OFF 시 헤더 법령 배지 숨김');
+    api.assert(!noLawBadge.includes('관계법령 ·'), '1면 법령 요약 OFF 시 헤더 법령 배지 숨김');
     await toggleSwitchByLabel(aside, '1면 법령·지침 요약 표기');
     const withLawBadge = await opsSheet.innerText();
-    api.assert(withLawBadge.includes('필수 법령 ·'), '1면 법령 요약 ON 시 필수 법령 배지 표시');
+    api.assert(withLawBadge.includes('관계법령 ·'), '1면 법령 요약 ON 시 관계법령 배지 표시');
 
     api.step('스위치 5: 2면 참고 별지 출력 ON 및 QR 코드 로컬 생성 확인');
     await toggleSwitchByLabel(aside, '2면 참고 별지 출력 (법령·지침·영상 QR)');

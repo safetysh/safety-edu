@@ -1308,7 +1308,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
               >
                 <Scale className="w-2.5 h-2.5 shrink-0" />
                 <span className="truncate">
-                  필수 법령 · {legalRef?.primaryLawShort || c.legal_ref}
+                  관계법령 · {legalRef?.primaryLawShort || c.legal_ref}
                 </span>
               </span>
               {showAdminMeta && legalRef?.primaryGuideNo && !ultraDense && (

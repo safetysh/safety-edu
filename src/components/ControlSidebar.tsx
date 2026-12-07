@@ -792,7 +792,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
             1면 법령·지침 요약 표기
           </span>
           <span className="block text-[11px] text-slate-500">
-            OPS 1면 헤더에 필수 법령·권고 지침 번호 1줄 표기
+            OPS 1면 헤더에 관계법령·권고 지침 번호 1줄 표기
           </span>
         </div>
         <button
