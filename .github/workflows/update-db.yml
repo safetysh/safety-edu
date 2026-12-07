@@ -35,6 +35,7 @@ jobs:
           KOSHA_API_KEY: ${{ secrets.KOSHA_API_KEY }}
           KOSHA_SIF_API_KEY: ${{ secrets.KOSHA_SIF_API_KEY }}
           KOSHA_FATALITY_API_KEY: ${{ secrets.KOSHA_FATALITY_API_KEY }}
+          LAW_OC: ${{ secrets.LAW_OC }}
         run: python scripts/update_kosha_db.py
 
       - name: Verify DB Integrity Gate

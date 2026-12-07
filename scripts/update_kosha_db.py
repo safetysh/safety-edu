@@ -7,7 +7,8 @@ import json
 import hashlib
 import argparse
 from collections import Counter
-from urllib.parse import unquote
+from urllib.parse import unquote, urlencode
+from urllib.request import Request as UrlRequest, urlopen as url_urlopen
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from taxonomy_engine import (
@@ -30,6 +31,9 @@ DEFAULT_SIF_URL = "https://apis.data.go.kr/B552468/sifArchive/view"
 DEFAULT_FATALITY_URL = "https://apis.data.go.kr/B552468/news_api02/getNews_api02"
 DEFAULT_SMART_SEARCH_URL = "https://apis.data.go.kr/B552468/srch/smartSearch"
 DEFAULT_KOSHA_GUIDE_URL = "https://apis.data.go.kr/B552468/koshaguide/getKoshaGuide"
+DEFAULT_LAW_SEARCH_URL = "https://www.law.go.kr/DRF/lawSearch.do"
+DEFAULT_LAW_SERVICE_URL = "https://www.law.go.kr/DRF/lawService.do"
+MOLEG_OSH_RULE_NAME = "산업안전보건기준에 관한 규칙"
 KOSHA_GUIDE_CALL_API_ID = "1050"
 REFS_LEGAL_FILENAME = "refs_legal.json"
 REFS_MEDIA_I18N_FILENAME = "refs_media_i18n.json"
@@ -1451,11 +1455,14 @@ _HTTP_SESSION = None
 def _get_http_session():
     global _HTTP_SESSION
     if _HTTP_SESSION is None:
-        import requests
+        try:
+            import requests
 
-        s = requests.Session()
-        s.headers.update({"Connection": "keep-alive", "Accept": "application/json"})
-        _HTTP_SESSION = s
+            s = requests.Session()
+            s.headers.update({"Connection": "keep-alive", "Accept": "application/json"})
+            _HTTP_SESSION = s
+        except ImportError:
+            _HTTP_SESSION = False
     return _HTTP_SESSION
 
 
@@ -1479,9 +1486,18 @@ def _get_json_with_retry(urls, params, secrets, label):
     for attempt in range(4):
         for u in url_list:
             try:
-                resp = session.get(u, params=params, timeout=(12, 30))
-                resp.raise_for_status()
-                return resp.json()
+                if session:
+                    resp = session.get(u, params=params, timeout=(12, 30))
+                    resp.raise_for_status()
+                    return resp.json()
+                qs = urlencode(params) if params else ""
+                full_url = f"{u}?{qs}" if qs else u
+                req = UrlRequest(
+                    full_url,
+                    headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                )
+                with url_urlopen(req, timeout=30) as resp:
+                    return json.loads(resp.read().decode("utf-8"))
             except Exception as e:
                 last_err = mask_secrets(e, secrets)
                 time.sleep(0.8 * (attempt + 1))
@@ -2286,6 +2302,7 @@ def run_pipeline(output_dir, only_sif=False, refresh_sif_fatality=False):
     raw_base_key = os.environ.get("KOSHA_API_KEY", "").strip()
     raw_sif_key = os.environ.get("KOSHA_SIF_API_KEY", "").strip() or raw_base_key
     raw_fat_key = os.environ.get("KOSHA_FATALITY_API_KEY", "").strip() or raw_base_key
+    raw_law_oc = os.environ.get("LAW_OC", "").strip()
 
     if not (raw_base_key or raw_sif_key or raw_fat_key):
         print("ERROR: KOSHA_API_KEY 환경변수가 설정되지 않았습니다. (.env 또는 GitHub Secrets 확인)")
@@ -2294,7 +2311,7 @@ def run_pipeline(output_dir, only_sif=False, refresh_sif_fatality=False):
     base_key = unquote(raw_base_key)
     sif_key = unquote(raw_sif_key)
     fat_key = unquote(raw_fat_key)
-    secrets = [raw_base_key, raw_sif_key, raw_fat_key, base_key, sif_key, fat_key]
+    secrets = [raw_base_key, raw_sif_key, raw_fat_key, base_key, sif_key, fat_key, raw_law_oc]
 
     sif_url = os.environ.get("KOSHA_SIF_API_URL", DEFAULT_SIF_URL).strip() or DEFAULT_SIF_URL
     fat_url = os.environ.get("KOSHA_FATALITY_API_URL", DEFAULT_FATALITY_URL).strip() or DEFAULT_FATALITY_URL
@@ -2380,13 +2397,13 @@ def run_pipeline(output_dir, only_sif=False, refresh_sif_fatality=False):
     # 4. Phase 2: 법령·코샤가이드·공단 교육미디어 통합 정제 (refs_legal.json)
     if not refresh_sif_fatality:
         try:
-            build_legal_references_db(base_key, output_dir, secrets)
+            build_legal_references_db(base_key, output_dir, secrets, law_oc=raw_law_oc)
         except Exception as e:
             print(f"[WARN] Phase 2 법령·지침·미디어 수집 중 오류 발생 — 기존 refs_legal.json 보존: {mask_secrets(e, secrets)}")
 
 
 # =====================================================================
-# PHASE 2: LEGAL RULES (cat 4/5) + KOSHA GUIDE (1050) + MEDIA (cat 6)
+# PHASE 2: LEGAL RULES (MOLEG law.go.kr / KOSHA cat 4·5) + KOSHA GUIDE (1050) + MEDIA (cat 6)
 # =====================================================================
 
 LEGAL_NOISE_TITLE_PATTERNS = [
@@ -2397,8 +2414,8 @@ LEGAL_NOISE_TITLE_PATTERNS = [
     "안전문화측정",
 ]
 
-# Whitelisted mandatory articles in 산업안전보건기준에 관한 규칙 (cat 4)
-# Every query & article number empirically verified against live smartSearch (cat 4)
+# Whitelisted mandatory articles in 산업안전보건기준에 관한 규칙 (MOLEG eflaw primary / KOSHA cat 4 fallback)
+# Every query & article number empirically verified against live law.go.kr DRF & KOSHA smartSearch (cat 4)
 LEGAL_LAW_WHITELIST = [
     {"id": "R-14", "article_no": "제14조", "query": "낙하물에 의한 위험의 방지", "short_label": "안전보건규칙 제14조(낙하물 위험 방지)"},
     {"id": "R-24", "article_no": "제24조", "query": "사다리식 통로 등의 구조", "short_label": "안전보건규칙 제24조(사다리식 통로)"},
@@ -2436,7 +2453,7 @@ LEGAL_LAW_WHITELIST = [
     {"id": "R-340", "article_no": "제340조", "query": "흙막이", "short_label": "안전보건규칙 제340조(굴착작업 위험 방지)"},
     {"id": "R-345", "article_no": "제345조", "query": "흙막이", "short_label": "안전보건규칙 제345조(흙막이지보공)"},
     {"id": "R-619", "article_no": "제619조", "query": "밀폐공간", "short_label": "안전보건규칙 제619조(밀폐공간 작업 프로그램)"},
-    {"id": "R-619-2", "article_no": "제619조의2", "query": "밀폐공간", "short_label": "안전보건규칙 제619조의2(산소·유해가스 측정)"},
+    {"id": "R-619-2", "article_no": "제619조의2", "query": "밀폐공간", "short_label": "안전보건규칙 제619조의2(산소·유해가스 측정·기록)"},
 ]
 
 # Conflict Blocklist: outdated cat 5 notices whose thresholds contradict amended cat 4 rules
@@ -2794,7 +2811,7 @@ def extract_latest_amended_date(text):
         return ""
     dates = []
     for tag in re.findall(r"<(?:개정|신설|전문개정|제목개정)[^>]+>", text):
-        for y, m, d in re.findall(r"(19\d{2}|20\d{2})\.(\d{1,2})\.(\d{1,2})", tag):
+        for y, m, d in re.findall(r"(19\d{2}|20\d{2})\.\s*(\d{1,2})\.\s*(\d{1,2})", tag):
             dates.append(f"{int(y):04d}-{int(m):02d}-{int(d):02d}")
     return max(dates) if dates else ""
 
@@ -2836,11 +2853,198 @@ def _smart_search_items(service_key, search_value, category, num_of_rows, secret
     return raw_items or []
 
 
-def fetch_whitelisted_laws(service_key, secrets):
-    """Fetch exact latest text for every whitelisted mandatory rule article (cat 4)."""
+def _as_list(val):
+    if val is None:
+        return []
+    return val if isinstance(val, list) else [val]
+
+
+def _flatten_moleg_text(val):
+    if val is None:
+        return ""
+    if isinstance(val, list):
+        return "\n".join(_flatten_moleg_text(x) for x in val if x)
+    return str(val)
+
+
+def _render_moleg_jo_unit(jo_unit):
+    """
+    Reconstructs official verbatim Korean statutory text from a 국가법령정보센터(MOLEG)
+    `조문단위` JSON node without rewriting or summarizing (tag/whitespace hygiene only).
+    """
+    lines = []
+    jo_body = _flatten_moleg_text(jo_unit.get("조문내용"))
+    stripped = re.sub(r"^\s*제\d+조(?:의\d+)?\s*\([^)]*\)\s*", "", jo_body).strip()
+    if stripped:
+        lines.append(stripped)
+
+    for hang in _as_list(jo_unit.get("항")):
+        if isinstance(hang, dict):
+            if hang.get("항내용"):
+                lines.append(_flatten_moleg_text(hang.get("항내용")))
+            for ho in _as_list(hang.get("호")):
+                if isinstance(ho, dict):
+                    if ho.get("호내용"):
+                        lines.append(_flatten_moleg_text(ho.get("호내용")))
+                    for mok in _as_list(ho.get("목")):
+                        if isinstance(mok, dict):
+                            if mok.get("목내용"):
+                                lines.append(_flatten_moleg_text(mok.get("목내용")))
+                        elif mok:
+                            lines.append(_flatten_moleg_text(mok))
+                elif ho:
+                    lines.append(_flatten_moleg_text(ho))
+        elif hang:
+            lines.append(_flatten_moleg_text(hang))
+
+    for ho in _as_list(jo_unit.get("호")):
+        if isinstance(ho, dict):
+            if ho.get("호내용"):
+                lines.append(_flatten_moleg_text(ho.get("호내용")))
+            for mok in _as_list(ho.get("목")):
+                if isinstance(mok, dict):
+                    if mok.get("목내용"):
+                        lines.append(_flatten_moleg_text(mok.get("목내용")))
+                elif mok:
+                    lines.append(_flatten_moleg_text(mok))
+        elif ho:
+            lines.append(_flatten_moleg_text(ho))
+
+    return clean_legal_text("\n".join(lines))
+
+
+def fetch_whitelisted_laws_from_moleg(law_oc, secrets):
+    """
+    Fetch authoritative current-enforcement (`eflaw`) statutory articles directly from
+    국가법령정보센터 Open API (www.law.go.kr/DRF) using `LAW_OC`.
+    Returns `(laws_by_id, moleg_meta)`.
+    """
+    search_data = _get_json_with_retry(
+        DEFAULT_LAW_SEARCH_URL,
+        {
+            "OC": law_oc,
+            "target": "eflaw",
+            "type": "JSON",
+            "query": MOLEG_OSH_RULE_NAME,
+            "nw": "3",
+            "display": 20,
+        },
+        secrets,
+        "MOLEG-LAWSEARCH",
+    )
+    candidates = _as_list((search_data.get("LawSearch") or {}).get("law"))
+    exact = [
+        c for c in candidates
+        if isinstance(c, dict)
+        and str(c.get("법령명한글") or "").strip() == MOLEG_OSH_RULE_NAME
+        and str(c.get("현행연혁코드") or "").strip() == "현행"
+    ]
+    if not exact:
+        exact = [
+            c for c in candidates
+            if isinstance(c, dict) and str(c.get("법령명한글") or "").strip() == MOLEG_OSH_RULE_NAME
+        ]
+    if not exact:
+        raise RuntimeError(f"국가법령정보센터에서 '{MOLEG_OSH_RULE_NAME}' 현행 법령을 찾지 못했습니다.")
+
+    exact.sort(key=lambda c: (str(c.get("시행일자") or ""), str(c.get("공포일자") or "")), reverse=True)
+    chosen = exact[0]
+    mst = str(chosen.get("법령일련번호") or "").strip()
+    ef_yd = str(chosen.get("시행일자") or "").strip()
+    law_id = str(chosen.get("법령ID") or "").strip()
+    prom_yd = str(chosen.get("공포일자") or "").strip()
+    if not mst:
+        raise RuntimeError("국가법령정보센터 응답에 법령일련번호(MST)가 없습니다.")
+
+    service_params = {"OC": law_oc, "target": "eflaw", "MST": mst, "type": "JSON"}
+    if ef_yd:
+        service_params["efYd"] = ef_yd
+
+    law_data = _get_json_with_retry(
+        DEFAULT_LAW_SERVICE_URL,
+        service_params,
+        secrets,
+        "MOLEG-LAWSERVICE",
+    )
+    law_root = law_data.get("법령") or {}
+    jo_units = _as_list((law_root.get("조문") or {}).get("조문단위"))
+    jo_map = {}
+    for j in jo_units:
+        if not isinstance(j, dict) or j.get("조문여부") != "조문":
+            continue
+        num = str(j.get("조문번호") or "").strip()
+        branch = str(j.get("조문가지번호") or "").strip()
+        if not num:
+            continue
+        art_no = f"제{num}조의{branch}" if branch else f"제{num}조"
+        jo_map[art_no] = j
+
     laws_by_id = {}
-    query_cache = {}
     for spec in LEGAL_LAW_WHITELIST:
+        art_no = spec["article_no"]
+        j = jo_map.get(art_no)
+        if not j:
+            print(f"  [SKIP] 국가법령정보센터 조문 미발견: {spec['id']} ({art_no})")
+            continue
+        content_clean = _render_moleg_jo_unit(j)
+        if not content_clean:
+            continue
+        jtitle = re.sub(r"\s+", " ", str(j.get("조문제목") or "")).strip()
+        title_clean = f"{art_no} {jtitle}".strip() if jtitle else art_no
+        jo_key = str(j.get("조문키") or "").strip()
+        latest_date = extract_latest_amended_date(content_clean)
+
+        laws_by_id[spec["id"]] = {
+            "id": spec["id"],
+            "doc_id": f"MOLEG_{law_id}_{mst}_{jo_key}" if jo_key else f"MOLEG_{law_id}_{mst}_{spec['id']}",
+            "tier": 1,
+            "tier_label": "강제 법규",
+            "law_name": MOLEG_OSH_RULE_NAME,
+            "article_no": art_no,
+            "title": title_clean,
+            "short_label": spec["short_label"],
+            "latest_amended_date": latest_date,
+            "content": content_clean,
+        }
+
+    moleg_meta = {
+        "law_id": law_id,
+        "mst": mst,
+        "promulgation_date": prom_yd,
+        "effective_date": ef_yd,
+    }
+    print(
+        f"[Phase 2] 국가법령정보센터(eflaw MST={mst}, 시행={ef_yd}) 화이트리스트 동기화 완료: "
+        f"{len(laws_by_id)}/{len(LEGAL_LAW_WHITELIST)}조항"
+    )
+    return laws_by_id, moleg_meta
+
+
+def fetch_whitelisted_laws(service_key, secrets, law_oc=None):
+    """
+    Fetch exact latest text for every whitelisted mandatory rule article.
+    Uses 국가법령정보센터 Open API (`LAW_OC`, eflaw) as primary authoritative source when configured,
+    with automatic fallback to KOSHA smartSearch (cat 4) for any missing articles or when `LAW_OC` is unset.
+    """
+    laws_by_id = {}
+    if law_oc:
+        try:
+            moleg_laws, _ = fetch_whitelisted_laws_from_moleg(law_oc, secrets)
+            laws_by_id.update(moleg_laws)
+        except Exception as e:
+            print(
+                f"[WARN] 국가법령정보센터(eflaw) 동기화 실패 — KOSHA smartSearch(cat 4)로 폴백: "
+                f"{mask_secrets(e, secrets)}"
+            )
+
+    missing_specs = [spec for spec in LEGAL_LAW_WHITELIST if spec["id"] not in laws_by_id]
+    if not missing_specs:
+        return laws_by_id
+    if not service_key:
+        return laws_by_id
+
+    query_cache = {}
+    for spec in missing_specs:
         q = spec["query"]
         if q not in query_cache:
             try:
@@ -2886,7 +3090,7 @@ def fetch_whitelisted_laws(service_key, secrets):
             "doc_id": str(matched.get("doc_id") or "").strip(),
             "tier": 1,
             "tier_label": "강제 법규",
-            "law_name": "산업안전보건기준에 관한 규칙",
+            "law_name": MOLEG_OSH_RULE_NAME,
             "article_no": art_no,
             "title": title_clean,
             "short_label": spec["short_label"],
@@ -2894,8 +3098,10 @@ def fetch_whitelisted_laws(service_key, secrets):
             "content": content_clean,
         }
 
-    print(f"[Phase 2] 안전보건규칙(cat 4) 화이트리스트 동기화 완료: {len(laws_by_id)}/{len(LEGAL_LAW_WHITELIST)}조항")
-    return laws_by_id
+    # Preserve canonical LEGAL_LAW_WHITELIST ordering
+    ordered = {spec["id"]: laws_by_id[spec["id"]] for spec in LEGAL_LAW_WHITELIST if spec["id"] in laws_by_id}
+    print(f"[Phase 2] 안전보건규칙(cat 4 포함) 화이트리스트 동기화 완료: {len(ordered)}/{len(LEGAL_LAW_WHITELIST)}조항")
+    return ordered
 
 
 def fetch_all_kosha_guides(service_key, secrets):
@@ -3175,12 +3381,12 @@ def fetch_media_for_group(service_key, group_cfg, secrets):
     return ko_qr_selected, ko_aux_selected, i18n_selected, api_calls
 
 
-def build_legal_references_db(service_key, output_dir, secrets):
+def build_legal_references_db(service_key, output_dir, secrets, law_oc=None):
     synced_at = time.strftime("%Y-%m-%d")
     out_path = os.path.join(output_dir, REFS_LEGAL_FILENAME)
     i18n_out_path = os.path.join(output_dir, REFS_MEDIA_I18N_FILENAME)
 
-    laws_by_id = fetch_whitelisted_laws(service_key, secrets)
+    laws_by_id = fetch_whitelisted_laws(service_key, secrets, law_oc=law_oc)
     if len(laws_by_id) < 10:
         raise RuntimeError(f"안전보건규칙 수집 건수 부족({len(laws_by_id)}건) — 기존 파일 유지")
 
@@ -3377,11 +3583,129 @@ def build_legal_references_db(service_key, output_dir, secrets):
 def run_only_legal_pipeline(output_dir):
     load_dotenv_file(DEFAULT_ENV_PATH)
     raw_base_key = os.environ.get("KOSHA_API_KEY", "").strip()
+    raw_law_oc = os.environ.get("LAW_OC", "").strip()
     if not raw_base_key:
         print("ERROR: KOSHA_API_KEY 환경변수가 설정되지 않았습니다.")
         sys.exit(1)
     base_key = unquote(raw_base_key)
-    build_legal_references_db(base_key, output_dir, [raw_base_key, base_key])
+    build_legal_references_db(
+        base_key,
+        output_dir,
+        [raw_base_key, base_key, raw_law_oc],
+        law_oc=raw_law_oc,
+    )
+
+
+def _refresh_group_guide_staleness(data, synced_date):
+    """Recalculates group guide staleness badges after Tier-1 law amendments are synced."""
+    laws_by_id = data.get("laws_by_id") or {}
+    guides_by_no = data.get("guides_by_no") or {}
+    groups = data.get("groups") or {}
+    cfg_by_wt = {g["work_type"]: g for g in LEGAL_WORK_GROUPS}
+    synced_year = int(synced_date[:4])
+
+    for wt, gobj in groups.items():
+        law_ids = gobj.get("law_ids") or []
+        group_latest_amended = max(
+            (
+                laws_by_id[lid].get("latest_amended_date", "")
+                for lid in law_ids
+                if lid in laws_by_id and laws_by_id[lid].get("latest_amended_date")
+            ),
+            default="",
+        )
+        critical_cfg = (cfg_by_wt.get(wt) or {}).get("critical_rule")
+        for gref in gobj.get("guides") or []:
+            g = guides_by_no.get(gref.get("no"))
+            if not g:
+                continue
+            pub_date = str(g.get("published_date") or "")
+            pub_year = int(pub_date[:4]) if len(pub_date) >= 4 and pub_date[:4].isdigit() else 0
+            critical_applies = False
+            if critical_cfg and pub_date and pub_date < critical_cfg["cutoff_date"]:
+                scope_kws = critical_cfg.get("applies_to_guide_keywords") or []
+                if not scope_kws or any(sk in g.get("name", "") for sk in scope_kws):
+                    critical_applies = True
+            if critical_applies:
+                gref["staleness_level"] = "critical"
+                gref["staleness_note"] = critical_cfg["note"]
+            elif (
+                (group_latest_amended and pub_date and pub_date < group_latest_amended)
+                or (pub_year > 0 and (synced_year - pub_year) >= 5)
+            ):
+                gref["staleness_level"] = "info"
+                gref["staleness_note"] = (
+                    f"공표 {pub_year}년 · 최신 안전보건규칙 대조 권장" if pub_year else "최신 안전보건규칙 대조 권장"
+                )
+            else:
+                gref["staleness_level"] = "none"
+                gref["staleness_note"] = ""
+
+
+def run_moleg_laws_sync_or_audit(output_dir, apply_changes=False):
+    """
+    Audits or updates ONLY Tier-1 mandatory laws (`laws_by_id`) inside existing `refs_legal.json`
+    against live 국가법령정보센터(law.go.kr DRF `eflaw`) using `LAW_OC` — no `KOSHA_API_KEY` required.
+    """
+    load_dotenv_file(DEFAULT_ENV_PATH)
+    raw_law_oc = os.environ.get("LAW_OC", "").strip()
+    if not raw_law_oc:
+        print("ERROR: LAW_OC 환경변수가 설정되지 않았습니다. (.env 또는 GitHub Secrets 확인)")
+        sys.exit(1)
+
+    refs_path = os.path.join(output_dir, REFS_LEGAL_FILENAME)
+    if not os.path.exists(refs_path):
+        print(f"ERROR: 기존 법령 참조 파일을 찾을 수 없습니다: {refs_path}")
+        sys.exit(1)
+
+    with open(refs_path, "r", encoding="utf-8") as f:
+        refs_data = json.load(f)
+
+    existing_laws = refs_data.get("laws_by_id") or {}
+    fresh_laws, moleg_meta = fetch_whitelisted_laws_from_moleg(raw_law_oc, [raw_law_oc])
+    if len(fresh_laws) < len(LEGAL_LAW_WHITELIST):
+        missing_ids = [s["id"] for s in LEGAL_LAW_WHITELIST if s["id"] not in fresh_laws]
+        raise RuntimeError(f"국가법령정보센터 조문 일부 누락({len(missing_ids)}건: {missing_ids}) — 기존 파일 유지")
+
+    changed = []
+    for spec in LEGAL_LAW_WHITELIST:
+        lid = spec["id"]
+        old = existing_laws.get(lid) or {}
+        new = fresh_laws[lid]
+        diffs = []
+        if old.get("title") != new["title"]:
+            diffs.append(f"제목: '{old.get('title')}' -> '{new['title']}'")
+        if old.get("short_label") != new["short_label"]:
+            diffs.append(f"약칭: '{old.get('short_label')}' -> '{new['short_label']}'")
+        if old.get("latest_amended_date") != new["latest_amended_date"]:
+            diffs.append(f"개정일: '{old.get('latest_amended_date')}' -> '{new['latest_amended_date']}'")
+        if old.get("content") != new["content"]:
+            diffs.append(f"본문({len(old.get('content', ''))}자 -> {len(new['content'])}자)")
+        if diffs:
+            changed.append((lid, new["article_no"], diffs))
+
+    mode_label = "동기화" if apply_changes else "대조·검증(읽기 전용)"
+    print(
+        f"[국가법령정보센터 {mode_label}] 대상={MOLEG_OSH_RULE_NAME} "
+        f"(MST={moleg_meta['mst']}, 공포={moleg_meta['promulgation_date']}, 시행={moleg_meta['effective_date']}) | "
+        f"일치={len(LEGAL_LAW_WHITELIST) - len(changed)}/{len(LEGAL_LAW_WHITELIST)}조 · 변경={len(changed)}조"
+    )
+    for lid, art_no, diffs in changed:
+        print(f"  - {lid} ({art_no}): " + " | ".join(diffs))
+
+    if not apply_changes:
+        return
+
+    synced_at = time.strftime("%Y-%m-%d")
+    refs_data["laws_by_id"] = fresh_laws
+    refs_data["synced_at"] = synced_at
+    stats = refs_data.setdefault("stats", {})
+    stats["laws_count"] = len(fresh_laws)
+    _refresh_group_guide_staleness(refs_data, synced_at)
+
+    _atomic_write_json(refs_path, refs_data)
+    size_kb = round(os.path.getsize(refs_path) / 1024, 1)
+    print(f"[국가법령정보센터 동기화 완료] {refs_path}: {size_kb} KB (반영 {len(changed)}조 · 전체 {len(fresh_laws)}조)")
 
 
 def reclassify_local_shards(output_dir):
@@ -3547,7 +3871,7 @@ def _sync_local_i18n_media_hygiene(output_dir):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="KOSHA 통합 오픈API(재해·SIF·사망속보·법령·코샤가이드·미디어) 수집 파이프라인")
+    parser = argparse.ArgumentParser(description="KOSHA 통합 오픈API + 국가법령정보센터(MOLEG) 수집 파이프라인")
     parser.add_argument(
         "--reclassify-local",
         action="store_true",
@@ -3569,6 +3893,16 @@ def main():
         help="1단계 DB는 유지하고 2단계 법령·코샤가이드·공단 미디어(refs_legal.json)만 갱신합니다.",
     )
     parser.add_argument(
+        "--audit-laws-moleg",
+        action="store_true",
+        help="국가법령정보센터(LAW_OC, eflaw) 최신 현행 조문과 로컬 refs_legal.json을 대조·검증합니다 (읽기 전용).",
+    )
+    parser.add_argument(
+        "--sync-laws-moleg",
+        action="store_true",
+        help="국가법령정보센터(LAW_OC, eflaw) 최신 현행 조문으로 refs_legal.json의 강제 법규(laws_by_id)만 갱신합니다.",
+    )
+    parser.add_argument(
         "--output-dir",
         default=OUTPUT_DIR,
         help=f"분할 JSON 저장 디렉터리 (기본값: {OUTPUT_DIR})",
@@ -3577,6 +3911,10 @@ def main():
 
     if args.reclassify_local:
         reclassify_local_shards(args.output_dir)
+    elif args.audit_laws_moleg:
+        run_moleg_laws_sync_or_audit(args.output_dir, apply_changes=False)
+    elif args.sync_laws_moleg:
+        run_moleg_laws_sync_or_audit(args.output_dir, apply_changes=True)
     elif args.only_legal:
         run_only_legal_pipeline(args.output_dir)
     else:
