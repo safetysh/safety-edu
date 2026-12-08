@@ -471,7 +471,7 @@ function estimateOpsRequiredAndAvailHeight(
     // 'reconstruction': Unified 7:5 2-column deep analysis card for BOTH SIF & general/fatality cases
     const causeCardPad = Math.max(8, spec.cardPadPx + 1);
     const causeFont = Math.max(10.0, Number((spec.bodyPx * 0.96).toFixed(1)));
-    const headerRowH = 26;
+    const headerRowH = 20;
 
     // Right column (col-span-5 -> ~264px text width): 관리적 근본 원인 + X 관행 (shared across all sources)
     const rootItemsH = input.rootCauses.slice(0, 2).reduce(

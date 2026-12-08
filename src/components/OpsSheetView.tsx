@@ -1005,43 +1005,34 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
         );
       }
 
-      // 3) 사고 재구성형 (통합 2열 7:5 심층 원인 분석 프레임 — SIF·일반·속보 전 출처 동일 골격 & 좌·우 동일 톤 통일)
+      // 3) 사고 재구성형 (통합 2열 7:5 심층 원인 분석 프레임 — 좌측 강조 원문 고정 + 우측 슬레이트 관리적 근본 원인)
       const causeFontPx = Math.max(10.0, Number((tierSpec.bodyPx * 0.96).toFixed(1)));
-      const cardPadPx = Math.max(9, tierSpec.cardPadPx + 1);
+      const cardPadPx = Math.max(8, tierSpec.cardPadPx + 1);
       const headerFontPx = Math.min(12.2, tierSpec.metaPx + 0.5);
       const subLabelFontPx = Math.max(9.6, Number((tierSpec.metaPx - 0.1).toFixed(1)));
-      const wrongFontPx = Math.max(9.6, Number((tierSpec.metaPx - 0.1).toFixed(1)));
 
-      // 좌·우 카드 톤 완전 통일 (SIF는 좌·우 모두 앰버 톤, 사망속보는 좌·우 모두 크림슨 톤, 일반 사례는 좌·우 모두 테마 톤)
-      const reconBgHex = inkSaver
+      const leftBgHex = inkSaver
         ? '#FFFFFF'
         : isSif
           ? '#FFFBEB'
           : isFatality
             ? sourceBrand.softBgHex
             : theme.softBgHex;
-      const reconBorderHex = inkSaver
+      const leftBorderHex = inkSaver
         ? '#0F172A'
         : isSif
           ? '#F59E0B'
           : isFatality
             ? sourceBrand.borderHex
             : theme.borderHex;
-      const reconDividerHex = inkSaver
-        ? '#CBD5E1'
-        : isSif
-          ? '#FDE68A'
-          : isFatality
-            ? '#FECACA'
-            : theme.borderHex;
-      const reconHeadingHex = inkSaver
+      const leftDividerHex = inkSaver ? '#CBD5E1' : '#FDE68A';
+      const leftHeadingHex = inkSaver
         ? '#0F172A'
         : isSif
           ? '#92400E'
           : isFatality
             ? sourceBrand.primaryHex
             : theme.accentTextHex;
-      const reconBulletHex = inkSaver ? '#0F172A' : isSif ? '#B45309' : accentHex;
 
       const factorSegments = isSif
         ? splitSifBracketHighlights(c.hazard_factor || c.direct_causes[0])
@@ -1049,21 +1040,20 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
 
       return (
         <div className="grid grid-cols-12 gap-2.5 items-stretch">
-          {/* 좌측 7열: 출처별 공단 공식 원문 고정 (Read-Only) */}
+          {/* 좌측 7열: 출처별 공단 공식 원문 고정 (Read-Only 강조 카드) */}
           <div
             className="col-span-7 rounded-md border flex flex-col"
             style={{
-              backgroundColor: reconBgHex,
-              borderColor: reconBorderHex,
+              backgroundColor: leftBgHex,
+              borderColor: leftBorderHex,
               borderWidth: '1.5px',
               padding: `${cardPadPx}px`,
             }}
           >
-            <div
-              className="flex items-center gap-1 font-extrabold pb-1.5 mb-2 border-b leading-tight"
+            <p
+              className="font-extrabold mb-1.5 flex items-center gap-1 leading-tight"
               style={{
-                color: reconHeadingHex,
-                borderColor: reconDividerHex,
+                color: leftHeadingHex,
                 fontSize: `${headerFontPx}px`,
               }}
             >
@@ -1082,14 +1072,14 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                   <span>핵심 위험요인 및 발생원인 (표준 교육모델)</span>
                 </>
               )}
-            </div>
+            </p>
 
             {isSif ? (
               <div className="flex-1 flex flex-col justify-between gap-2">
                 <div>
                   <p
                     className="font-extrabold mb-0.5 leading-tight"
-                    style={{ color: reconHeadingHex, fontSize: `${subLabelFontPx}px` }}
+                    style={{ color: leftHeadingHex, fontSize: `${subLabelFontPx}px` }}
                   >
                     고위험작업·상황 (원문)
                   </p>
@@ -1101,11 +1091,8 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                   </p>
                   {c.process && (
                     <p
-                      className="mt-0.5 leading-snug keep-all"
-                      style={{
-                        color: inkSaver ? '#475569' : '#78350F',
-                        fontSize: `${Math.max(9.4, tierSpec.metaPx - 0.5)}px`,
-                      }}
+                      className="text-slate-600 mt-0.5 leading-snug keep-all"
+                      style={{ fontSize: `${Math.max(9.4, tierSpec.metaPx - 0.5)}px` }}
                     >
                       분류: {c.process}
                     </p>
@@ -1113,12 +1100,12 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                 </div>
 
                 <div
-                  className="pt-2 border-t"
-                  style={{ borderColor: reconDividerHex }}
+                  className="pt-1.5 border-t"
+                  style={{ borderColor: leftDividerHex }}
                 >
                   <p
                     className="font-extrabold mb-0.5 leading-tight"
-                    style={{ color: reconHeadingHex, fontSize: `${subLabelFontPx}px` }}
+                    style={{ color: leftHeadingHex, fontSize: `${subLabelFontPx}px` }}
                   >
                     재해유발요인 (SIF Precursor · 공단 원문)
                   </p>
@@ -1146,7 +1133,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                 </div>
               </div>
             ) : (
-              <ul className="space-y-1.5 flex-1 flex flex-col justify-center">
+              <ul className="space-y-1.5">
                 {c.direct_causes.map((cause, idx) => (
                   <li
                     key={idx}
@@ -1168,52 +1155,38 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
             )}
           </div>
 
-          {/* 우측 5열: 좌측과 동일 톤 · 상단 헤더 기준선 및 하단 X 관행 수직 정렬 */}
+          {/* 우측 5열: 차분한 슬레이트 보조 카드 (관리적 근본 원인 + 하단 X 관행) */}
           <div
-            className="col-span-5 rounded-md border flex flex-col"
-            style={{
-              backgroundColor: reconBgHex,
-              borderColor: reconBorderHex,
-              borderWidth: '1.5px',
-              padding: `${cardPadPx}px`,
-            }}
+            className="col-span-5 rounded-md border border-slate-300 bg-slate-50 flex flex-col justify-between"
+            style={{ padding: `${cardPadPx}px` }}
           >
-            <div
-              className="flex items-center font-extrabold pb-1.5 mb-2 border-b leading-tight"
-              style={{
-                color: reconHeadingHex,
-                borderColor: reconDividerHex,
-                fontSize: `${headerFontPx}px`,
-              }}
-            >
-              <span>관리적 근본 원인</span>
+            <div>
+              <p
+                className="font-extrabold text-slate-800 mb-1.5 leading-tight"
+                style={{ fontSize: `${headerFontPx}px` }}
+              >
+                관리적 근본 원인
+              </p>
+              <ul className="space-y-1.5">
+                {c.root_causes.map((root, idx) => (
+                  <li
+                    key={idx}
+                    className="flex items-start gap-1.5 text-slate-800 keep-all"
+                    style={{ fontSize: `${causeFontPx}px`, lineHeight: tierSpec.bodyLh }}
+                  >
+                    <span className="font-bold text-slate-950 shrink-0">•</span>
+                    <span>{root}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
-
-            <ul className="space-y-1.5">
-              {c.root_causes.map((root, idx) => (
-                <li
-                  key={idx}
-                  className="flex items-start gap-1.5 text-slate-900 keep-all"
-                  style={{ fontSize: `${causeFontPx}px`, lineHeight: tierSpec.bodyLh }}
-                >
-                  <span className="font-extrabold shrink-0" style={{ color: reconBulletHex }}>
-                    •
-                  </span>
-                  <span className="font-medium">{root}</span>
-                </li>
-              ))}
-            </ul>
 
             {!ultraDense && c.ox_comparison[0]?.wrong && (
               <div
-                className="mt-auto pt-2 border-t text-slate-800 leading-snug keep-all"
-                style={{
-                  borderColor: reconDividerHex,
-                  fontSize: `${wrongFontPx}px`,
-                }}
+                className="mt-2 pt-1.5 border-t border-slate-200 text-slate-700 leading-snug keep-all"
+                style={{ fontSize: `${Math.max(9.6, tierSpec.metaPx - 0.2)}px` }}
               >
-                <span className="font-extrabold text-red-800">X 관행:</span>{' '}
-                {c.ox_comparison[0].wrong}
+                <span className="font-bold text-red-800">X 관행:</span> {c.ox_comparison[0].wrong}
               </div>
             )}
           </div>
