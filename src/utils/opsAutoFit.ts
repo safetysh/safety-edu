@@ -17,13 +17,35 @@ import type { PerspectiveMode } from '../types/safety';
  */
 export type OpsScaleTier = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type OpsPadBoost = 0 | 2 | 4 | 6 | 8;
+export type OpsDiagLevel = 0 | 1 | 2 | 3 | 4 | 5;
 
 export interface OpsFitState {
   tier: OpsScaleTier;
   padBoost: OpsPadBoost;
-  /** Predicted residual vertical free space (px) after tier + padBoost selection */
+  /** Independent 4-stage mechanism card typography level (0..5, strict max 15.0px) */
+  diagLevel: OpsDiagLevel;
+  /** Predicted residual vertical free space (px) after tier + diagLevel + padBoost selection */
   freePx: number;
 }
+
+export interface DiagLevelSpec {
+  level: OpsDiagLevel;
+  /** Per-card font sizes [short <= 32u, mid <= 55u, long <= 85u, veryLong > 85u] — STRICT MAX 15.0px */
+  fonts: [number, number, number, number];
+  lineHeight: number;
+  badgePx: number;
+  padY: number;
+  padX: number;
+}
+
+export const DIAG_LEVEL_SPECS: Record<OpsDiagLevel, DiagLevelSpec> = {
+  0: { level: 0, fonts: [11.0, 10.2, 9.5, 8.9], lineHeight: 1.32, badgePx: 9.4, padY: 6, padX: 7 },
+  1: { level: 1, fonts: [12.0, 11.2, 10.3, 9.6], lineHeight: 1.35, badgePx: 9.8, padY: 6, padX: 8 },
+  2: { level: 2, fonts: [12.8, 12.0, 11.0, 10.2], lineHeight: 1.37, badgePx: 10.2, padY: 7, padX: 8 },
+  3: { level: 3, fonts: [13.6, 12.6, 11.6, 10.8], lineHeight: 1.39, badgePx: 10.6, padY: 7, padX: 8 },
+  4: { level: 4, fonts: [14.4, 13.2, 12.1, 11.2], lineHeight: 1.4, badgePx: 11.0, padY: 7, padX: 8 },
+  5: { level: 5, fonts: [15.0, 13.8, 12.6, 11.6], lineHeight: 1.4, badgePx: 11.2, padY: 7, padX: 8 },
+};
 
 export interface OpsTierSpec {
   tier: OpsScaleTier;
@@ -45,13 +67,15 @@ export interface OpsTierSpec {
 
 export const OPS_MAX_TIER: OpsScaleTier = 8;
 export const OPS_MAX_PAD_BOOST: OpsPadBoost = 8;
+export const OPS_MAX_OVERVIEW_PX = 14.0;
+export const OPS_MAX_STAGE_FONT_PX = 15.0;
 
 export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
   0: {
     tier: 0,
     name: 'compact',
     h2Px: 12.6,
-    overviewPx: 12.0,
+    overviewPx: 11.8,
     overviewLh: 1.34,
     bodyPx: 10.6,
     bodyLh: 1.36,
@@ -67,14 +91,14 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
   1: {
     tier: 1,
     name: 'tight',
-    h2Px: 13.3,
-    overviewPx: 12.8,
+    h2Px: 13.2,
+    overviewPx: 12.4,
     overviewLh: 1.38,
     bodyPx: 11.2,
     bodyLh: 1.4,
-    metaPx: 9.9,
+    metaPx: 9.8,
     sloganPx: 14.0,
-    bodyPyPx: 10,
+    bodyPyPx: 9,
     secGapPx: 10,
     subGapPx: 6,
     cardPadPx: 7,
@@ -84,14 +108,14 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
   2: {
     tier: 2,
     name: 'base',
-    h2Px: 13.9,
-    overviewPx: 13.5,
+    h2Px: 13.8,
+    overviewPx: 13.0,
     overviewLh: 1.42,
-    bodyPx: 11.8,
-    bodyLh: 1.43,
-    metaPx: 10.4,
+    bodyPx: 11.7,
+    bodyLh: 1.42,
+    metaPx: 10.2,
     sloganPx: 14.6,
-    bodyPyPx: 11,
+    bodyPyPx: 9,
     secGapPx: 12,
     subGapPx: 7,
     cardPadPx: 8,
@@ -101,104 +125,104 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
   3: {
     tier: 3,
     name: 'comfort',
-    h2Px: 14.5,
-    overviewPx: 14.3,
-    overviewLh: 1.45,
-    bodyPx: 12.4,
-    bodyLh: 1.45,
-    metaPx: 10.9,
+    h2Px: 14.3,
+    overviewPx: 13.4,
+    overviewLh: 1.44,
+    bodyPx: 12.2,
+    bodyLh: 1.44,
+    metaPx: 10.6,
     sloganPx: 15.2,
-    bodyPyPx: 13,
-    secGapPx: 14,
-    subGapPx: 8,
-    cardPadPx: 9,
+    bodyPyPx: 10,
+    secGapPx: 15,
+    subGapPx: 7,
+    cardPadPx: 8,
     rowPyPx: 7,
     tbmCheckColClass: 'w-36',
   },
   4: {
     tier: 4,
     name: 'medium-large',
-    h2Px: 15.1,
-    overviewPx: 15.0,
-    overviewLh: 1.48,
-    bodyPx: 13.0,
-    bodyLh: 1.48,
-    metaPx: 11.4,
+    h2Px: 14.8,
+    overviewPx: 13.7,
+    overviewLh: 1.46,
+    bodyPx: 12.6,
+    bodyLh: 1.46,
+    metaPx: 11.0,
     sloganPx: 15.8,
-    bodyPyPx: 14,
-    secGapPx: 16,
-    subGapPx: 9,
-    cardPadPx: 10,
+    bodyPyPx: 10,
+    secGapPx: 15,
+    subGapPx: 8,
+    cardPadPx: 9,
     rowPyPx: 8,
     tbmCheckColClass: 'w-40',
   },
   5: {
     tier: 5,
     name: 'large',
-    h2Px: 15.7,
-    overviewPx: 15.7,
-    overviewLh: 1.5,
-    bodyPx: 13.6,
-    bodyLh: 1.5,
-    metaPx: 11.8,
-    sloganPx: 16.4,
-    bodyPyPx: 15,
-    secGapPx: 18,
-    subGapPx: 10,
-    cardPadPx: 11,
-    rowPyPx: 9,
+    h2Px: 15.2,
+    overviewPx: 14.0,
+    overviewLh: 1.48,
+    bodyPx: 13.0,
+    bodyLh: 1.48,
+    metaPx: 11.3,
+    sloganPx: 16.2,
+    bodyPyPx: 11,
+    secGapPx: 15,
+    subGapPx: 8,
+    cardPadPx: 9,
+    rowPyPx: 8,
     tbmCheckColClass: 'w-40',
   },
   6: {
     tier: 6,
     name: 'xl-comfort',
-    h2Px: 16.3,
-    overviewPx: 16.4,
-    overviewLh: 1.52,
-    bodyPx: 14.2,
-    bodyLh: 1.52,
-    metaPx: 12.2,
-    sloganPx: 17.0,
-    bodyPyPx: 16,
-    secGapPx: 20,
-    subGapPx: 11,
-    cardPadPx: 12,
-    rowPyPx: 10,
+    h2Px: 15.6,
+    overviewPx: 14.0,
+    overviewLh: 1.5,
+    bodyPx: 13.3,
+    bodyLh: 1.5,
+    metaPx: 11.6,
+    sloganPx: 16.6,
+    bodyPyPx: 11,
+    secGapPx: 16,
+    subGapPx: 9,
+    cardPadPx: 10,
+    rowPyPx: 9,
     tbmCheckColClass: 'w-44',
   },
   7: {
     tier: 7,
     name: 'xlarge',
-    h2Px: 16.9,
-    overviewPx: 17.1,
-    overviewLh: 1.54,
-    bodyPx: 14.9,
-    bodyLh: 1.54,
-    metaPx: 12.6,
-    sloganPx: 17.6,
-    bodyPyPx: 18,
-    secGapPx: 22,
-    subGapPx: 12,
-    cardPadPx: 13,
-    rowPyPx: 11,
+    h2Px: 16.0,
+    overviewPx: 14.0,
+    overviewLh: 1.52,
+    bodyPx: 13.6,
+    bodyLh: 1.52,
+    metaPx: 11.8,
+    sloganPx: 17.0,
+    bodyPyPx: 12,
+    secGapPx: 16,
+    subGapPx: 9,
+    cardPadPx: 10,
+    rowPyPx: 10,
     tbmCheckColClass: 'w-44',
   },
   8: {
     tier: 8,
     name: 'poster',
-    h2Px: 17.4,
-    overviewPx: 17.8,
-    overviewLh: 1.55,
-    bodyPx: 15.5,
-    bodyLh: 1.55,
-    metaPx: 13.0,
-    sloganPx: 18.2,
-    bodyPyPx: 19,
-    secGapPx: 24,
-    subGapPx: 13,
-    cardPadPx: 14,
-    rowPyPx: 12,
-    tbmCheckColClass: 'w-48',
+    h2Px: 16.4,
+    overviewPx: 14.0,
+    overviewLh: 1.52,
+    bodyPx: 13.8,
+    bodyLh: 1.52,
+    metaPx: 12.0,
+    sloganPx: 17.4,
+    bodyPyPx: 12,
+    secGapPx: 18,
+    subGapPx: 10,
+    cardPadPx: 11,
+    rowPyPx: 10,
+    tbmCheckColClass: 'w-44',
   },
 };
 
@@ -207,11 +231,11 @@ export function resolveEffectiveTierSpec(tier: OpsScaleTier, padBoost: OpsPadBoo
   if (padBoost === 0) return base;
   return {
     ...base,
-    bodyPyPx: base.bodyPyPx + padBoost,
-    secGapPx: base.secGapPx + Math.round(padBoost * 1.4),
-    subGapPx: base.subGapPx + Math.round(padBoost * 0.7),
-    cardPadPx: base.cardPadPx + padBoost,
-    rowPyPx: base.rowPyPx + padBoost,
+    bodyPyPx: base.bodyPyPx + Math.round(padBoost * 0.5),
+    secGapPx: base.secGapPx + padBoost,
+    subGapPx: base.subGapPx + Math.round(padBoost * 0.5),
+    cardPadPx: base.cardPadPx + Math.round(padBoost * 0.65),
+    rowPyPx: base.rowPyPx + Math.round(padBoost * 0.75),
   };
 }
 
@@ -241,7 +265,7 @@ export function buildOpsTierCssVars(tier: OpsScaleTier, padBoost: OpsPadBoost = 
  * Windows DirectWrite (`Noto Sans KR` / `Malgun Gothic`) and Linux/macOS font metrics.
  * Counts full-width Hangul/CJK chars as 1.0 unit and ASCII/digits/spaces as 0.56 unit.
  */
-function weightedKoreanLen(text: string): number {
+export function weightedKoreanLen(text: string): number {
   if (!text) return 0;
   let units = 0;
   for (let i = 0; i < text.length; i++) {
@@ -259,13 +283,205 @@ function weightedKoreanLen(text: string): number {
   return units;
 }
 
-function estimateWrappedLines(text: string, boxWidthPx: number, fontPx: number): number {
+function estimateWrappedLines(
+  text: string,
+  boxWidthPx: number,
+  fontPx: number,
+  trackingEm = -0.02
+): number {
   const units = weightedKoreanLen(text.trim());
   if (units <= 0) return 1;
   // Width-aware keep-all efficiency calibrated against 540 real KOSHA cases (Noto Sans KR & Malgun Gothic)
-  const keepAllEff = boxWidthPx >= 440 ? 0.96 : boxWidthPx >= 260 ? 0.93 : 0.88;
-  const unitsPerLine = Math.max(6, (boxWidthPx * keepAllEff) / (fontPx * 0.93));
+  const keepAllEff = boxWidthPx >= 440 ? 0.97 : boxWidthPx >= 260 ? 0.945 : 0.91;
+  const charPitchFactor = Math.max(0.83, 0.915 + trackingEm * 0.85);
+  const unitsPerLine = Math.max(5.5, (boxWidthPx * keepAllEff) / (fontPx * charPitchFactor));
   return Math.max(1, Math.ceil(units / unitsPerLine));
+}
+
+/**
+ * Pure deterministic smart Korean letter-spacing calculator.
+ * Gently tightens tracking (up to `maxTightEm`) when a tiny 2~4 char orphan tail spills onto
+ * a new line, keeping `word-break: keep-all` crisp without breaking mid-word.
+ */
+export function computeSmartTrackingEm(
+  text: string,
+  boxWidthPx: number,
+  fontPx: number,
+  maxTightEm = -0.048
+): string {
+  const trimmed = (text || '').trim();
+  const units = weightedKoreanLen(trimmed);
+  if (units <= 0 || boxWidthPx <= 0 || fontPx <= 0) return '-0.02em';
+
+  const keepAllEff = boxWidthPx >= 440 ? 0.96 : boxWidthPx >= 260 ? 0.935 : 0.89;
+  const baseCap = Math.max(5.5, (boxWidthPx * keepAllEff) / (fontPx * 0.905));
+  const baseLines = Math.ceil(units / baseCap);
+  if (baseLines <= 1) return '-0.02em';
+
+  const remRatio = (units - (baseLines - 1) * baseCap) / baseCap;
+  if (remRatio <= 0.24) {
+    const tightPitch = Math.max(0.83, 0.915 + maxTightEm * 0.9);
+    const tightCap = Math.max(5.5, (boxWidthPx * (keepAllEff + 0.02)) / (fontPx * tightPitch));
+    if (Math.ceil(units / tightCap) < baseLines) {
+      return `${maxTightEm}em`;
+    }
+    return `${Math.max(maxTightEm, -0.04)}em`;
+  }
+  return '-0.02em';
+}
+
+export interface StageCardTypo {
+  fontPx: number;
+  lineHeight: number;
+  letterSpacing: string;
+  badgePx: number;
+  padY: number;
+  padX: number;
+}
+
+/**
+ * Pure per-card typography resolver for the 4-stage mechanism cards.
+ * Adapts font size to each stage's text length while strictly enforcing `<= 15.0px`.
+ */
+export function resolveStageCardTypo(
+  diagLevel: OpsDiagLevel,
+  detail: string,
+  cardInnerTextWidthPx = 164
+): StageCardTypo {
+  const spec = DIAG_LEVEL_SPECS[diagLevel];
+  const units = weightedKoreanLen((detail || '').trim());
+  const rawFont =
+    units <= 32
+      ? spec.fonts[0]
+      : units <= 55
+        ? spec.fonts[1]
+        : units <= 85
+          ? spec.fonts[2]
+          : spec.fonts[3];
+  const fontPx = Math.min(OPS_MAX_STAGE_FONT_PX, rawFont);
+  const letterSpacing = computeSmartTrackingEm(detail, cardInnerTextWidthPx, fontPx, -0.045);
+  return {
+    fontPx,
+    lineHeight: spec.lineHeight,
+    letterSpacing,
+    badgePx: spec.badgePx,
+    padY: spec.padY,
+    padX: spec.padX,
+  };
+}
+
+export interface FittedTextTypo {
+  fontPx: number;
+  letterSpacing: string;
+  estimatedLines: number;
+}
+
+/**
+ * Pure deterministic typography fitter for 2-col (or 1-col) preventive measure cards.
+ * Uses the full reclaimed card width (hover actions floated `absolute`) and pulls near-1-line
+ * or tiny 2->3 line orphan wraps (e.g. `착용`, `관리감독`, `조치`) cleanly onto the previous line.
+ */
+export function computeMeasureCardTypo(
+  text: string,
+  baseFontPx: number,
+  isSingleCol = false
+): FittedTextTypo {
+  const trimmed = (text || '').trim();
+  const units = weightedKoreanLen(trimmed);
+  const boxWidthPx = isSingleCol ? 694 : 319;
+  if (units <= 0) {
+    return { fontPx: baseFontPx, letterSpacing: '-0.02em', estimatedLines: 1 };
+  }
+
+  const baseCap = (boxWidthPx * 0.945) / (baseFontPx * 0.905);
+  if (units <= baseCap) {
+    return { fontPx: baseFontPx, letterSpacing: '-0.02em', estimatedLines: 1 };
+  }
+
+  // Near-1-line orphan pull zone (up to ~26% over base single-line capacity)
+  if (units <= baseCap * 1.26) {
+    const tightCap = (boxWidthPx * 0.955) / (baseFontPx * 0.87);
+    if (units <= tightCap) {
+      return { fontPx: baseFontPx, letterSpacing: '-0.052em', estimatedLines: 1 };
+    }
+    const minNudgedFont = Math.max(10.8, Number((baseFontPx - 1.1).toFixed(1)));
+    const nudgedCap = (boxWidthPx * 0.955) / (minNudgedFont * 0.865);
+    if (units <= nudgedCap) {
+      const exactFont = Math.max(
+        minNudgedFont,
+        Math.min(baseFontPx, Number(((boxWidthPx * 0.94) / (units * 0.875)).toFixed(1)))
+      );
+      return { fontPx: exactFont, letterSpacing: '-0.055em', estimatedLines: 1 };
+    }
+  }
+
+  // Tiny 2->3 line orphan pull zone (e.g. a lone 2~4 char tail like `조치` on line 3)
+  const baseLines = Math.ceil(units / baseCap);
+  if (baseLines === 3) {
+    const remRatio = (units - 2 * baseCap) / baseCap;
+    if (remRatio <= 0.22) {
+      const minNudged = Math.max(10.8, Number((baseFontPx - 0.8).toFixed(1)));
+      const nudgedCap2 = ((boxWidthPx * 0.94) / (minNudged * 0.87)) * 2;
+      if (units <= nudgedCap2) {
+        const exactFont = Math.max(
+          minNudged,
+          Math.min(baseFontPx, Number(((boxWidthPx * 0.935 * 2) / (units * 0.88)).toFixed(1)))
+        );
+        return { fontPx: exactFont, letterSpacing: '-0.054em', estimatedLines: 2 };
+      }
+    }
+  }
+
+  const letterSpacing = computeSmartTrackingEm(trimmed, boxWidthPx, baseFontPx, -0.05);
+  const trackingVal = parseFloat(letterSpacing) || -0.02;
+  return {
+    fontPx: baseFontPx,
+    letterSpacing,
+    estimatedLines: estimateWrappedLines(trimmed, boxWidthPx, baseFontPx, trackingVal),
+  };
+}
+
+/**
+ * Pure deterministic typography fitter for the right-column `X 관행:` row (50:50 layout).
+ * Tightens tracking and gently nudges font size when it pulls the practice onto 1 crisp line.
+ */
+export function computeWrongPracticeTypo(text: string, baseFontPx: number): FittedTextTypo {
+  const trimmed = (text || '').trim();
+  const units = weightedKoreanLen(trimmed);
+  // 50% card (~369px) - border (2) - symmetrical px (20) - "X 관행:" (~44) - gap (4) = ~296px
+  const boxWidthPx = 294;
+  if (units <= 0) {
+    return { fontPx: baseFontPx, letterSpacing: '-0.02em', estimatedLines: 1 };
+  }
+
+  const baseCap = (boxWidthPx * 0.95) / (baseFontPx * 0.915);
+  if (units <= baseCap) {
+    return { fontPx: baseFontPx, letterSpacing: '-0.025em', estimatedLines: 1 };
+  }
+
+  if (units <= baseCap * 1.34) {
+    const tightCap = (boxWidthPx * 0.955) / (baseFontPx * 0.87);
+    if (units <= tightCap) {
+      return { fontPx: baseFontPx, letterSpacing: '-0.052em', estimatedLines: 1 };
+    }
+    const minNudgedFont = Math.max(9.0, Number((baseFontPx - 1.4).toFixed(1)));
+    const nudgedCap = (boxWidthPx * 0.955) / (minNudgedFont * 0.865);
+    if (units <= nudgedCap) {
+      const exactFont = Math.max(
+        minNudgedFont,
+        Math.min(baseFontPx, Number(((boxWidthPx * 0.935) / (units * 0.885)).toFixed(1)))
+      );
+      return { fontPx: exactFont, letterSpacing: '-0.056em', estimatedLines: 1 };
+    }
+  }
+
+  const letterSpacing = computeSmartTrackingEm(trimmed, boxWidthPx, baseFontPx, -0.052);
+  const trackingVal = parseFloat(letterSpacing) || -0.025;
+  return {
+    fontPx: baseFontPx,
+    letterSpacing,
+    estimatedLines: estimateWrappedLines(trimmed, boxWidthPx, baseFontPx, trackingVal),
+  };
 }
 
 export interface DeterministicOpsFitInput {
@@ -306,7 +522,8 @@ export interface DeterministicOpsFitInput {
 function estimateOpsRequiredAndAvailHeight(
   input: DeterministicOpsFitInput,
   tier: OpsScaleTier,
-  padBoost: OpsPadBoost
+  padBoost: OpsPadBoost,
+  diagLevel: OpsDiagLevel
 ): { requiredH: number; innerH: number } {
   const spec = resolveEffectiveTierSpec(tier, padBoost);
   const visualTier: 0 | 1 | 2 | 3 | 4 =
@@ -331,7 +548,7 @@ function estimateOpsRequiredAndAvailHeight(
   const disclaimerH = input.hasDisclaimer ? 34 : 0;
   const sloganLines = estimateWrappedLines(input.sloganText, 468, spec.sloganPx * 1.04);
   const sloganH =
-    (input.showTbmSignTable ? 54 : spacious ? 68 : 60) +
+    (input.showTbmSignTable ? 54 : spacious ? 66 : 60) +
     Math.max(0, sloganLines - 1) * Math.ceil(spec.sloganPx * 1.35) +
     (input.hasBilingualSlogan ? 18 : 0);
   const signH = input.showTbmSignTable ? (input.tbmSignSlots === 4 ? 68 : 96) : 0;
@@ -343,60 +560,33 @@ function estimateOpsRequiredAndAvailHeight(
 
   const secHeadingH = Math.ceil(spec.h2Px * 1.28) + 7;
 
-  // 3. Section 01: Overview + 4-stage Mechanism Diagram
-  const ovFontPx =
+  // 3. Section 01: Overview (strict max 14.0px) + 4-stage Mechanism Diagram (strict max 15.0px)
+  const rawOvFontPx =
     input.overviewTierMode === 'normal'
       ? spec.overviewPx
       : input.overviewTierMode === 'medium'
-        ? Math.max(11.7, Number((spec.overviewPx * 0.92).toFixed(1)))
-        : Math.max(11.2, Number((spec.overviewPx * 0.85).toFixed(1)));
-  const ovLines = estimateWrappedLines(input.overviewText, 656, ovFontPx);
-  const ovCardPadY = visualTier >= 4 ? 12 : visualTier >= 3 ? 10 : ultraDense ? 6 : 8;
+        ? Math.max(11.4, Number((spec.overviewPx * 0.92).toFixed(1)))
+        : Math.max(11.0, Number((spec.overviewPx * 0.85).toFixed(1)));
+  const ovFontPx = Math.min(OPS_MAX_OVERVIEW_PX, rawOvFontPx);
+  const ovTracking = parseFloat(computeSmartTrackingEm(input.overviewText, 658, ovFontPx, -0.04)) || -0.02;
+  const ovLines = estimateWrappedLines(input.overviewText, 658, ovFontPx, ovTracking);
+  const ovCardPadY = ultraDense ? 6 : visualTier >= 3 ? 9 : 8;
   const ovBoxH =
     Math.ceil(ovLines * ovFontPx * spec.overviewLh) +
     ovCardPadY * 2 +
     3 +
     (input.hasOverviewExpandToggle ? 20 : 0);
 
-  const maxDetailText = input.timelineDetails.reduce(
-    (longest, cur) => (weightedKoreanLen(cur) > weightedKoreanLen(longest) ? cur : longest),
-    ''
-  );
-  const dLen = maxDetailText.length;
-  const diagFont =
-    visualTier >= 4
-      ? dLen > 105
-        ? 10.6
-        : dLen > 60
-          ? 11.5
-          : 12.2
-      : visualTier === 3
-        ? dLen > 105
-          ? 10.0
-          : dLen > 60
-            ? 10.9
-            : 11.6
-        : visualTier === 2
-          ? dLen > 105
-            ? 9.5
-            : dLen > 60
-              ? 10.3
-              : 11.0
-          : visualTier === 1
-            ? dLen > 105
-              ? 9.1
-              : dLen > 60
-                ? 9.8
-                : 10.4
-            : dLen > 105
-              ? 8.8
-              : dLen > 55
-                ? 9.3
-                : 9.9;
-  const diagLh = visualTier >= 3 ? 1.44 : 1.38;
-  const diagPad = visualTier >= 3 ? 20 : 14;
-  const diagLines = estimateWrappedLines(maxDetailText, 150, diagFont);
-  const diagramH = Math.ceil(diagLines * diagFont * diagLh) + diagPad + 26;
+  // Per-card tallest height across all 4 mechanism stages (symmetrical compact padding 7px 8px)
+  let diagramH = 62;
+  for (const detail of input.timelineDetails) {
+    const st = resolveStageCardTypo(diagLevel, detail, 162);
+    const trackingVal = parseFloat(st.letterSpacing) || -0.02;
+    const lines = estimateWrappedLines(detail, 162, st.fontPx, trackingVal);
+    const badgeRowH = Math.ceil(st.badgePx * 1.35) + 9;
+    const cardH = Math.ceil(lines * st.fontPx * st.lineHeight) + badgeRowH + st.padY * 2 + 4;
+    if (cardH > diagramH) diagramH = cardH;
+  }
   const sec1H = secHeadingH + spec.subGapPx + ovBoxH + spec.subGapPx + diagramH;
 
   // 4. Section 02: Analysis + Measures
@@ -412,21 +602,27 @@ function estimateOpsRequiredAndAvailHeight(
     compactCausePadY * 2 +
     3;
 
-  // Measures 2-column grid height
+  // Measures 2-column grid height (with reclaimed full width & smart 1-line pull)
   const measureCount = input.measures.length;
+  const isSingleMeasureCol = measureCount === 1;
   const measurePad = measureCount > 4 ? Math.max(6, spec.cardPadPx - 2) : spec.cardPadPx;
   const measureFont =
     measureCount > 4 ? Math.max(9.8, Number((spec.bodyPx * 0.94).toFixed(1))) : spec.bodyPx;
   const measureGridGap = Math.max(6, Math.round(spec.subGapPx * 0.85));
   let measuresGridH = 0;
   for (let i = 0; i < measureCount; i += 2) {
-    const leftText = input.measures[i] ?? '';
+    const leftTypo = computeMeasureCardTypo(input.measures[i] ?? '', measureFont, isSingleMeasureCol);
     const rightText = input.measures[i + 1] ?? '';
-    const leftLines = estimateWrappedLines(leftText, 308, measureFont);
-    const rightLines = rightText ? estimateWrappedLines(rightText, 308, measureFont) : 0;
-    const rowLines = Math.max(leftLines, rightLines, 1);
+    const rightTypo = rightText
+      ? computeMeasureCardTypo(rightText, measureFont, false)
+      : { fontPx: measureFont, estimatedLines: 0 };
+    const rowTextH = Math.max(
+      Math.ceil(leftTypo.estimatedLines * leftTypo.fontPx * spec.bodyLh),
+      Math.ceil(rightTypo.estimatedLines * rightTypo.fontPx * spec.bodyLh),
+      Math.ceil(measureFont * spec.bodyLh)
+    );
     const transExtra = input.hasBilingualMeasures ? 24 : 0;
-    const rowH = Math.ceil(rowLines * measureFont * spec.bodyLh) + measurePad * 2 + 3 + transExtra;
+    const rowH = rowTextH + measurePad * 2 + 3 + transExtra;
     measuresGridH += rowH + (i > 0 ? measureGridGap : 0);
   }
   const measuresLabelH = 21;
@@ -438,8 +634,8 @@ function estimateOpsRequiredAndAvailHeight(
     const oxPadY = Math.max(6, Math.round(spec.cardPadPx * 0.78));
     let oxRowH = 0;
     for (const pair of input.oxComparison) {
-      const wLines = estimateWrappedLines(pair.wrong, 308, oxFont);
-      const rLines = estimateWrappedLines(pair.right, 308, oxFont);
+      const wLines = estimateWrappedLines(pair.wrong, 316, oxFont);
+      const rLines = estimateWrappedLines(pair.right, 316, oxFont);
       const h = Math.ceil((wLines + rLines) * oxFont * spec.bodyLh) + oxPadY * 4 + 4;
       if (h > oxRowH) oxRowH = h;
     }
@@ -454,7 +650,7 @@ function estimateOpsRequiredAndAvailHeight(
       fallbackRulesH;
   } else if (isKytQuiz) {
     const kytPad = Math.max(8, spec.cardPadPx + 2);
-    const qFont = Math.min(15, spec.bodyPx + 0.8);
+    const qFont = Math.min(14.5, spec.bodyPx + 0.6);
     const qLines = estimateWrappedLines(
       `Q. "${input.title}" 유사 작업 시작 전, 반드시 점검해야 할 핵심 안전조치 ${measureCount}가지는?`,
       684,
@@ -468,41 +664,37 @@ function estimateOpsRequiredAndAvailHeight(
     const kytBoxH = kytPad * 2 + 25 + qH + Math.max(6, spec.subGapPx) * 2 + kytInnerH + 11;
     sec2BodyH = compactCauseH + spec.subGapPx + kytBoxH + fallbackRulesH;
   } else {
-    // 'reconstruction': Unified 7:5 2-column deep analysis card for BOTH SIF & general/fatality cases
-    const causeCardPad = Math.max(8, spec.cardPadPx + 1);
+    // 'reconstruction': Symmetrical 50:50 2-column analysis aligned with 2-col measures below
+    const causeCardPad = Math.max(8, spec.cardPadPx);
     const causeFont = Math.max(10.0, Number((spec.bodyPx * 0.96).toFixed(1)));
     const headerRowH = 20;
 
-    // Right column (col-span-5 -> ~264px text width): 관리적 근본 원인 + X 관행 (shared across all sources)
+    // Right 50% col (~345px inner, ~331px after bullet)
     const rootItemsH = input.rootCauses.slice(0, 2).reduce(
       (acc, r) =>
-        acc + Math.ceil(estimateWrappedLines(`• ${r}`, 254, causeFont) * causeFont * spec.bodyLh) + 6,
+        acc + Math.ceil(estimateWrappedLines(r, 326, causeFont) * causeFont * spec.bodyLh) + 6,
       0
     );
-    const wrongFont = Math.max(9.6, Number((spec.metaPx - 0.1).toFixed(1)));
-    const wrongH =
+    const wrongBaseFont = Math.max(9.6, Number((spec.metaPx - 0.1).toFixed(1)));
+    const wrongTypo =
       !ultraDense && input.wrongPractice
-        ? Math.ceil(
-            estimateWrappedLines(`X 관행: ${input.wrongPractice}`, 262, wrongFont) * wrongFont * 1.38
-          ) + 16
-        : 0;
+        ? computeWrongPracticeTypo(input.wrongPractice, wrongBaseFont)
+        : null;
+    const wrongH = wrongTypo
+      ? Math.ceil(wrongTypo.estimatedLines * wrongTypo.fontPx * 1.36) + 16
+      : 0;
     const rightColH = headerRowH + rootItemsH + wrongH + causeCardPad * 2 + 6;
 
+    // Left 50% col (~345px inner; SIF omits process metadata line)
     let leftColH: number;
     if (input.isSif) {
-      // Left 7-col (~386px text width): 고위험작업·상황 (+ 분류) + 재해유발요인 (SIF Precursor)
-      const sitLines = estimateWrappedLines(input.situation ?? '', 382, causeFont);
-      const procFont = Math.max(9.4, spec.metaPx - 0.5);
-      const procH = input.processText
-        ? Math.ceil(estimateWrappedLines(`분류: ${input.processText}`, 382, procFont) * procFont * 1.32) + 4
-        : 0;
-      const facLines = estimateWrappedLines(input.hazardFactor ?? '', 382, causeFont);
+      const sitLines = estimateWrappedLines(input.situation ?? '', 342, causeFont);
+      const facLines = estimateWrappedLines(input.hazardFactor ?? '', 342, causeFont);
       const subLabelH = 16;
       leftColH =
         headerRowH +
         subLabelH +
         Math.ceil(sitLines * causeFont * spec.bodyLh) +
-        procH +
         14 + // internal divider + gap
         subLabelH +
         Math.ceil(facLines * causeFont * spec.bodyLh) +
@@ -511,12 +703,12 @@ function estimateOpsRequiredAndAvailHeight(
     } else {
       const directH = input.directCauses.reduce(
         (acc, d) =>
-          acc + Math.ceil(estimateWrappedLines(d, 358, causeFont) * causeFont * spec.bodyLh) + 6,
+          acc + Math.ceil(estimateWrappedLines(d, 316, causeFont) * causeFont * spec.bodyLh) + 6,
         0
       );
       leftColH = headerRowH + directH + causeCardPad * 2 + 6;
     }
-    const reconTopH = Math.max(108, leftColH, rightColH);
+    const reconTopH = Math.max(104, leftColH, rightColH);
     sec2BodyH =
       reconTopH + spec.subGapPx + measuresLabelH + 6 + measuresGridH + fallbackRulesH;
   }
@@ -554,15 +746,17 @@ function estimateOpsRequiredAndAvailHeight(
       : spec.rowPyPx;
   const tbmHeadPy = visualTier >= 3 ? 7 : tier === 0 ? 5 : 6;
   const tbmHeadH = tbmHeadPy * 2 + Math.ceil(Math.min(12.2, spec.metaPx + 0.6) * 1.38) + 2;
-  const checkColWidth = tier >= 8 ? 192 : tier >= 6 ? 176 : tier >= 4 ? 160 : 144;
-  const tbmTextColW = Math.max(370, 746 - 40 - checkColWidth - 22);
+  const checkColWidth = tier >= 6 ? 176 : tier >= 4 ? 160 : 144;
+  // Reclaimed full TBM text width (hover edit/delete floated absolute)
+  const tbmTextColW = Math.max(410, 746 - 44 - checkColWidth - 16);
   let tbmRowsH = 0;
   for (const item of visibleTbm) {
-    const lines = estimateWrappedLines(item, tbmTextColW, tbmFont);
+    const tracking = parseFloat(computeSmartTrackingEm(item, tbmTextColW, tbmFont, -0.048)) || -0.02;
+    const lines = estimateWrappedLines(item, tbmTextColW, tbmFont, tracking);
     const transH = input.hasBilingualTbm ? 18 : 0;
     tbmRowsH += Math.ceil(lines * tbmFont * spec.bodyLh) + tbmRowPy * 2 + 2 + transH;
   }
-  const inspectorBarH = visualTier >= 3 ? 38 : 31;
+  const inspectorBarH = visualTier >= 3 ? 37 : 31;
   const sec4H =
     secHeadingH +
     Math.max(5, Math.round(spec.subGapPx * 0.78)) +
@@ -578,20 +772,39 @@ function estimateOpsRequiredAndAvailHeight(
 
 /**
  * Pure, 100% deterministic OPS A4 fit solver (< 0.05ms, zero DOM feedback loops).
- * Picks the highest font tier (`T8 -> T0`) that leaves at least 28px of positive safety
- * cushion for Windows DirectWrite / font-metric variance, then absorbs remaining void into
- * `padBoost` (`0 -> 8px`) for generous card breathing and pen-friendly TBM row height.
+ * 1. Picks the highest font tier (`T8 -> T0`) that preserves >= 24px safety cushion (with overview <= 14px).
+ * 2. Independently upgrades the 4-stage mechanism card typography (`diagLevel 0..5`, strict max 15.0px)
+ *    without bloating card height or squeezing main section gaps below 15px.
+ * 3. Absorbs excess vertical void gently into `padBoost` (`0..6px`), leaving balanced breathing
+ *    for `justify-between` main section gaps (`01↔02`, `02↔03`).
  */
 export function computeDeterministicOpsFit(input: DeterministicOpsFitInput): OpsFitState {
-  const SAFETY_CUSHION_PX = 24;
+  const SAFETY_CUSHION_PX = 36;
 
   let chosenTier: OpsScaleTier = 0;
+  let chosenDiag: OpsDiagLevel = 0;
   let baseFreePx = 0;
+
   for (let t = OPS_MAX_TIER; t >= 0; t--) {
     const tier = t as OpsScaleTier;
-    const { requiredH, innerH } = estimateOpsRequiredAndAvailHeight(input, tier, 0);
+    const baselineDiag: OpsDiagLevel =
+      tier === 0 ? 0 : tier <= 2 ? 1 : tier <= 4 ? 2 : 3;
+    const { requiredH, innerH } = estimateOpsRequiredAndAvailHeight(input, tier, 0, baselineDiag);
     if (requiredH <= innerH - SAFETY_CUSHION_PX) {
       chosenTier = tier;
+      chosenDiag = baselineDiag;
+      baseFreePx = Math.max(0, Math.round(innerH - requiredH));
+      break;
+    }
+  }
+
+  // Upgrade 4-stage mechanism cards cleanly up to diagLevel 5 (strict max 15.0px)
+  // while keeping >= 34px Windows DirectWrite safety cushion + >= 15px min section gaps intact
+  for (let d = 5; d >= chosenDiag; d--) {
+    const cand = d as OpsDiagLevel;
+    const { requiredH, innerH } = estimateOpsRequiredAndAvailHeight(input, chosenTier, 0, cand);
+    if (requiredH <= innerH - 34) {
+      chosenDiag = cand;
       baseFreePx = Math.max(0, Math.round(innerH - requiredH));
       break;
     }
@@ -599,11 +812,16 @@ export function computeDeterministicOpsFit(input: DeterministicOpsFitInput): Ops
 
   let chosenPad: OpsPadBoost = 0;
   let finalFreePx = baseFreePx;
-  if (baseFreePx > 48) {
-    const padCandidates: OpsPadBoost[] = [8, 6, 4, 2];
+  if (baseFreePx > 78) {
+    const padCandidates: OpsPadBoost[] = [6, 4, 2];
     for (const p of padCandidates) {
-      const { requiredH, innerH } = estimateOpsRequiredAndAvailHeight(input, chosenTier, p);
-      if (requiredH <= innerH - 24) {
+      const { requiredH, innerH } = estimateOpsRequiredAndAvailHeight(
+        input,
+        chosenTier,
+        p,
+        chosenDiag
+      );
+      if (requiredH <= innerH - 36) {
         chosenPad = p;
         finalFreePx = Math.max(0, Math.round(innerH - requiredH));
         break;
@@ -614,6 +832,7 @@ export function computeDeterministicOpsFit(input: DeterministicOpsFitInput): Ops
   return {
     tier: chosenTier,
     padBoost: chosenPad,
+    diagLevel: chosenDiag,
     freePx: finalFreePx,
   };
 }

@@ -1,5 +1,6 @@
 import React from 'react';
 import { HazardType, SafetyThemeConfig, TimelineStep } from '../types/safety';
+import { OpsDiagLevel, resolveStageCardTypo } from '../utils/opsAutoFit';
 
 interface PictogramProps {
   hazardType: HazardType;
@@ -276,6 +277,7 @@ interface MechanismFlowProps {
   accentHex?: string;
   variant?: 'default' | 'expanded' | 'strip';
   scaleTier?: 0 | 1 | 2 | 3 | 4;
+  diagLevel?: OpsDiagLevel;
 }
 
 function formatTimelineBadge(step: string, label: string): string {
@@ -299,10 +301,15 @@ export const AccidentMechanismDiagram: React.FC<MechanismFlowProps> = ({
   accentHex,
   variant = 'default',
   scaleTier,
+  diagLevel,
 }) => {
   const arrowColor = inkSaver ? '#0F172A' : accentHex || theme.primaryHex;
   const effectiveTier: 0 | 1 | 2 | 3 | 4 =
     scaleTier !== undefined ? scaleTier : compact ? 0 : variant === 'expanded' ? 3 : 2;
+  const resolvedDiagLevel: OpsDiagLevel =
+    diagLevel !== undefined
+      ? diagLevel
+      : (Math.min(4, Math.max(0, effectiveTier)) as OpsDiagLevel);
 
   // Ultra-compact single-row strip used ONLY as extreme-density fallback (Tier 0) — ZERO truncation
   if (variant === 'strip') {
@@ -366,69 +373,22 @@ export const AccidentMechanismDiagram: React.FC<MechanismFlowProps> = ({
     );
   }
 
-  const isExpanded = effectiveTier >= 3 || (variant === 'expanded' && !compact);
-  const cardPadClass =
-    effectiveTier >= 4
-      ? 'p-3 shadow-2xs'
-      : effectiveTier === 3
-        ? 'p-2.5 shadow-2xs'
-        : effectiveTier === 0
-          ? 'p-1.5'
-          : 'p-2';
-  const badgeTextClass =
-    effectiveTier >= 4
-      ? 'text-[10.4px] whitespace-nowrap'
-      : effectiveTier === 3
-        ? 'text-[10.2px] whitespace-nowrap'
-        : effectiveTier === 2
-          ? 'text-[10.0px] whitespace-nowrap'
-          : effectiveTier === 1
-            ? 'text-[9.6px] whitespace-nowrap'
-            : 'text-[9.2px] whitespace-nowrap';
+  const isExpanded = effectiveTier >= 3 || resolvedDiagLevel >= 3 || (variant === 'expanded' && !compact);
 
   return (
-    <div className="w-full keep-all">
-      <div className={`grid grid-cols-4 ${effectiveTier >= 3 ? 'gap-2.5' : 'gap-2'} items-stretch`}>
+    <div className="w-full keep-all" data-ops-diag-level={resolvedDiagLevel}>
+      <div className="grid grid-cols-4 gap-2 items-stretch">
         {timeline.map((stage, idx) => {
           const isFinal = idx === timeline.length - 1;
           const badgeTitle = formatTimelineBadge(stage.step, stage.label);
-          const detailLen = (stage.detail || '').length;
-
-          const textClass =
-            effectiveTier >= 4
-              ? detailLen > 105
-                ? 'text-[10.6px] leading-[1.38]'
-                : detailLen > 60
-                  ? 'text-[11.5px] leading-[1.42]'
-                  : 'text-[12.2px] leading-[1.45]'
-              : effectiveTier === 3
-                ? detailLen > 105
-                  ? 'text-[10.0px] leading-[1.36]'
-                  : detailLen > 60
-                    ? 'text-[10.9px] leading-[1.4]'
-                    : 'text-[11.6px] leading-[1.42]'
-                : effectiveTier === 2
-                  ? detailLen > 105
-                    ? 'text-[9.5px] leading-[1.34]'
-                    : detailLen > 60
-                      ? 'text-[10.3px] leading-[1.38]'
-                      : 'text-[11.0px] leading-[1.4]'
-                  : effectiveTier === 1
-                    ? detailLen > 105
-                      ? 'text-[9.1px] leading-snug'
-                      : detailLen > 60
-                        ? 'text-[9.8px] leading-snug'
-                        : 'text-[10.4px] leading-snug'
-                    : detailLen > 105
-                      ? 'text-[8.8px] leading-tight'
-                      : detailLen > 55
-                        ? 'text-[9.3px] leading-tight'
-                        : 'text-[9.9px] leading-snug';
+          const stageTypo = resolveStageCardTypo(resolvedDiagLevel, stage.detail || '', 162);
 
           return (
             <div key={`${stage.step}-${idx}`} className="relative flex items-stretch">
               <div
-                className={`flex-1 flex flex-col justify-start rounded-md border ${cardPadClass}`}
+                className={`flex-1 flex flex-col justify-start rounded-md border ${
+                  isExpanded ? 'shadow-2xs' : ''
+                }`}
                 style={{
                   backgroundColor: inkSaver
                     ? '#FFFFFF'
@@ -445,21 +405,24 @@ export const AccidentMechanismDiagram: React.FC<MechanismFlowProps> = ({
                         ? '#94A3B8'
                         : '#CBD5E1',
                   borderWidth: (inkSaver && isFinal) || isExpanded ? '1.5px' : '1px',
+                  padding: `${stageTypo.padY}px ${stageTypo.padX}px`,
                 }}
               >
-                <div className={`flex items-center justify-between gap-1 ${effectiveTier >= 3 ? 'mb-1.5' : 'mb-1'}`}>
+                <div className="flex items-center justify-between gap-1 mb-1">
                   <span
-                    className={`font-bold px-1.5 py-0.5 rounded-sm leading-tight ${badgeTextClass}`}
+                    className="font-bold px-1.5 py-0.5 rounded-sm leading-tight whitespace-nowrap tracking-[-0.02em]"
                     style={
                       inkSaver
                         ? {
                             backgroundColor: isFinal ? '#E2E8F0' : '#F1F5F9',
                             color: '#0F172A',
                             border: '1px solid #334155',
+                            fontSize: `${stageTypo.badgePx}px`,
                           }
                         : {
                             backgroundColor: isFinal ? '#047857' : '#1E293B',
                             color: '#FFFFFF',
+                            fontSize: `${stageTypo.badgePx}px`,
                           }
                     }
                   >
@@ -485,16 +448,24 @@ export const AccidentMechanismDiagram: React.FC<MechanismFlowProps> = ({
                   )}
                   {isFinal && (
                     <span
-                      className={`${effectiveTier >= 3 ? 'text-[9.8px]' : 'text-[9px]'} font-extrabold leading-none shrink-0 whitespace-nowrap ${
+                      className={`font-extrabold leading-none shrink-0 whitespace-nowrap tracking-[-0.02em] ${
                         inkSaver ? 'text-slate-900' : 'text-emerald-800'
                       }`}
+                      style={{ fontSize: `${Math.max(9.0, Number((stageTypo.badgePx - 0.8).toFixed(1)))}px` }}
                     >
                       예방 핵심
                     </span>
                   )}
                 </div>
 
-                <p className={`text-slate-900 font-medium keep-all ${textClass}`}>
+                <p
+                  className="text-slate-900 font-semibold keep-all"
+                  style={{
+                    fontSize: `${stageTypo.fontPx}px`,
+                    lineHeight: stageTypo.lineHeight,
+                    letterSpacing: stageTypo.letterSpacing,
+                  }}
+                >
                   {stage.detail}
                 </p>
               </div>

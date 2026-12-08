@@ -51,6 +51,10 @@ import {
 import {
   buildOpsTierCssVars,
   computeDeterministicOpsFit,
+  computeMeasureCardTypo,
+  computeSmartTrackingEm,
+  computeWrongPracticeTypo,
+  OPS_MAX_OVERVIEW_PX,
   resolveEffectiveTierSpec,
 } from '../utils/opsAutoFit';
 
@@ -143,7 +147,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
   // 100% pure deterministic content-budget solver (0ms flicker, zero DOM/font feedback loops)
   const fitState = useMemo(() => {
     if (allowWebAutoHeight) {
-      return { tier: 3 as const, padBoost: 0 as const, freePx: 0 };
+      return { tier: 3 as const, padBoost: 0 as const, diagLevel: 3 as const, freePx: 0 };
     }
     const crossSummaryText = relatedCase
       ? formatCrossProcessSummaryVerbatim(relatedCase).text
@@ -214,28 +218,24 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
 
   const scaleTier = fitState.tier;
   const padBoost = fitState.padBoost;
+  const diagLevel = fitState.diagLevel;
   const visualTier: 0 | 1 | 2 | 3 | 4 =
     scaleTier === 0 ? 0 : scaleTier <= 2 ? 1 : scaleTier <= 4 ? 2 : scaleTier <= 6 ? 3 : 4;
   const tierSpec = resolveEffectiveTierSpec(scaleTier, padBoost);
   const tierCssVars = buildOpsTierCssVars(scaleTier, padBoost);
   const ultraDense = scaleTier === 0;
-  const dense = scaleTier <= 2;
   const spacious = scaleTier >= 5;
 
-  // Editorial balanced spacing: prevent giant white chasms (> 42px) between sections on short cases
+  // Editorial balanced spacing: always distribute remaining vertical height cleanly into 01↔02 and 02↔03
+  // main section gaps (zero empty void below TBM) while capping outer top/bottom padding compactly.
   const convergedFreePx = fitState.freePx;
-  const activeSectionCount = hasCrossProcess ? 4 : 3;
-  const activeGapCount = Math.max(1, activeSectionCount - 1);
-  const useJustifyBetween = !allowWebAutoHeight && convergedFreePx <= 96;
-  const extraGapPerSlot = useJustifyBetween
-    ? 0
-    : Math.min(18, Math.floor(convergedFreePx / (activeGapCount + 2)));
-  const resolvedSecGapPx = Math.min(42, tierSpec.secGapPx + extraGapPerSlot);
-  const residualAfterGap = Math.max(0, convergedFreePx - extraGapPerSlot * activeGapCount);
-  const extraPadYPx = useJustifyBetween
-    ? 0
-    : Math.min(20, Math.floor(residualAfterGap / 3));
-  const resolvedBodyPyPx = tierSpec.bodyPyPx + extraPadYPx;
+  const useJustifyBetween = !allowWebAutoHeight;
+  const resolvedSecGapPx = tierSpec.secGapPx;
+  const extraOuterPy =
+    useJustifyBetween && convergedFreePx > 96
+      ? Math.min(8, Math.floor((convergedFreePx - 96) / 4))
+      : 0;
+  const resolvedBodyPyPx = tierSpec.bodyPyPx + extraOuterPy;
 
   // Source-driven 1-second visual recognition colors (or monochrome ink-saver)
   const accentHex = inkSaver
@@ -264,12 +264,13 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
         ? 'hazard-stripe-amber'
         : theme.stripeClass;
 
-  const overviewFontPx =
+  const rawOverviewFontPx =
     overviewFit.tierLabel === '10.5pt'
       ? tierSpec.overviewPx
       : overviewFit.tierLabel === '9.5pt'
-        ? Math.max(11.7, Number((tierSpec.overviewPx * 0.92).toFixed(1)))
-        : Math.max(11.2, Number((tierSpec.overviewPx * 0.85).toFixed(1)));
+        ? Math.max(11.4, Number((tierSpec.overviewPx * 0.92).toFixed(1)))
+        : Math.max(11.0, Number((tierSpec.overviewPx * 0.85).toFixed(1)));
+  const overviewFontPx = Math.min(OPS_MAX_OVERVIEW_PX, rawOverviewFontPx);
 
   const isOfficialKosha = isOfficialKoshaApiCase(c);
   const hasOfficialMeasures = hasOfficialKoshaMeasures(c);
@@ -383,10 +384,10 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
         </div>
       </div>
 
-      {/* Verbatim Factual Overview — Auto-Fit Typography, ZERO line-clamp */}
+      {/* Verbatim Factual Overview — Auto-Fit Typography (strict max 14px), ZERO line-clamp */}
       <div
-        className={`rounded-md border ${
-          visualTier >= 4 ? 'px-4 py-3' : visualTier >= 3 ? 'px-3.5 py-2.5' : ultraDense ? 'px-3 py-1.5' : 'px-3 py-2'
+        className={`rounded-md border px-3 ${
+          ultraDense ? 'py-1.5' : visualTier >= 3 ? 'py-2.5' : 'py-2'
         }`}
         style={{
           backgroundColor: inkSaver ? '#FFFFFF' : sourceBrand.softBgHex,
@@ -419,6 +420,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
               style={{
                 fontSize: `${overviewFontPx}px`,
                 lineHeight: tierSpec.overviewLh,
+                letterSpacing: computeSmartTrackingEm(overviewFit.displayText, 658, overviewFontPx, -0.04),
               }}
             >
               {overviewFit.displayText}
@@ -460,6 +462,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
         inkSaver={inkSaver}
         accentHex={accentHex}
         scaleTier={visualTier}
+        diagLevel={diagLevel}
         variant={isReconstruction || visualTier >= 3 ? 'expanded' : 'default'}
       />
     </section>
@@ -550,7 +553,9 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
       );
     };
 
-    const mCols = c.preventive_measures.length === 1 ? 'grid-cols-1' : 'grid-cols-2';
+    const isSingleMeasureCol = c.preventive_measures.length === 1;
+    const mCols = isSingleMeasureCol ? 'grid-cols-1' : 'grid-cols-2';
+    const measuresGridGapPx = Math.max(6, Math.round(tierSpec.subGapPx * 0.85));
 
     const renderEditableMeasuresCards = (compactCards = false) => {
       const cardPad = compactCards
@@ -565,21 +570,22 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
       return (
         <div
           className={`grid ${mCols}`}
-          style={{ gap: `${Math.max(6, Math.round(tierSpec.subGapPx * 0.85))}px` }}
+          style={{ gap: `${measuresGridGapPx}px` }}
         >
           {c.preventive_measures.map((measure, idx) => {
             const isEditingThis = canInlineEdit && !isMobileViewport && editingMeasureIdx === idx;
+            const mTypo = computeMeasureCardTypo(measure, measureFontPx, isSingleMeasureCol);
             return (
               <div
                 key={idx}
-                className={`group relative flex items-start gap-2.5 rounded-md border bg-white ${
+                className={`group relative flex items-start gap-2 rounded-md border bg-white ${
                   isMeasuresEdited
                     ? inkSaver
                       ? 'border-slate-700'
                       : 'border-amber-300'
                     : 'border-slate-300'
                 }`}
-                style={{ padding: `${cardPad}px` }}
+                style={{ padding: `${cardPad}px 10px` }}
               >
                 <span
                   className={`shrink-0 ${numSizeClass} rounded-sm text-white font-bold flex items-center justify-center mt-0.5 tabular-nums`}
@@ -616,13 +622,14 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                         }
                       }}
                       title={canInlineEdit ? '클릭하여 현장 여건에 맞게 수정·요약' : undefined}
-                      className={canInlineEdit ? 'cursor-text hover:bg-slate-50 rounded -mx-0.5 px-0.5' : ''}
+                      className={canInlineEdit ? 'cursor-text hover:bg-slate-50 rounded' : ''}
                     >
                       <p
                         className="font-semibold text-slate-950"
                         style={{
-                          fontSize: `${measureFontPx}px`,
+                          fontSize: `${mTypo.fontPx}px`,
                           lineHeight: tierSpec.bodyLh,
+                          letterSpacing: mTypo.letterSpacing,
                         }}
                       >
                         {measure}
@@ -648,7 +655,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                 {canInlineEdit && !isEditingThis && (
                   <div
                     data-export-hide="true"
-                    className="no-print opacity-0 group-hover:opacity-100 flex items-center gap-0.5 shrink-0 transition-opacity"
+                    className="no-print absolute top-1 right-1 z-10 opacity-0 group-hover:opacity-100 flex items-center gap-0.5 bg-white/95 rounded px-0.5 shadow-xs transition-opacity"
                   >
                     <button
                       type="button"
@@ -1005,9 +1012,9 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
         );
       }
 
-      // 3) 사고 재구성형 (통합 2열 7:5 심층 원인 분석 프레임 — 좌측 강조 원문 고정 + 우측 슬레이트 관리적 근본 원인)
+      // 3) 사고 재구성형 (좌우 대칭 50:50 심층 원인 분석 프레임 — 하단 2열 안전조치 카드와 중심축 0px 정렬)
       const causeFontPx = Math.max(10.0, Number((tierSpec.bodyPx * 0.96).toFixed(1)));
-      const cardPadPx = Math.max(8, tierSpec.cardPadPx + 1);
+      const cardPadPx = Math.max(8, tierSpec.cardPadPx);
       const headerFontPx = Math.min(12.2, tierSpec.metaPx + 0.5);
       const subLabelFontPx = Math.max(9.6, Number((tierSpec.metaPx - 0.1).toFixed(1)));
 
@@ -1037,17 +1044,28 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
       const factorSegments = isSif
         ? splitSifBracketHighlights(c.hazard_factor || c.direct_causes[0])
         : [];
+      const wrongPracticeText = c.ox_comparison[0]?.wrong ?? '';
+      const wrongPracticeTypo =
+        !ultraDense && wrongPracticeText
+          ? computeWrongPracticeTypo(
+              wrongPracticeText,
+              Math.max(9.6, Number((tierSpec.metaPx - 0.1).toFixed(1)))
+            )
+          : null;
 
       return (
-        <div className="grid grid-cols-12 gap-2.5 items-stretch">
-          {/* 좌측 7열: 출처별 공단 공식 원문 고정 (Read-Only 강조 카드) */}
+        <div
+          className="grid grid-cols-2 items-stretch"
+          style={{ gap: `${measuresGridGapPx}px` }}
+        >
+          {/* 좌측 50%: 출처별 공단 공식 원문 고정 (Read-Only 강조 카드) */}
           <div
-            className="col-span-7 rounded-md border flex flex-col"
+            className="rounded-md border flex flex-col"
             style={{
               backgroundColor: leftBgHex,
               borderColor: leftBorderHex,
               borderWidth: '1.5px',
-              padding: `${cardPadPx}px`,
+              padding: `${cardPadPx}px 10px`,
             }}
           >
             <p
@@ -1085,18 +1103,19 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                   </p>
                   <p
                     className="font-bold text-slate-950 keep-all"
-                    style={{ fontSize: `${causeFontPx}px`, lineHeight: tierSpec.bodyLh }}
+                    style={{
+                      fontSize: `${causeFontPx}px`,
+                      lineHeight: tierSpec.bodyLh,
+                      letterSpacing: computeSmartTrackingEm(
+                        c.high_risk_work || c.work_type,
+                        342,
+                        causeFontPx,
+                        -0.045
+                      ),
+                    }}
                   >
                     {c.high_risk_work || c.work_type}
                   </p>
-                  {c.process && (
-                    <p
-                      className="text-slate-600 mt-0.5 leading-snug keep-all"
-                      style={{ fontSize: `${Math.max(9.4, tierSpec.metaPx - 0.5)}px` }}
-                    >
-                      분류: {c.process}
-                    </p>
-                  )}
                 </div>
 
                 <div
@@ -1111,7 +1130,16 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                   </p>
                   <p
                     className="font-medium text-slate-900 keep-all"
-                    style={{ fontSize: `${causeFontPx}px`, lineHeight: tierSpec.bodyLh }}
+                    style={{
+                      fontSize: `${causeFontPx}px`,
+                      lineHeight: tierSpec.bodyLh,
+                      letterSpacing: computeSmartTrackingEm(
+                        c.hazard_factor || c.direct_causes[0] || '',
+                        342,
+                        causeFontPx,
+                        -0.045
+                      ),
+                    }}
                   >
                     {factorSegments.map((seg, i) =>
                       seg.emphasized ? (
@@ -1138,7 +1166,11 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                   <li
                     key={idx}
                     className="flex items-start gap-2 text-slate-900 keep-all"
-                    style={{ fontSize: `${causeFontPx}px`, lineHeight: tierSpec.bodyLh }}
+                    style={{
+                      fontSize: `${causeFontPx}px`,
+                      lineHeight: tierSpec.bodyLh,
+                      letterSpacing: computeSmartTrackingEm(cause, 316, causeFontPx, -0.045),
+                    }}
                   >
                     <span
                       className={`shrink-0 ${
@@ -1155,10 +1187,10 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
             )}
           </div>
 
-          {/* 우측 5열: 차분한 슬레이트 보조 카드 (관리적 근본 원인 + 하단 X 관행) */}
+          {/* 우측 50%: 차분한 슬레이트 보조 카드 (관리적 근본 원인 + 하단 X 관행) */}
           <div
-            className="col-span-5 rounded-md border border-slate-300 bg-slate-50 flex flex-col justify-between"
-            style={{ padding: `${cardPadPx}px` }}
+            className="rounded-md border border-slate-300 bg-slate-50 flex flex-col justify-between"
+            style={{ padding: `${cardPadPx}px 10px` }}
           >
             <div>
               <p
@@ -1172,7 +1204,11 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                   <li
                     key={idx}
                     className="flex items-start gap-1.5 text-slate-800 keep-all"
-                    style={{ fontSize: `${causeFontPx}px`, lineHeight: tierSpec.bodyLh }}
+                    style={{
+                      fontSize: `${causeFontPx}px`,
+                      lineHeight: tierSpec.bodyLh,
+                      letterSpacing: computeSmartTrackingEm(root, 326, causeFontPx, -0.045),
+                    }}
                   >
                     <span className="font-bold text-slate-950 shrink-0">•</span>
                     <span>{root}</span>
@@ -1181,12 +1217,16 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
               </ul>
             </div>
 
-            {!ultraDense && c.ox_comparison[0]?.wrong && (
+            {wrongPracticeTypo && (
               <div
-                className="mt-2 pt-1.5 border-t border-slate-200 text-slate-700 leading-snug keep-all"
-                style={{ fontSize: `${Math.max(9.6, tierSpec.metaPx - 0.2)}px` }}
+                className="mt-2 pt-1.5 border-t border-slate-200 flex items-start gap-1 text-slate-700 leading-snug keep-all"
+                style={{
+                  fontSize: `${wrongPracticeTypo.fontPx}px`,
+                  letterSpacing: wrongPracticeTypo.letterSpacing,
+                }}
               >
-                <span className="font-bold text-red-800">X 관행:</span> {c.ox_comparison[0].wrong}
+                <span className="font-bold text-red-800 shrink-0 whitespace-nowrap">X 관행:</span>
+                <span className="min-w-0 flex-1">{wrongPracticeText}</span>
               </div>
             )}
           </div>
@@ -1580,8 +1620,8 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                           style={{ fontSize: `${tbmFontPx}px` }}
                         />
                       ) : (
-                        <div className="flex items-center justify-between gap-1.5">
-                          <div className="min-w-0 flex-1">
+                        <div className="relative">
+                          <div className="min-w-0">
                             <span
                               onClick={() => {
                                 if (!canInlineEdit) return;
@@ -1593,6 +1633,14 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                               }}
                               title={canInlineEdit ? '클릭하여 점검항목 수정' : undefined}
                               className={canInlineEdit ? 'cursor-text hover:underline decoration-dotted' : ''}
+                              style={{
+                                letterSpacing: computeSmartTrackingEm(
+                                  item,
+                                  Math.max(410, 746 - 44 - (scaleTier >= 6 ? 176 : scaleTier >= 4 ? 160 : 144) - 16),
+                                  tbmFontPx,
+                                  -0.048
+                                ),
+                              }}
                             >
                               {item}
                             </span>
@@ -1611,7 +1659,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                           {canInlineEdit && (
                             <span
                               data-export-hide="true"
-                              className="no-print opacity-0 group-hover:opacity-100 inline-flex items-center gap-0.5 shrink-0"
+                              className="no-print absolute top-1/2 -translate-y-1/2 right-0 z-10 opacity-0 group-hover:opacity-100 inline-flex items-center gap-0.5 bg-white/95 rounded px-0.5 shadow-xs transition-opacity"
                             >
                               <button
                                 type="button"
@@ -1680,6 +1728,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
       ref={sheetRef}
       data-ops-scale-tier={scaleTier}
       data-ops-pad-boost={padBoost}
+      data-ops-diag-level={diagLevel}
       style={tierCssVars}
       className={`ops-print-page ops-sheet-shadow bg-white text-slate-900 w-[794px] ${
         allowWebAutoHeight ? 'min-h-[1123px] h-auto' : 'h-[1123px] overflow-hidden'
