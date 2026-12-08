@@ -20,6 +20,23 @@ export function stripStrayHtmlTags(rawText: string): string {
   return (rawText || '').replace(STRAY_HTML_TAG_RE, '').trim();
 }
 
+const ATTACHMENT_NOTICE_RE =
+  /\s*(?:[※*＊☞·\-–—]\s*)?(?:(?:자세한|상세한|상세|세부|기타|관련)\s*내용(?:은|을)?\s*(?:보시려면\s*)?)?(?:아래\s*)?첨부\s*파일(?:을|를)?\s*(?:참조|참고|확인)\s*(?:하[시사]기\s*바랍니다|하세요|바랍니다)?[.,]*/g;
+const PAREN_ATTACHMENT_RE = /\s*\(\s*첨부\s*파일\s*\)/g;
+
+/**
+ * Hides KOSHA board boilerplate notices referring to unavailable attachments
+ * (e.g. `※ 자세한 내용은 첨부파일을 참조하시기 바랍니다.`, `＊상세내용은 첨부파일을 참조하세요`,
+ * `- 자세한 내용은 첨부파일 참조`) inside 1~4단계 mechanism cards.
+ */
+export function stripAttachmentNotice(rawText: string): string {
+  return (rawText || '')
+    .replace(ATTACHMENT_NOTICE_RE, ' ')
+    .replace(PAREN_ATTACHMENT_RE, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 /**
  * Splits Korean text strictly at sentence boundaries (e.g., '.', '다.', '임.', '됨.', '사망')
  * without modifying or summarizing a single character of the original sentence.

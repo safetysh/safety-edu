@@ -1,6 +1,7 @@
 import React from 'react';
 import { HazardType, SafetyThemeConfig, TimelineStep } from '../types/safety';
 import { OpsDiagLevel, resolveStageCardTypo } from '../utils/opsAutoFit';
+import { stripAttachmentNotice } from '../utils/textFit';
 
 interface PictogramProps {
   hazardType: HazardType;
@@ -362,7 +363,7 @@ export const AccidentMechanismDiagram: React.FC<MechanismFlowProps> = ({
                     )}
                   </div>
                   <p className={`font-medium text-slate-900 keep-all ${stripTextClass}`}>
-                    {stage.detail}
+                    {stripAttachmentNotice(stage.detail) || stage.detail}
                   </p>
                 </div>
               </div>
@@ -381,7 +382,8 @@ export const AccidentMechanismDiagram: React.FC<MechanismFlowProps> = ({
         {timeline.map((stage, idx) => {
           const isFinal = idx === timeline.length - 1;
           const badgeTitle = formatTimelineBadge(stage.step, stage.label);
-          const stageTypo = resolveStageCardTypo(resolvedDiagLevel, stage.detail || '', 162);
+          const cleanDetail = stripAttachmentNotice(stage.detail || '') || stage.detail || '';
+          const stageTypo = resolveStageCardTypo(resolvedDiagLevel, cleanDetail, 162);
 
           return (
             <div key={`${stage.step}-${idx}`} className="relative flex items-stretch">
@@ -466,7 +468,7 @@ export const AccidentMechanismDiagram: React.FC<MechanismFlowProps> = ({
                     letterSpacing: stageTypo.letterSpacing,
                   }}
                 >
-                  {stage.detail}
+                  {cleanDetail}
                 </p>
               </div>
             </div>

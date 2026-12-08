@@ -23,7 +23,7 @@ import {
   hasActiveTaxonomyFilter,
   matchesTaxonomyFilter,
 } from '../data/taxonomyDict';
-import { isStandardModelCase } from '../utils/textFit';
+import { isStandardModelCase, stripAttachmentNotice } from '../utils/textFit';
 
 export interface GenerationHistoryState {
   version: number;
@@ -2157,21 +2157,26 @@ export function parseCasesData(
       ? lookupDictString(entry.hw) || pickString(entry.high_risk_work, undefined, '')
       : pickString(entry.high_risk_work, undefined, '');
 
+    const overviewForTimeline = stripAttachmentNotice(overviewVerbatim) || overviewVerbatim;
     let summary_3lines: [string, string, string];
     if (entrySummaryRaw.length >= 3) {
-      summary_3lines = [entrySummaryRaw[0], entrySummaryRaw[1], entrySummaryRaw[2]];
+      summary_3lines = [
+        stripAttachmentNotice(entrySummaryRaw[0]) || entrySummaryRaw[0],
+        stripAttachmentNotice(entrySummaryRaw[1]) || entrySummaryRaw[1],
+        stripAttachmentNotice(entrySummaryRaw[2]) || `${hazardType} 중대재해 발생`,
+      ];
     } else if (sourceType === 'SIF' && overviewVerbatim) {
       summary_3lines = [
-        overviewVerbatim,
+        overviewForTimeline,
         highRiskWorkVal || `기인물: ${equipmentVal}`,
         hazardFactorVal || `${hazardType} 사망·중대재해 위험`,
       ];
     } else {
-      const fallback3 = splitVerbatimClausesFast(overviewVerbatim, title, workType);
+      const fallback3 = splitVerbatimClausesFast(overviewForTimeline, title, workType);
       summary_3lines = [
-        entrySummaryRaw[0] || fallback3[0],
-        entrySummaryRaw[1] || fallback3[1],
-        entrySummaryRaw[2] || fallback3[2],
+        stripAttachmentNotice(entrySummaryRaw[0] || '') || fallback3[0],
+        stripAttachmentNotice(entrySummaryRaw[1] || '') || fallback3[1],
+        stripAttachmentNotice(entrySummaryRaw[2] || '') || fallback3[2],
       ];
     }
 
@@ -2364,6 +2369,16 @@ export function parseCasesData(
         { step: '4단계', label: '골든타임 예방', detail: preventive_measures[0] },
       ];
     }
+
+    timeline = [
+      { ...timeline[0], detail: stripAttachmentNotice(timeline[0].detail) || timeline[0].detail },
+      { ...timeline[1], detail: stripAttachmentNotice(timeline[1].detail) || timeline[1].detail },
+      {
+        ...timeline[2],
+        detail: stripAttachmentNotice(timeline[2].detail) || `${hazardType} 중대재해 발생`,
+      },
+      { ...timeline[3], detail: stripAttachmentNotice(timeline[3].detail) || timeline[3].detail },
+    ];
 
     const ox_comparison: [OXComparisonPair, OXComparisonPair] =
       Array.isArray(entry.ox_comparison) && entry.ox_comparison.length > 0
