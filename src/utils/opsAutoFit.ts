@@ -22,7 +22,7 @@ export type OpsDiagLevel = 0 | 1 | 2 | 3 | 4 | 5;
 export interface OpsFitState {
   tier: OpsScaleTier;
   padBoost: OpsPadBoost;
-  /** Independent 4-stage mechanism card typography level (0..5, strict max 15.0px) */
+  /** Independent 4-stage mechanism card typography level (0..5, strict max 14.0px) */
   diagLevel: OpsDiagLevel;
   /** Predicted residual vertical free space (px) after tier + diagLevel + padBoost selection */
   freePx: number;
@@ -30,7 +30,7 @@ export interface OpsFitState {
 
 export interface DiagLevelSpec {
   level: OpsDiagLevel;
-  /** Per-card font sizes [short <= 32u, mid <= 55u, long <= 85u, veryLong > 85u] — STRICT MAX 15.0px */
+  /** Per-card font sizes [short <= 32u, mid <= 55u, long <= 85u, veryLong > 85u] — STRICT MAX 14.0px */
   fonts: [number, number, number, number];
   lineHeight: number;
   badgePx: number;
@@ -39,12 +39,12 @@ export interface DiagLevelSpec {
 }
 
 export const DIAG_LEVEL_SPECS: Record<OpsDiagLevel, DiagLevelSpec> = {
-  0: { level: 0, fonts: [11.0, 10.2, 9.5, 8.9], lineHeight: 1.32, badgePx: 9.4, padY: 6, padX: 7 },
-  1: { level: 1, fonts: [12.0, 11.2, 10.3, 9.6], lineHeight: 1.35, badgePx: 9.8, padY: 6, padX: 8 },
-  2: { level: 2, fonts: [12.8, 12.0, 11.0, 10.2], lineHeight: 1.37, badgePx: 10.2, padY: 7, padX: 8 },
-  3: { level: 3, fonts: [13.6, 12.6, 11.6, 10.8], lineHeight: 1.39, badgePx: 10.6, padY: 7, padX: 8 },
-  4: { level: 4, fonts: [14.4, 13.2, 12.1, 11.2], lineHeight: 1.4, badgePx: 11.0, padY: 7, padX: 8 },
-  5: { level: 5, fonts: [15.0, 13.8, 12.6, 11.6], lineHeight: 1.4, badgePx: 11.2, padY: 7, padX: 8 },
+  0: { level: 0, fonts: [10.8, 10.0, 9.3, 8.8], lineHeight: 1.32, badgePx: 9.4, padY: 6, padX: 7 },
+  1: { level: 1, fonts: [11.6, 10.8, 10.0, 9.4], lineHeight: 1.35, badgePx: 9.8, padY: 6, padX: 8 },
+  2: { level: 2, fonts: [12.2, 11.4, 10.6, 9.9], lineHeight: 1.37, badgePx: 10.2, padY: 7, padX: 8 },
+  3: { level: 3, fonts: [12.8, 12.0, 11.2, 10.4], lineHeight: 1.38, badgePx: 10.5, padY: 7, padX: 8 },
+  4: { level: 4, fonts: [13.4, 12.5, 11.6, 10.8], lineHeight: 1.4, badgePx: 10.8, padY: 7, padX: 8 },
+  5: { level: 5, fonts: [14.0, 13.0, 12.1, 11.2], lineHeight: 1.4, badgePx: 11.0, padY: 7, padX: 8 },
 };
 
 export interface OpsTierSpec {
@@ -67,15 +67,15 @@ export interface OpsTierSpec {
 
 export const OPS_MAX_TIER: OpsScaleTier = 8;
 export const OPS_MAX_PAD_BOOST: OpsPadBoost = 8;
-export const OPS_MAX_OVERVIEW_PX = 14.0;
-export const OPS_MAX_STAGE_FONT_PX = 15.0;
+export const OPS_MAX_OVERVIEW_PX = 15.0;
+export const OPS_MAX_STAGE_FONT_PX = 14.0;
 
 export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
   0: {
     tier: 0,
     name: 'compact',
     h2Px: 12.6,
-    overviewPx: 11.8,
+    overviewPx: 12.0,
     overviewLh: 1.34,
     bodyPx: 10.6,
     bodyLh: 1.36,
@@ -92,7 +92,7 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
     tier: 1,
     name: 'tight',
     h2Px: 13.2,
-    overviewPx: 12.4,
+    overviewPx: 12.6,
     overviewLh: 1.38,
     bodyPx: 11.2,
     bodyLh: 1.4,
@@ -109,7 +109,7 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
     tier: 2,
     name: 'base',
     h2Px: 13.8,
-    overviewPx: 13.0,
+    overviewPx: 13.2,
     overviewLh: 1.42,
     bodyPx: 11.7,
     bodyLh: 1.42,
@@ -126,7 +126,7 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
     tier: 3,
     name: 'comfort',
     h2Px: 14.3,
-    overviewPx: 13.4,
+    overviewPx: 13.8,
     overviewLh: 1.44,
     bodyPx: 12.2,
     bodyLh: 1.44,
@@ -143,7 +143,7 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
     tier: 4,
     name: 'medium-large',
     h2Px: 14.8,
-    overviewPx: 13.7,
+    overviewPx: 14.2,
     overviewLh: 1.46,
     bodyPx: 12.6,
     bodyLh: 1.46,
@@ -160,7 +160,7 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
     tier: 5,
     name: 'large',
     h2Px: 15.2,
-    overviewPx: 14.0,
+    overviewPx: 14.6,
     overviewLh: 1.48,
     bodyPx: 13.0,
     bodyLh: 1.48,
@@ -177,7 +177,7 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
     tier: 6,
     name: 'xl-comfort',
     h2Px: 15.6,
-    overviewPx: 14.0,
+    overviewPx: 15.0,
     overviewLh: 1.5,
     bodyPx: 13.3,
     bodyLh: 1.5,
@@ -194,7 +194,7 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
     tier: 7,
     name: 'xlarge',
     h2Px: 16.0,
-    overviewPx: 14.0,
+    overviewPx: 15.0,
     overviewLh: 1.52,
     bodyPx: 13.6,
     bodyLh: 1.52,
@@ -211,7 +211,7 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
     tier: 8,
     name: 'poster',
     h2Px: 16.4,
-    overviewPx: 14.0,
+    overviewPx: 15.0,
     overviewLh: 1.52,
     bodyPx: 13.8,
     bodyLh: 1.52,
@@ -772,8 +772,8 @@ function estimateOpsRequiredAndAvailHeight(
 
 /**
  * Pure, 100% deterministic OPS A4 fit solver (< 0.05ms, zero DOM feedback loops).
- * 1. Picks the highest font tier (`T8 -> T0`) that preserves >= 24px safety cushion (with overview <= 14px).
- * 2. Independently upgrades the 4-stage mechanism card typography (`diagLevel 0..5`, strict max 15.0px)
+ * 1. Picks the highest font tier (`T8 -> T0`) that preserves >= 36px safety cushion (with overview <= 15px).
+ * 2. Independently upgrades the 4-stage mechanism card typography (`diagLevel 0..5`, strict max 14.0px)
  *    without bloating card height or squeezing main section gaps below 15px.
  * 3. Absorbs excess vertical void gently into `padBoost` (`0..6px`), leaving balanced breathing
  *    for `justify-between` main section gaps (`01↔02`, `02↔03`).
@@ -798,7 +798,7 @@ export function computeDeterministicOpsFit(input: DeterministicOpsFitInput): Ops
     }
   }
 
-  // Upgrade 4-stage mechanism cards cleanly up to diagLevel 5 (strict max 15.0px)
+  // Upgrade 4-stage mechanism cards cleanly up to diagLevel 5 (strict max 14.0px)
   // while keeping >= 34px Windows DirectWrite safety cushion + >= 15px min section gaps intact
   for (let d = 5; d >= chosenDiag; d--) {
     const cand = d as OpsDiagLevel;

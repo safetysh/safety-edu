@@ -384,7 +384,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
         </div>
       </div>
 
-      {/* Verbatim Factual Overview — Auto-Fit Typography (strict max 14px), ZERO line-clamp */}
+      {/* Verbatim Factual Overview — Auto-Fit Typography (strict max 15px), ZERO line-clamp */}
       <div
         className={`rounded-md border px-3 ${
           ultraDense ? 'py-1.5' : visualTier >= 3 ? 'py-2.5' : 'py-2'
