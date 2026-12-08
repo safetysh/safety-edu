@@ -148,7 +148,6 @@ const ALL_MODES: PerspectiveMode[] = [
   'reconstruction',
   'ox_compare',
   'kyt_quiz',
-  'tbm_practice',
 ];
 
 const ALL_LAYOUTS: LayoutStyleId[] = [

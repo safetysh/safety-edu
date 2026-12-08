@@ -3,7 +3,6 @@ import {
   Eye,
   EyeOff,
   AlertTriangle,
-  CheckSquare,
   Scale,
   Repeat,
   CloudAlert,
@@ -119,7 +118,6 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
   const seasonTrans = getSeasonalTranslation(siteInfo.seasonRisk, siteInfo.foreignLanguage);
 
   const isReconstruction = perspectiveMode === 'reconstruction';
-  const isTbmHighlight = perspectiveMode === 'tbm_practice';
   const isOxCompare = perspectiveMode === 'ox_compare';
   const isKytQuiz = perspectiveMode === 'kyt_quiz';
 
@@ -170,6 +168,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
       sloganText: c.worker_slogan,
       hazardFactor: c.hazard_factor,
       situation: c.high_risk_work,
+      processText: c.process,
       oxComparison: c.ox_comparison,
       measures: c.preventive_measures,
       tbmItems: c.tbm_checklist,
@@ -461,13 +460,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
         inkSaver={inkSaver}
         accentHex={accentHex}
         scaleTier={visualTier}
-        variant={
-          isTbmHighlight && scaleTier === 0
-            ? 'strip'
-            : isReconstruction || visualTier >= 3
-              ? 'expanded'
-              : 'default'
-        }
+        variant={isReconstruction || visualTier >= 3 ? 'expanded' : 'default'}
       />
     </section>
   );
@@ -1012,111 +1005,76 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
         );
       }
 
-      // 3) 5분 TBM 실전형: Read-Only 발생원인 1줄 압축 바로 상단 공간을 절약해 하단 TBM 점검표 강조
-      if (isTbmHighlight) {
-        return renderCompactLockedCauseStrip();
-      }
-
-      // 4) 사고 재구성형 (심층 원인 분석 강조): SIF 원문 분석 또는 2열 직접원인·관리적 근본원인 확장 프레임
-      if (isSif) {
-        const factorSegments = splitSifBracketHighlights(c.hazard_factor || c.direct_causes[0]);
-        return (
-          <div
-            className="rounded-md border grid grid-cols-12 gap-3"
-            style={{
-              backgroundColor: inkSaver ? '#F8FAFC' : '#FFFBEB',
-              borderColor: inkSaver ? '#334155' : '#F59E0B',
-              borderWidth: '1.5px',
-              padding: `${Math.max(8, tierSpec.cardPadPx + 1)}px`,
-            }}
-          >
-            <div className="col-span-4 border-r pr-3" style={{ borderColor: inkSaver ? '#CBD5E1' : '#FDE68A' }}>
-              <span
-                className="inline-flex items-center gap-1 font-extrabold mb-1"
-                style={{
-                  color: inkSaver ? '#0F172A' : '#92400E',
-                  fontSize: `${tierSpec.metaPx}px`,
-                }}
-              >
-                <Lock className="w-3 h-3 shrink-0" />
-                <span>고위험작업·상황 (원문)</span>
-              </span>
-              <p
-                className="font-bold text-slate-950 keep-all"
-                style={{ fontSize: `${tierSpec.bodyPx}px`, lineHeight: tierSpec.bodyLh }}
-              >
-                {c.high_risk_work || c.work_type}
-              </p>
-              {c.process && (
-                <p
-                  className="text-slate-600 mt-1 leading-tight keep-all"
-                  style={{ fontSize: `${Math.max(9.4, tierSpec.metaPx - 0.5)}px` }}
-                >
-                  분류: {c.process}
-                </p>
-              )}
-            </div>
-            <div className="col-span-8 min-w-0">
-              <span
-                className="inline-flex items-center gap-1 font-extrabold mb-1"
-                style={{
-                  color: inkSaver ? '#0F172A' : '#92400E',
-                  fontSize: `${tierSpec.metaPx}px`,
-                }}
-              >
-                <Lock className="w-3 h-3 shrink-0" />
-                <span>재해유발요인 (SIF Precursor · 공단 공식 원문)</span>
-              </span>
-              <p
-                className="text-slate-900 keep-all"
-                style={{ fontSize: `${tierSpec.bodyPx}px`, lineHeight: tierSpec.bodyLh }}
-              >
-                {factorSegments.map((seg, i) =>
-                  seg.emphasized ? (
-                    <strong
-                      key={i}
-                      className={`font-extrabold rounded-xs px-0.5 ${
-                        inkSaver
-                          ? 'underline decoration-2 decoration-slate-900'
-                          : 'bg-amber-200/80 text-amber-950'
-                      }`}
-                    >
-                      {seg.text}
-                    </strong>
-                  ) : (
-                    <React.Fragment key={i}>{seg.text}</React.Fragment>
-                  )
-                )}
-              </p>
-            </div>
-          </div>
-        );
-      }
-
-      // 사고 재구성형 표준 2열 심층 원인 분석 그리드 (직접원인 원문 고정 + 관리적 근본원인 강조)
+      // 3) 사고 재구성형 (통합 2열 7:5 심층 원인 분석 프레임 — SIF·일반·속보 전 출처 동일 골격 & 좌·우 동일 톤 통일)
       const causeFontPx = Math.max(10.0, Number((tierSpec.bodyPx * 0.96).toFixed(1)));
+      const cardPadPx = Math.max(9, tierSpec.cardPadPx + 1);
+      const headerFontPx = Math.min(12.2, tierSpec.metaPx + 0.5);
+      const subLabelFontPx = Math.max(9.6, Number((tierSpec.metaPx - 0.1).toFixed(1)));
+      const wrongFontPx = Math.max(9.6, Number((tierSpec.metaPx - 0.1).toFixed(1)));
+
+      // 좌·우 카드 톤 완전 통일 (SIF는 좌·우 모두 앰버 톤, 사망속보는 좌·우 모두 크림슨 톤, 일반 사례는 좌·우 모두 테마 톤)
+      const reconBgHex = inkSaver
+        ? '#FFFFFF'
+        : isSif
+          ? '#FFFBEB'
+          : isFatality
+            ? sourceBrand.softBgHex
+            : theme.softBgHex;
+      const reconBorderHex = inkSaver
+        ? '#0F172A'
+        : isSif
+          ? '#F59E0B'
+          : isFatality
+            ? sourceBrand.borderHex
+            : theme.borderHex;
+      const reconDividerHex = inkSaver
+        ? '#CBD5E1'
+        : isSif
+          ? '#FDE68A'
+          : isFatality
+            ? '#FECACA'
+            : theme.borderHex;
+      const reconHeadingHex = inkSaver
+        ? '#0F172A'
+        : isSif
+          ? '#92400E'
+          : isFatality
+            ? sourceBrand.primaryHex
+            : theme.accentTextHex;
+      const reconBulletHex = inkSaver ? '#0F172A' : isSif ? '#B45309' : accentHex;
+
+      const factorSegments = isSif
+        ? splitSifBracketHighlights(c.hazard_factor || c.direct_causes[0])
+        : [];
+
       return (
-        <div className="grid grid-cols-12 gap-2.5">
+        <div className="grid grid-cols-12 gap-2.5 items-stretch">
+          {/* 좌측 7열: 출처별 공단 공식 원문 고정 (Read-Only) */}
           <div
-            className="col-span-7 rounded-md border"
+            className="col-span-7 rounded-md border flex flex-col"
             style={{
-              backgroundColor: inkSaver ? '#FFFFFF' : theme.softBgHex,
-              borderColor: inkSaver ? '#0F172A' : theme.borderHex,
+              backgroundColor: reconBgHex,
+              borderColor: reconBorderHex,
               borderWidth: '1.5px',
-              padding: `${Math.max(8, tierSpec.cardPadPx + 1)}px`,
+              padding: `${cardPadPx}px`,
             }}
           >
-            <p
-              className="font-extrabold mb-1.5 flex items-center gap-1"
+            <div
+              className="flex items-center gap-1 font-extrabold pb-1.5 mb-2 border-b leading-tight"
               style={{
-                color: inkSaver ? '#0F172A' : theme.accentTextHex,
-                fontSize: `${Math.min(12.2, tierSpec.metaPx + 0.5)}px`,
+                color: reconHeadingHex,
+                borderColor: reconDividerHex,
+                fontSize: `${headerFontPx}px`,
               }}
             >
               {isOfficialKosha ? (
                 <>
                   <Lock className="w-3 h-3 shrink-0" />
-                  <span>핵심 위험요인 및 발생원인 (원문 고정 · 직접원인)</span>
+                  <span>
+                    {isSif
+                      ? '공단 SIF 공식 분석 (원문 고정)'
+                      : '핵심 위험요인 및 발생원인 (원문 고정 · 직접원인)'}
+                  </span>
                 </>
               ) : (
                 <>
@@ -1124,57 +1082,138 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                   <span>핵심 위험요인 및 발생원인 (표준 교육모델)</span>
                 </>
               )}
-            </p>
-            <ul className="space-y-1.5">
-              {c.direct_causes.map((cause, idx) => (
-                <li
-                  key={idx}
-                  className="flex items-start gap-2 text-slate-900 keep-all"
-                  style={{ fontSize: `${causeFontPx}px`, lineHeight: tierSpec.bodyLh }}
-                >
-                  <span
-                    className={`shrink-0 ${
-                      visualTier >= 3 ? 'w-5 h-5 text-[10px]' : 'w-4 h-4 text-[9.2px]'
-                    } rounded-sm text-white font-bold flex items-center justify-center mt-0.5 tabular-nums`}
-                    style={{ backgroundColor: accentHex }}
+            </div>
+
+            {isSif ? (
+              <div className="flex-1 flex flex-col justify-between gap-2">
+                <div>
+                  <p
+                    className="font-extrabold mb-0.5 leading-tight"
+                    style={{ color: reconHeadingHex, fontSize: `${subLabelFontPx}px` }}
                   >
-                    {idx + 1}
-                  </span>
-                  <span className="font-semibold">{cause}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div
-            className="col-span-5 rounded-md border border-slate-300 bg-slate-50 flex flex-col justify-between"
-            style={{ padding: `${Math.max(8, tierSpec.cardPadPx + 1)}px` }}
-          >
-            <div>
-              <p
-                className="font-extrabold text-slate-800 mb-1.5"
-                style={{ fontSize: `${Math.min(12.2, tierSpec.metaPx + 0.5)}px` }}
-              >
-                관리적 근본 원인
-              </p>
-              <ul className="space-y-1.5">
-                {c.root_causes.map((root, idx) => (
-                  <li
-                    key={idx}
-                    className="flex items-start gap-1.5 text-slate-800 keep-all"
+                    고위험작업·상황 (원문)
+                  </p>
+                  <p
+                    className="font-bold text-slate-950 keep-all"
                     style={{ fontSize: `${causeFontPx}px`, lineHeight: tierSpec.bodyLh }}
                   >
-                    <span className="font-bold text-slate-950">•</span>
-                    <span>{root}</span>
+                    {c.high_risk_work || c.work_type}
+                  </p>
+                  {c.process && (
+                    <p
+                      className="mt-0.5 leading-snug keep-all"
+                      style={{
+                        color: inkSaver ? '#475569' : '#78350F',
+                        fontSize: `${Math.max(9.4, tierSpec.metaPx - 0.5)}px`,
+                      }}
+                    >
+                      분류: {c.process}
+                    </p>
+                  )}
+                </div>
+
+                <div
+                  className="pt-2 border-t"
+                  style={{ borderColor: reconDividerHex }}
+                >
+                  <p
+                    className="font-extrabold mb-0.5 leading-tight"
+                    style={{ color: reconHeadingHex, fontSize: `${subLabelFontPx}px` }}
+                  >
+                    재해유발요인 (SIF Precursor · 공단 원문)
+                  </p>
+                  <p
+                    className="font-medium text-slate-900 keep-all"
+                    style={{ fontSize: `${causeFontPx}px`, lineHeight: tierSpec.bodyLh }}
+                  >
+                    {factorSegments.map((seg, i) =>
+                      seg.emphasized ? (
+                        <strong
+                          key={i}
+                          className={`font-extrabold rounded-xs px-0.5 ${
+                            inkSaver
+                              ? 'underline decoration-2 decoration-slate-900'
+                              : 'bg-amber-200/80 text-amber-950'
+                          }`}
+                        >
+                          {seg.text}
+                        </strong>
+                      ) : (
+                        <React.Fragment key={i}>{seg.text}</React.Fragment>
+                      )
+                    )}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <ul className="space-y-1.5 flex-1 flex flex-col justify-center">
+                {c.direct_causes.map((cause, idx) => (
+                  <li
+                    key={idx}
+                    className="flex items-start gap-2 text-slate-900 keep-all"
+                    style={{ fontSize: `${causeFontPx}px`, lineHeight: tierSpec.bodyLh }}
+                  >
+                    <span
+                      className={`shrink-0 ${
+                        visualTier >= 3 ? 'w-5 h-5 text-[10px]' : 'w-4 h-4 text-[9.2px]'
+                      } rounded-sm text-white font-bold flex items-center justify-center mt-0.5 tabular-nums`}
+                      style={{ backgroundColor: accentHex }}
+                    >
+                      {idx + 1}
+                    </span>
+                    <span className="font-semibold">{cause}</span>
                   </li>
                 ))}
               </ul>
+            )}
+          </div>
+
+          {/* 우측 5열: 좌측과 동일 톤 · 상단 헤더 기준선 및 하단 X 관행 수직 정렬 */}
+          <div
+            className="col-span-5 rounded-md border flex flex-col"
+            style={{
+              backgroundColor: reconBgHex,
+              borderColor: reconBorderHex,
+              borderWidth: '1.5px',
+              padding: `${cardPadPx}px`,
+            }}
+          >
+            <div
+              className="flex items-center font-extrabold pb-1.5 mb-2 border-b leading-tight"
+              style={{
+                color: reconHeadingHex,
+                borderColor: reconDividerHex,
+                fontSize: `${headerFontPx}px`,
+              }}
+            >
+              <span>관리적 근본 원인</span>
             </div>
-            {!ultraDense && (
+
+            <ul className="space-y-1.5">
+              {c.root_causes.map((root, idx) => (
+                <li
+                  key={idx}
+                  className="flex items-start gap-1.5 text-slate-900 keep-all"
+                  style={{ fontSize: `${causeFontPx}px`, lineHeight: tierSpec.bodyLh }}
+                >
+                  <span className="font-extrabold shrink-0" style={{ color: reconBulletHex }}>
+                    •
+                  </span>
+                  <span className="font-medium">{root}</span>
+                </li>
+              ))}
+            </ul>
+
+            {!ultraDense && c.ox_comparison[0]?.wrong && (
               <div
-                className="mt-2 pt-1.5 border-t border-slate-200 text-slate-700 leading-snug keep-all"
-                style={{ fontSize: `${Math.max(9.6, tierSpec.metaPx - 0.2)}px` }}
+                className="mt-auto pt-2 border-t text-slate-800 leading-snug keep-all"
+                style={{
+                  borderColor: reconDividerHex,
+                  fontSize: `${wrongFontPx}px`,
+                }}
               >
-                <span className="font-bold text-red-800">X 관행:</span> {c.ox_comparison[0].wrong}
+                <span className="font-extrabold text-red-800">X 관행:</span>{' '}
+                {c.ox_comparison[0].wrong}
               </div>
             )}
           </div>
@@ -1243,7 +1282,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
             {renderMeasuresToolbar(
               isSif ? 'SIF 위험성감소대책' : '동종재해 예방 핵심 안전조치'
             )}
-            {renderEditableMeasuresCards(isTbmHighlight && dense)}
+            {renderEditableMeasuresCards(false)}
           </div>
         )}
       </section>
@@ -1377,37 +1416,46 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
     const tbmCheckFontPx = Math.max(9.6, Number((tbmFontPx * 0.94).toFixed(1)));
     const tbmRowPy = isManyRows
       ? Math.max(4, tierSpec.rowPyPx - 2)
-      : isTbmHighlight && visualTier >= 3
-        ? tierSpec.rowPyPx + 2
+      : visualTier >= 3
+        ? tierSpec.rowPyPx + 1
         : tierSpec.rowPyPx;
-    const tbmHeadPy = visualTier >= 3 || isTbmHighlight ? 7 : scaleTier === 0 ? 4 : 5;
+    const tbmHeadPy = visualTier >= 3 ? 7 : scaleTier === 0 ? 5 : 6;
+    const tbmFootBgHex = inkSaver
+      ? '#F8FAFC'
+      : isFatality || isSif
+        ? sourceBrand.softBgHex
+        : theme.softBgHex;
+    const tbmFootBorderHex = inkSaver
+      ? '#334155'
+      : isFatality || isSif
+        ? sourceBrand.borderHex
+        : theme.borderHex;
+    const tbmFootLabelHex = inkSaver
+      ? '#0F172A'
+      : isFatality || isSif
+        ? accentHex
+        : theme.accentTextHex;
 
     return (
       <section className="flex flex-col shrink-0" style={{ gap: `${Math.max(5, Math.round(tierSpec.subGapPx * 0.78))}px` }}>
         <div className="flex items-center justify-between border-b border-slate-300 pb-1 gap-2">
           <div className="flex items-center gap-1.5 flex-wrap">
-            {isTbmHighlight ? (
-              <ClipboardCheck className="w-4 h-4 shrink-0" style={{ color: accentHex }} />
-            ) : (
-              <CheckSquare className="w-3.5 h-3.5 text-slate-900 shrink-0" />
-            )}
+            <ClipboardCheck className="w-4 h-4 shrink-0" style={{ color: accentHex }} />
             <h2
               className="font-bold text-slate-950 tracking-tight leading-tight"
               style={{ fontSize: 'var(--ops-h2)' }}
             >
               {tbmSectionNo}. 작업 전 5분 TBM 현장 실전 점검표
             </h2>
-            {isTbmHighlight && (
-              <span
-                className="px-1.5 py-0.5 rounded-sm font-extrabold text-white shrink-0"
-                style={{
-                  backgroundColor: inkSaver ? '#0F172A' : accentHex,
-                  fontSize: `${Math.min(10.4, tierSpec.metaPx)}px`,
-                }}
-              >
-                현장 즉시 점검 중심
-              </span>
-            )}
+            <span
+              className="px-1.5 py-0.5 rounded-sm font-extrabold text-white shrink-0"
+              style={{
+                backgroundColor: inkSaver ? '#0F172A' : accentHex,
+                fontSize: `${Math.min(10.4, tierSpec.metaPx)}px`,
+              }}
+            >
+              현장 즉시 점검 중심
+            </span>
             {showCompactTop3 && (
               <span className="px-1.5 py-0.5 rounded-sm text-[9px] font-bold bg-slate-800 text-white shrink-0">
                 핵심 3항목 요약
@@ -1467,11 +1515,9 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
             )}
             <span
               className={`hidden sm:inline ${
-                isTbmHighlight
-                  ? inkSaver
-                    ? 'px-1.5 py-0.5 rounded-sm border border-slate-900 font-extrabold text-slate-950'
-                    : 'px-1.5 py-0.5 rounded-sm bg-red-50 border border-red-300 font-extrabold text-red-800'
-                  : 'font-medium text-slate-600'
+                inkSaver
+                  ? 'px-1.5 py-0.5 rounded-sm border border-slate-900 font-extrabold text-slate-950'
+                  : 'px-1.5 py-0.5 rounded-sm bg-red-50 border border-red-300 font-extrabold text-red-800'
               }`}
               style={{ fontSize: `${Math.min(11, tierSpec.metaPx)}px` }}
             >
@@ -1484,8 +1530,8 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
           data-ops-check="true"
           className="shrink-0 rounded-md overflow-hidden border"
           style={{
-            borderColor: inkSaver ? '#0F172A' : isTbmHighlight ? accentHex : '#CBD5E1',
-            borderWidth: isTbmHighlight ? '2px' : inkSaver ? '1.5px' : '1px',
+            borderColor: inkSaver ? '#0F172A' : accentHex,
+            borderWidth: inkSaver ? '1.5px' : '2px',
           }}
         >
           <table className="w-full text-left border-collapse keep-all">
@@ -1493,11 +1539,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
               <tr
                 className={inkSaver ? 'text-slate-950 border-b border-slate-900' : 'text-white'}
                 style={{
-                  backgroundColor: inkSaver
-                    ? '#F1F5F9'
-                    : isTbmHighlight
-                      ? accentHex
-                      : '#0F172A',
+                  backgroundColor: inkSaver ? '#F1F5F9' : accentHex,
                   fontSize: `${Math.min(12.2, tierSpec.metaPx + 0.6)}px`,
                 }}
               >
@@ -1629,7 +1671,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                         fontSize: `${tbmCheckFontPx}px`,
                       }}
                     >
-                      {isTbmHighlight ? '☐ 적정  ☐ 부적정' : '□ 적정 \u00A0 □ 부적정'}
+                      {'☐ 적정  ☐ 부적정'}
                     </td>
                   </tr>
                 );
@@ -1637,26 +1679,24 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
             </tbody>
           </table>
 
-          {isTbmHighlight && (
-            <div
-              className="border-t px-3 flex items-center justify-between font-bold tabular-nums"
-              style={{
-                backgroundColor: inkSaver ? '#F8FAFC' : theme.softBgHex,
-                borderColor: inkSaver ? '#334155' : theme.borderHex,
-                color: inkSaver ? '#0F172A' : theme.accentTextHex,
-                paddingTop: `${visualTier >= 3 ? 9 : 6}px`,
-                paddingBottom: `${visualTier >= 3 ? 9 : 6}px`,
-                fontSize: `${Math.min(11.6, tierSpec.metaPx + 0.2)}px`,
-              }}
-            >
-              <span>점검자 확인란</span>
-              <div className="flex items-center gap-4 text-slate-900 font-semibold">
-                <span>점검자(반장): ______________ (인)</span>
-                <span>확인 시각: ____ : ____</span>
-                <span>이상 조치: ☐ 없음  ☐ 완료</span>
-              </div>
+          <div
+            className="border-t px-3 flex items-center justify-between font-bold tabular-nums"
+            style={{
+              backgroundColor: tbmFootBgHex,
+              borderColor: tbmFootBorderHex,
+              color: tbmFootLabelHex,
+              paddingTop: `${visualTier >= 3 ? 9 : 6}px`,
+              paddingBottom: `${visualTier >= 3 ? 9 : 6}px`,
+              fontSize: `${Math.min(11.6, tierSpec.metaPx + 0.2)}px`,
+            }}
+          >
+            <span>점검자 확인란</span>
+            <div className="flex items-center gap-4 text-slate-900 font-semibold">
+              <span>점검자(반장): ______________ (인)</span>
+              <span>확인 시각: ____ : ____</span>
+              <span>이상 조치: ☐ 없음  ☐ 완료</span>
             </div>
-          )}
+          </div>
         </div>
       </section>
     );

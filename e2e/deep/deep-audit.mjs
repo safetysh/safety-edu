@@ -237,7 +237,7 @@ export async function runDeepAudit(page, ctx, globalStartMs) {
       await p.waitForTimeout(150);
 
       api.step('고밀도 옵션 조합 매트릭스 검증 (변주×계절×외국어×서명란×흑백)');
-      const variations = ['reconstruction', 'kyt_quiz', 'tbm_practice', 'ox_compare'];
+      const variations = ['reconstruction', 'kyt_quiz', 'ox_compare'];
       const toggles = [
         { season: 'winter', lang: 'vi', sign: true, ink: false },
         { season: 'heatwave', lang: 'en', sign: true, ink: true },

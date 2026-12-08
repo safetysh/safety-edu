@@ -142,10 +142,9 @@ const INDUSTRIES: Array<{ id: IndustryType; label: string; icon: React.ReactNode
 
 const VARIATION_CHOICES: Array<{ id: VariationOption; label: string; desc: string }> = [
   { id: 'auto', label: '자동 다양화 (추천)', desc: '제작마다 02번 관점·안전테마·헤더·사례 자동 회전' },
-  { id: 'reconstruction', label: '사고 재구성형', desc: '발생경위·고위험요인 분석 중심' },
-  { id: 'kyt_quiz', label: '위험예지 KYT 퀴즈형', desc: '근로자 토의 질문·모범 안전조치 강조' },
-  { id: 'tbm_practice', label: '5분 TBM 실전형', desc: '작업 전 점검표·확인란 강조' },
+  { id: 'reconstruction', label: '사고 재구성형', desc: '발생경위·고위험요인·근본원인 심층 분석 중심' },
   { id: 'ox_compare', label: '관행 vs 원칙 O·X 대조형', desc: '잘못된 관행과 안전원칙 대비' },
+  { id: 'kyt_quiz', label: '위험예지 KYT 퀴즈형', desc: '근로자 토의 질문·모범 안전조치 강조' },
 ];
 
 const SEARCH_PAGE_SIZE = 5;

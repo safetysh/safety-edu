@@ -23,7 +23,6 @@ const VALID_VARIATIONS = new Set<VariationOption>([
   'auto',
   'reconstruction',
   'kyt_quiz',
-  'tbm_practice',
   'ox_compare',
 ]);
 const VALID_LANGS = new Set<ForeignLanguageCode>(['none', 'en', 'vi', 'zh', 'th', 'km', 'uz']);
@@ -54,9 +53,12 @@ export function parseDeepLinkParams(search: string): DeepLinkState {
       out.outputFormat = fmt;
     }
 
-    const variation = (params.get('var') || '').trim() as VariationOption;
-    if (VALID_VARIATIONS.has(variation)) {
-      out.variationOption = variation;
+    const rawVariation = (params.get('var') || '').trim();
+    if (rawVariation === 'tbm_practice') {
+      // Legacy shared link compatibility after TBM checklist styling was merged into all modes
+      out.variationOption = 'reconstruction';
+    } else if (VALID_VARIATIONS.has(rawVariation as VariationOption)) {
+      out.variationOption = rawVariation as VariationOption;
     }
 
     const lang = (params.get('lang') || '').trim() as ForeignLanguageCode;

@@ -282,6 +282,7 @@ export interface DeterministicOpsFitInput {
   sloganText: string;
   hazardFactor?: string;
   situation?: string;
+  processText?: string;
   oxComparison: Array<{ wrong: string; right: string }>;
   measures: string[];
   tbmItems: string[];
@@ -314,7 +315,6 @@ function estimateOpsRequiredAndAvailHeight(
   const spacious = tier >= 5;
 
   const isReconstruction = input.perspectiveMode === 'reconstruction';
-  const isTbmHighlight = input.perspectiveMode === 'tbm_practice';
   const isOxCompare = input.perspectiveMode === 'ox_compare';
   const isKytQuiz = input.perspectiveMode === 'kyt_quiz';
 
@@ -358,52 +358,45 @@ function estimateOpsRequiredAndAvailHeight(
     3 +
     (input.hasOverviewExpandToggle ? 20 : 0);
 
-  const isStripDiagram = isTbmHighlight && tier === 0;
   const maxDetailText = input.timelineDetails.reduce(
     (longest, cur) => (weightedKoreanLen(cur) > weightedKoreanLen(longest) ? cur : longest),
     ''
   );
-  let diagramH: number;
-  if (isStripDiagram) {
-    const stripLines = estimateWrappedLines(maxDetailText, 150, 9.6);
-    diagramH = Math.ceil(stripLines * 9.6 * 1.36) + 28;
-  } else {
-    const dLen = maxDetailText.length;
-    const diagFont =
-      visualTier >= 4
+  const dLen = maxDetailText.length;
+  const diagFont =
+    visualTier >= 4
+      ? dLen > 105
+        ? 10.6
+        : dLen > 60
+          ? 11.5
+          : 12.2
+      : visualTier === 3
         ? dLen > 105
-          ? 10.6
+          ? 10.0
           : dLen > 60
-            ? 11.5
-            : 12.2
-        : visualTier === 3
+            ? 10.9
+            : 11.6
+        : visualTier === 2
           ? dLen > 105
-            ? 10.0
+            ? 9.5
             : dLen > 60
-              ? 10.9
-              : 11.6
-          : visualTier === 2
+              ? 10.3
+              : 11.0
+          : visualTier === 1
             ? dLen > 105
-              ? 9.5
+              ? 9.1
               : dLen > 60
-                ? 10.3
-                : 11.0
-            : visualTier === 1
-              ? dLen > 105
-                ? 9.1
-                : dLen > 60
-                  ? 9.8
-                  : 10.4
-              : dLen > 105
-                ? 8.8
-                : dLen > 55
-                  ? 9.3
-                  : 9.9;
-    const diagLh = visualTier >= 3 ? 1.44 : 1.38;
-    const diagPad = visualTier >= 3 ? 20 : 14;
-    const diagLines = estimateWrappedLines(maxDetailText, 150, diagFont);
-    diagramH = Math.ceil(diagLines * diagFont * diagLh) + diagPad + 26;
-  }
+                ? 9.8
+                : 10.4
+            : dLen > 105
+              ? 8.8
+              : dLen > 55
+                ? 9.3
+                : 9.9;
+  const diagLh = visualTier >= 3 ? 1.44 : 1.38;
+  const diagPad = visualTier >= 3 ? 20 : 14;
+  const diagLines = estimateWrappedLines(maxDetailText, 150, diagFont);
+  const diagramH = Math.ceil(diagLines * diagFont * diagLh) + diagPad + 26;
   const sec1H = secHeadingH + spec.subGapPx + ovBoxH + spec.subGapPx + diagramH;
 
   // 4. Section 02: Analysis + Measures
@@ -440,9 +433,7 @@ function estimateOpsRequiredAndAvailHeight(
   const fallbackRulesH = input.hasFallbackCoreRules ? 56 : 0;
 
   let sec2BodyH = 0;
-  if (isTbmHighlight) {
-    sec2BodyH = compactCauseH + spec.subGapPx + measuresLabelH + 6 + measuresGridH + fallbackRulesH;
-  } else if (isOxCompare) {
+  if (isOxCompare) {
     const oxFont = Math.max(9.8, Number((spec.bodyPx * 0.94).toFixed(1)));
     const oxPadY = Math.max(6, Math.round(spec.cardPadPx * 0.78));
     let oxRowH = 0;
@@ -477,40 +468,55 @@ function estimateOpsRequiredAndAvailHeight(
     const kytBoxH = kytPad * 2 + 25 + qH + Math.max(6, spec.subGapPx) * 2 + kytInnerH + 11;
     sec2BodyH = compactCauseH + spec.subGapPx + kytBoxH + fallbackRulesH;
   } else {
-    // 'reconstruction'
+    // 'reconstruction': Unified 7:5 2-column deep analysis card for BOTH SIF & general/fatality cases
     const causeCardPad = Math.max(8, spec.cardPadPx + 1);
-    let reconTopH: number;
+    const causeFont = Math.max(10.0, Number((spec.bodyPx * 0.96).toFixed(1)));
+    const headerRowH = 26;
+
+    // Right column (col-span-5 -> ~264px text width): 관리적 근본 원인 + X 관행 (shared across all sources)
+    const rootItemsH = input.rootCauses.slice(0, 2).reduce(
+      (acc, r) =>
+        acc + Math.ceil(estimateWrappedLines(`• ${r}`, 254, causeFont) * causeFont * spec.bodyLh) + 6,
+      0
+    );
+    const wrongFont = Math.max(9.6, Number((spec.metaPx - 0.1).toFixed(1)));
+    const wrongH =
+      !ultraDense && input.wrongPractice
+        ? Math.ceil(
+            estimateWrappedLines(`X 관행: ${input.wrongPractice}`, 262, wrongFont) * wrongFont * 1.38
+          ) + 16
+        : 0;
+    const rightColH = headerRowH + rootItemsH + wrongH + causeCardPad * 2 + 6;
+
+    let leftColH: number;
     if (input.isSif) {
-      const sitLines = estimateWrappedLines(input.situation ?? '', 252, spec.bodyPx) + 1.5;
-      const facLines = estimateWrappedLines(input.hazardFactor ?? '', 382, spec.bodyPx);
-      reconTopH =
-        Math.ceil(Math.max(sitLines, facLines, 2) * spec.bodyPx * spec.bodyLh) +
+      // Left 7-col (~386px text width): 고위험작업·상황 (+ 분류) + 재해유발요인 (SIF Precursor)
+      const sitLines = estimateWrappedLines(input.situation ?? '', 382, causeFont);
+      const procFont = Math.max(9.4, spec.metaPx - 0.5);
+      const procH = input.processText
+        ? Math.ceil(estimateWrappedLines(`분류: ${input.processText}`, 382, procFont) * procFont * 1.32) + 4
+        : 0;
+      const facLines = estimateWrappedLines(input.hazardFactor ?? '', 382, causeFont);
+      const subLabelH = 16;
+      leftColH =
+        headerRowH +
+        subLabelH +
+        Math.ceil(sitLines * causeFont * spec.bodyLh) +
+        procH +
+        14 + // internal divider + gap
+        subLabelH +
+        Math.ceil(facLines * causeFont * spec.bodyLh) +
         causeCardPad * 2 +
-        28;
+        6;
     } else {
-      const causeFont = Math.max(10.0, Number((spec.bodyPx * 0.96).toFixed(1)));
       const directH = input.directCauses.reduce(
         (acc, d) =>
           acc + Math.ceil(estimateWrappedLines(d, 358, causeFont) * causeFont * spec.bodyLh) + 6,
         0
       );
-      const leftColH = directH + causeCardPad * 2 + 28;
-      // Right column: 관리적 근본 원인 (col-span-5 -> ~268px text width) + X 관행
-      const rootFont = Math.max(9.6, Number((spec.bodyPx * 0.9).toFixed(1)));
-      const rootItemsH = input.rootCauses.slice(0, 2).reduce(
-        (acc, r) =>
-          acc + Math.ceil(estimateWrappedLines(`• ${r}`, 254, rootFont) * rootFont * spec.bodyLh) + 5,
-        0
-      );
-      const wrongFont = Math.max(9.4, Number((spec.metaPx + 0.3).toFixed(1)));
-      const wrongH = input.wrongPractice
-        ? Math.ceil(
-            estimateWrappedLines(`X 관행: “${input.wrongPractice}”`, 262, wrongFont) * wrongFont * 1.38
-          ) + 10
-        : 0;
-      const rightColH = rootItemsH + wrongH + causeCardPad * 2 + 28;
-      reconTopH = Math.max(104, leftColH, rightColH);
+      leftColH = headerRowH + directH + causeCardPad * 2 + 6;
     }
+    const reconTopH = Math.max(108, leftColH, rightColH);
     sec2BodyH =
       reconTopH + spec.subGapPx + measuresLabelH + 6 + measuresGridH + fallbackRulesH;
   }
@@ -529,7 +535,7 @@ function estimateOpsRequiredAndAvailHeight(
     sec3H = secHeadingH + Math.max(5, Math.round(spec.subGapPx * 0.72)) + crossCardH;
   }
 
-  // 6. Section 04: 5-Minute TBM Checklist
+  // 6. Section 04: 5-Minute TBM Checklist (Universal accented header + inspector confirmation bar)
   const showCompactTop3 =
     isReconstruction &&
     input.hasCrossProcess &&
@@ -543,10 +549,10 @@ function estimateOpsRequiredAndAvailHeight(
     : spec.bodyPx;
   const tbmRowPy = isManyRows
     ? Math.max(4, spec.rowPyPx - 2)
-    : isTbmHighlight && visualTier >= 3
-      ? spec.rowPyPx + 2
+    : visualTier >= 3
+      ? spec.rowPyPx + 1
       : spec.rowPyPx;
-  const tbmHeadPy = visualTier >= 3 || isTbmHighlight ? 7 : tier === 0 ? 4 : 5;
+  const tbmHeadPy = visualTier >= 3 ? 7 : tier === 0 ? 5 : 6;
   const tbmHeadH = tbmHeadPy * 2 + Math.ceil(Math.min(12.2, spec.metaPx + 0.6) * 1.38) + 2;
   const checkColWidth = tier >= 8 ? 192 : tier >= 6 ? 176 : tier >= 4 ? 160 : 144;
   const tbmTextColW = Math.max(370, 746 - 40 - checkColWidth - 22);
@@ -556,14 +562,14 @@ function estimateOpsRequiredAndAvailHeight(
     const transH = input.hasBilingualTbm ? 18 : 0;
     tbmRowsH += Math.ceil(lines * tbmFont * spec.bodyLh) + tbmRowPy * 2 + 2 + transH;
   }
-  const inspectorBarH = isTbmHighlight ? (visualTier >= 3 ? 38 : 30) : 0;
+  const inspectorBarH = visualTier >= 3 ? 38 : 31;
   const sec4H =
     secHeadingH +
     Math.max(5, Math.round(spec.subGapPx * 0.78)) +
     tbmHeadH +
     tbmRowsH +
     inspectorBarH +
-    3;
+    4;
 
   const secCount = input.hasCrossProcess ? 4 : 3;
   const requiredH = sec1H + sec2H + sec3H + sec4H + (secCount - 1) * spec.secGapPx;

@@ -18,13 +18,11 @@ export type VariationOption =
   | 'auto'
   | 'reconstruction'
   | 'kyt_quiz'
-  | 'tbm_practice'
   | 'ox_compare';
 
 export type PerspectiveMode =
   | 'reconstruction'
   | 'kyt_quiz'
-  | 'tbm_practice'
   | 'ox_compare';
 
 export type LayoutStyleId = 'poster_grid' | 'timeline_focus' | 'tbm_briefing';
@@ -492,7 +490,6 @@ export function normalizeWorkTypeForIndustry(
 export const PERSPECTIVE_LABELS: Record<PerspectiveMode, string> = {
   reconstruction: '사고 재구성형',
   kyt_quiz: '위험예지 KYT 퀴즈형',
-  tbm_practice: '5분 TBM 실전형',
   ox_compare: '관행 vs 원칙 O·X 대조형',
 };
 

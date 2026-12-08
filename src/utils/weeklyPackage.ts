@@ -27,10 +27,10 @@ export interface WeeklyPackageDayItem {
 const WEEKDAY_LABELS = ['월', '화', '수', '목', '금'] as const;
 const WEEKLY_PERSPECTIVES: PerspectiveMode[] = [
   'reconstruction',
-  'tbm_practice',
   'ox_compare',
   'kyt_quiz',
   'reconstruction',
+  'ox_compare',
 ];
 
 function computeWeekdayDates(anchorDateStr: string): string[] {
