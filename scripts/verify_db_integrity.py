@@ -85,6 +85,7 @@ def run_checks(compare_ref: str = "", min_ratio: float = 0.85) -> int:
     # 2, 3, 4, 5, 6: Scan all 4 shards
     all_ids = {}
     sif_ids = set()
+    sif_industry_by_id = {}
     by_industry = Counter()
     by_source = Counter()
     by_measure_source = Counter()
@@ -147,6 +148,7 @@ def run_checks(compare_ref: str = "", min_ratio: float = 0.85) -> int:
             by_source[st] += 1
             if st == "SIF":
                 sif_ids.add(cid)
+                sif_industry_by_id[cid] = ind
 
             w_val = check_idx(c.get("w"), s_dict, used_s, "w", cid)
             check_idx(c.get("e"), s_dict, used_s, "e", cid)
@@ -159,6 +161,7 @@ def run_checks(compare_ref: str = "", min_ratio: float = 0.85) -> int:
             eg_val = check_idx(c.get("eg"), s_dict, used_s, "eg", cid)
             rf_val = check_idx(c.get("rf"), s_dict, used_s, "rf", cid)
             lg_val = check_idx(c.get("lg"), s_dict, used_s, "lg", cid) or w_val
+            check_idx(c.get("oc"), s_dict, used_s, "oc", cid)
             check_idx(c.get("hw"), s_dict, used_s, "hw", cid)
             check_idx(c.get("pr"), s_dict, used_s, "pr", cid)
             hf_val = check_idx(c.get("hf"), f_dict, used_f, "hf", cid)
@@ -193,7 +196,7 @@ def run_checks(compare_ref: str = "", min_ratio: float = 0.85) -> int:
                     errors.append(f"[6. DanglingLG] {fname}:{cid}.lg='{lg_val}' refs_legal 미존재")
 
             if c.get("sr_id"):
-                fatality_refs.append((cid, c["sr_id"]))
+                fatality_refs.append((cid, ind, c["sr_id"]))
 
             # 5. Verbatim Read-Only hygiene
             ov = str(c.get("ov") or "")
@@ -265,10 +268,17 @@ def run_checks(compare_ref: str = "", min_ratio: float = 0.85) -> int:
     if overlap:
         errors.append(f"[3. SeedOverlap] seedCases.ts ↔ 샤드 ID 충돌: {sorted(overlap)}")
 
-    # 6. SIF match refs & refs_legal integrity
-    dangling_sif = [f"{cid}->{ref}" for cid, ref in fatality_refs if ref not in sif_ids]
+    # 6. SIF match refs (existence + strict 0 cross-industry match guard) & refs_legal integrity
+    dangling_sif = [f"{cid}->{ref}" for cid, _, ref in fatality_refs if ref not in sif_ids]
     if dangling_sif:
         errors.append(f"[6. DanglingSifRef] {len(dangling_sif)}건 (예: {dangling_sif[:3]})")
+    cross_ind_sif = [
+        f"{cid}({ind})->{ref}({sif_industry_by_id[ref]})"
+        for cid, ind, ref in fatality_refs
+        if ref in sif_industry_by_id and sif_industry_by_id[ref] != ind
+    ]
+    if cross_ind_sif:
+        errors.append(f"[6. CrossIndSifMatch] 업종 교차 SIF 매칭 {len(cross_ind_sif)}건 (예: {cross_ind_sif[:3]})")
 
     laws_map = legal.get("laws_by_id", {})
     notices_map = legal.get("notices_by_id", {})

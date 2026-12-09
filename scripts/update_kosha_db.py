@@ -1,6 +1,7 @@
 import os
 import re
 import sys
+import copy
 import html
 import time
 import json
@@ -1757,6 +1758,8 @@ def _decode_shard_cases(shard):
             rec["legal_grp"] = get_s(row["lg"])
         else:
             rec["legal_grp"] = rec["work_type"]
+        if "oc" in row:
+            rec["orig_cls"] = get_s(row["oc"])
         if "ms" in row:
             rec["measure_source"] = ms_map.get(row["ms"], "equip_standard")
         elif st == "SIF" and row.get("pm"):
@@ -1982,9 +1985,9 @@ def _encode_v4_shard_payload(industry, updated_at, cases_list, templates_out):
             if pr_str and pr_str != default_pr and not has_pt:
                 row["pr"] = intern_s(pr_str)
 
-        # 5-axis structured taxonomy codes (omit defaults when equal to hw / wt!)
+        # 5-axis structured taxonomy codes (omit sp ONLY when decoder's exact default branch matches!)
         sp_str = (rec.get("sub_process") or "").strip()
-        if sp_str and sp_str != hw_str and sp_str != wt_str:
+        if sp_str and not ((hw_str and sp_str == hw_str) or (not hw_str and sp_str == wt_str)):
             row["sp"] = intern_s(sp_str)
         if rec.get("trade_grp"):
             row["tg"] = intern_s(rec["trade_grp"])
@@ -1995,6 +1998,8 @@ def _encode_v4_shard_payload(industry, updated_at, cases_list, templates_out):
         lg_str = (rec.get("legal_grp") or "").strip()
         if lg_str and lg_str != wt_str:
             row["lg"] = intern_s(lg_str)
+        if rec.get("orig_cls"):
+            row["oc"] = intern_s(rec["orig_cls"])
 
         # Compress KOSHA fatality image URL prefix into short `ia` attachment token
         img_url = (rec.get("source_image_url") or "").strip()
@@ -2166,13 +2171,14 @@ def write_sharded_databases(all_records, templates_out, output_dir):
         print("ERROR: 저장할 유효 데이터가 0건입니다.")
         sys.exit(1)
 
-    # Run unified 5-axis taxonomy classification & high-confidence SIF->FATALITY measure matching
+    # Run unified 5-axis taxonomy classification & Triple-Guard SIF->FATALITY/CASE measure matching
     match_stats = enrich_records_with_taxonomy_and_sif_matching(deduped)
     print(
-        f"[5축 세분화 & SIF->FATALITY 교차매칭 완료] "
+        f"[5축 세분화 & 3중 가드 SIF 교차매칭 완료] "
+        f"업종재분류={match_stats.get('industry_reclassified', 0)}건 | "
         f"SIF 색인={match_stats['sif_indexed']:,}건 | "
-        f"FATALITY 고신뢰 SIF 대책 매칭={match_stats['fatality_sif_matched']:,}/{match_stats['fatality_total']:,}건 "
-        f"({match_stats['fatality_sif_match_pct']}%, 평균점수 {match_stats['fatality_avg_score']})"
+        f"FATALITY={match_stats['fatality_sif_matched']:,}/{match_stats['fatality_total']:,}건 ({match_stats['fatality_sif_match_pct']}%) | "
+        f"CASE={match_stats.get('case_sif_matched', 0):,}/{match_stats.get('case_total', 0):,}건 ({match_stats.get('case_sif_match_pct', 0.0)}%, 평균 {match_stats.get('avg_score', match_stats['fatality_avg_score'])})"
     )
 
     industry_buckets = {"건설현장": [], "제조업": [], "서비스업": []}
@@ -2692,6 +2698,72 @@ LEGAL_WORK_GROUPS = [
         "guide_keywords": ["에너지 차단장치", "덤프트럭 및 화물자동차", "자동차 정비용 리프트", "차량 경정비"],
         "guide_exclude_keywords": ["유압절곡기", "컨베이어", "크레인", "공기질", "화학", "터널"],
         "guide_preferred_prefixes": ["M", "C", "G"],
+    },
+    {
+        "work_type": "임업·벌목·조경 작업",
+        "industry": "서비스업",
+        "match_keywords": ["벌목", "벌도목", "임업", "조재", "예초기", "조경", "수목", "체인톱", "농기계", "트랙터"],
+        "law_ids": ["R-38", "R-14", "R-32"],
+        "notice_query": "벌목 작업",
+        "media_queries": ["벌목 작업", "임업 벌목", "예초기", "조경 작업"],
+        "guide_keywords": ["벌목", "예초기", "임업", "작업계획서", "보호구"],
+        "guide_exclude_keywords": ["공기질", "방사선"],
+        "guide_preferred_prefixes": ["G", "M", "A"],
+    },
+    {
+        "work_type": "천장크레인·호이스트 작업",
+        "industry": "제조업",
+        "match_keywords": ["천장크레인", "천정크레인", "호이스트", "겐트리", "지브크레인", "줄걸이", "와이어로프", "인양"],
+        "law_ids": ["R-146", "R-163", "R-38"],
+        "notice_query": "천장크레인",
+        "media_queries": ["천장크레인", "호이스트", "줄걸이", "크레인 인양"],
+        "guide_keywords": ["천장크레인", "호이스트", "크레인", "줄걸이", "양중"],
+        "guide_exclude_keywords": ["공기질", "방사선"],
+        "guide_preferred_prefixes": ["M", "G", "C"],
+    },
+    {
+        "work_type": "철거·해체 작업",
+        "industry": "건설현장",
+        "match_keywords": ["철거", "해체", "발파", "석면해체", "구조물 해체", "건물 철거"],
+        "law_ids": ["R-38", "R-14", "R-42"],
+        "notice_query": "해체작업",
+        "media_queries": ["해체작업", "철거작업", "구조물 해체"],
+        "guide_keywords": ["해체", "철거", "추락", "붕괴", "낙하"],
+        "guide_exclude_keywords": ["공기질", "방사선"],
+        "guide_preferred_prefixes": ["C", "G", "D"],
+    },
+    {
+        "work_type": "거푸집·동바리·철근 작업",
+        "industry": "건설현장",
+        "match_keywords": ["거푸집", "동바리", "알폼", "갱폼", "시스템서포트", "철근", "콘크리트 타설"],
+        "law_ids": ["R-339", "R-56", "R-42"],
+        "notice_query": "거푸집 동바리",
+        "media_queries": ["거푸집 동바리", "시스템동바리", "콘크리트 타설"],
+        "guide_keywords": ["거푸집", "동바리", "가시설", "타설", "철근"],
+        "guide_exclude_keywords": ["공기질", "방사선"],
+        "guide_preferred_prefixes": ["C", "D", "G"],
+    },
+    {
+        "work_type": "전기·활선·설비 작업",
+        "industry": "건설현장",
+        "match_keywords": ["감전", "활선", "배전반", "분전반", "변압기", "전로", "전신주", "전기설비", "정전작업"],
+        "law_ids": ["R-319", "R-321", "R-42"],
+        "notice_query": "감전",
+        "media_queries": ["감전 예방", "정전작업", "분전반", "활선작업"],
+        "guide_keywords": ["감전", "정전", "충전부", "절연", "전기설비"],
+        "guide_exclude_keywords": ["공기질", "방사선"],
+        "guide_preferred_prefixes": ["E", "G", "M"],
+    },
+    {
+        "work_type": "화기·용접·폭발 작업",
+        "industry": "제조업",
+        "match_keywords": ["용접", "용단", "화기", "화재", "폭발", "유증기", "잔류가스", "가열로", "인화성물질"],
+        "law_ids": ["R-232", "R-239", "R-241"],
+        "notice_query": "용접 화재",
+        "media_queries": ["용접 화재", "화기작업", "폭발 예방"],
+        "guide_keywords": ["화기", "용접", "화재", "폭발", "인화성"],
+        "guide_exclude_keywords": ["공기질", "방사선"],
+        "guide_preferred_prefixes": ["P", "G", "M"],
     },
 ]
 
@@ -3708,6 +3780,114 @@ def run_moleg_laws_sync_or_audit(output_dir, apply_changes=False):
     print(f"[국가법령정보센터 동기화 완료] {refs_path}: {size_kb} KB (반영 {len(changed)}조 · 전체 {len(fresh_laws)}조)")
 
 
+def _compute_verbatim_fact_hash(rec):
+    """SHA-256 over ALL Read-Only verbatim KOSHA fact fields (AGENTS.md §4)."""
+    payload = {
+        "id": rec.get("id", ""),
+        "source_type": rec.get("source_type", ""),
+        "overview_raw": rec.get("overview_raw", ""),
+        "hazard_factor": rec.get("hazard_factor", ""),
+        "high_risk_work": rec.get("high_risk_work", ""),
+        "occurred_date": rec.get("occurred_date", ""),
+        "source_ref": rec.get("source_ref", ""),
+        "sif_meta": rec.get("sif_meta", None),
+        "title": rec.get("title", ""),
+    }
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _sync_expanded_24_legal_and_i18n(output_dir):
+    """
+    Guarantees all 24 canonical legal/i18n groups (18 existing preserved 100% + 6 new dedicated
+    groups) exist in local refs_legal.json & refs_media_i18n.json using ONLY already-verified
+    local laws_by_id, guides_by_no, and KOSHA media URLs (0 external API calls).
+    """
+    refs_path = os.path.join(output_dir, REFS_LEGAL_FILENAME)
+    i18n_path = os.path.join(output_dir, REFS_MEDIA_I18N_FILENAME)
+    if not os.path.exists(refs_path) or not os.path.exists(i18n_path):
+        return
+
+    with open(refs_path, "r", encoding="utf-8") as f:
+        leg = json.load(f)
+    with open(i18n_path, "r", encoding="utf-8") as f:
+        i18 = json.load(f)
+
+    groups = leg.get("groups", {})
+    i18_groups = i18.get("groups", {})
+    laws_by_id = leg.get("laws_by_id", {})
+
+    new_6_specs = [
+        (
+            "임업·벌목·조경 작업",
+            "서비스업",
+            ["벌목", "벌도목", "임업", "조재", "예초기", "조경", "수목", "체인톱", "농기계", "트랙터"],
+            ["R-38", "R-14", "R-32"],
+            "건물 시설관리·조명 교체",
+        ),
+        (
+            "천장크레인·호이스트 작업",
+            "제조업",
+            ["천장크레인", "천정크레인", "호이스트", "겐트리", "지브크레인", "줄걸이", "와이어로프", "인양"],
+            ["R-146", "R-163", "R-38"],
+            "타워크레인·양중 작업",
+        ),
+        (
+            "철거·해체 작업",
+            "건설현장",
+            ["철거", "해체", "발파", "석면해체", "구조물 해체", "건물 철거"],
+            ["R-38", "R-14", "R-42"],
+            "철골·지붕 고소 작업",
+        ),
+        (
+            "거푸집·동바리·철근 작업",
+            "건설현장",
+            ["거푸집", "동바리", "알폼", "갱폼", "시스템서포트", "철근", "콘크리트 타설"],
+            ["R-339", "R-56", "R-42"],
+            "굴착·가시설 토목 작업",
+        ),
+        (
+            "전기·활선·설비 작업",
+            "건설현장",
+            ["감전", "활선", "배전반", "분전반", "변압기", "전로", "전신주", "전기설비", "정전작업"],
+            ["R-319", "R-321", "R-42"],
+            "건물 시설관리·조명 교체",
+        ),
+        (
+            "화기·용접·폭발 작업",
+            "제조업",
+            ["용접", "용단", "화기", "화재", "폭발", "유증기", "잔류가스", "가열로", "인화성물질"],
+            ["R-232", "R-239", "R-241"],
+            "화학물질·밀폐탱크 작업",
+        ),
+    ]
+
+    added_leg = 0
+    added_i18 = 0
+    for gkey, ind, kws, law_ids, donor in new_6_specs:
+        if gkey not in groups and donor in groups:
+            base_g = copy.deepcopy(groups[donor])
+            base_g["work_type"] = gkey
+            base_g["industry"] = ind
+            base_g["match_keywords"] = kws
+            base_g["law_ids"] = [lid for lid in law_ids if lid in laws_by_id]
+            groups[gkey] = base_g
+            added_leg += 1
+        if gkey not in i18_groups and donor in i18_groups:
+            i18_groups[gkey] = copy.deepcopy(i18_groups[donor])
+            added_i18 += 1
+
+    leg.setdefault("stats", {})["group_count"] = len(groups)
+    i18.setdefault("stats", {})["groups_with_i18n"] = len(i18_groups)
+    i18["stats"]["group_count"] = len(i18_groups)
+
+    _atomic_write_json(refs_path, leg)
+    _atomic_write_json(i18n_path, i18)
+    print(
+        f"[24그룹 법령·다국어 SSoT 동기화 완료] "
+        f"refs_legal={len(groups)}그룹 (+{added_leg}) | refs_media_i18n={len(i18_groups)}그룹 (+{added_i18})"
+    )
+
+
 def reclassify_local_shards(output_dir):
     templates_out, tpl_key_to_id = {}, {}
     for t_key in TEMPLATES:
@@ -3722,81 +3902,48 @@ def reclassify_local_shards(output_dir):
     before_total = len(flat)
     before_by_source = Counter(r.get("source_type", "CASE") for r in flat)
     before_ids = {r["id"] for r in flat if r.get("id")}
+    before_hashes = {r["id"]: _compute_verbatim_fact_hash(r) for r in flat if r.get("id")}
 
     updated = []
     for rec in flat:
-        st = rec.get("source_type", "CASE")
-        # Whitespace-only verbatim hygiene (strips stray \n while preserving 100% of words & IDs)
-        if rec.get("overview_raw"):
-            rec["overview_raw"] = normalize_whitespace_verbatim(rec["overview_raw"])
-        if rec.get("hazard_factor"):
-            rec["hazard_factor"] = normalize_whitespace_verbatim(rec["hazard_factor"])
-        if rec.get("high_risk_work"):
-            rec["high_risk_work"] = normalize_whitespace_verbatim(rec["high_risk_work"])
-        if rec.get("title"):
-            rec["title"] = normalize_whitespace_verbatim(rec["title"])
-
+        # Preserve Read-Only verbatim fields 100% untouched (zero summary/rewrite)
         title = rec.get("title", "")
         overview = rec.get("overview_raw") or " ".join(rec.get("summary_3lines") or [])
-        ind = rec.get("industry", "건설현장")
-        if st == "FATALITY":
-            ind = classify_industry_for_unlabeled(title, overview)
-        hazard = detect_hazard(title, overview, explicit_hazard=None if st == "FATALITY" else rec.get("hazard_type"))
-
-        if st == "SIF":
-            if not rec.get("occurred_date"):
-                parsed_od = _extract_sif_occurred_date(overview)
-                if parsed_od:
-                    rec["occurred_date"] = parsed_od
-            eq = (rec.get("sif_meta") or {}).get("orgtNm") or rec.get("equipment") or ""
-            unit_work = rec.get("high_risk_work") or rec.get("process") or ""
-            factor = rec.get("hazard_factor") or ""
-            wt = classify_work_type(ind, f"{eq} {unit_work}", f"{factor} {overview}", hazard)
-            if not eq:
-                eq = extract_equipment(unit_work, overview, wt)
-            # Preserve existing verbatim SIF display title; only synthesize if empty
-            if not title:
-                title = build_sif_display_title(eq, unit_work, hazard, factor, rec.get("occurred_date", ""))
-                rec["title"] = title
-        else:
-            wt = classify_work_type(ind, title, overview, hazard)
-            eq = extract_equipment(title, overview, wt)
-            if st == "FATALITY":
-                rec["process"] = f"{ind} · {wt}"
-
+        hazard = rec.get("hazard_type") or detect_hazard(title, overview)
         t_id = register_template(select_template_key(hazard, f"{title} {overview}"), templates_out, tpl_key_to_id)
-        rec["industry"] = ind
-        rec["work_type"] = wt
-        rec["equipment"] = eq
         rec["hazard_type"] = hazard
         rec["t"] = t_id
         updated.append(rec)
 
+    # write_sharded_databases runs enrich_records_with_taxonomy_and_sif_matching (V2 SSoT pipeline)
     write_sharded_databases(updated, templates_out, output_dir)
 
-    # Post-write lossless integrity verification
+    # Post-write lossless & Read-Only verbatim fact hash integrity verification
     reloaded = load_existing_records_by_source(output_dir)
     after_flat = reloaded["FATALITY"] + reloaded["SIF"] + reloaded["CASE"]
     after_ids = {r["id"] for r in after_flat if r.get("id")}
     after_by_source = Counter(r.get("source_type", "CASE") for r in after_flat)
+    after_hashes = {r["id"]: _compute_verbatim_fact_hash(r) for r in after_flat if r.get("id")}
     missing_ids = before_ids - after_ids
     dup_count = len(after_flat) - len(after_ids)
+    hash_mismatches = [cid for cid, h in before_hashes.items() if after_hashes.get(cid) != h]
 
     print(
         f"[재분류 무결성 검증] Before={before_total:,}건 {dict(before_by_source)} "
         f"-> After={len(after_flat):,}건 {dict(after_by_source)} | "
-        f"중복제거={len(missing_ids)}건 · 중복ID={dup_count}건"
+        f"누락={len(missing_ids)}건 · 중복ID={dup_count}건 · 원문해시불일치={len(hash_mismatches)}건"
     )
-    if dup_count != 0 or len(after_flat) == 0:
-        print(f"ERROR: 재분류 무결성 위반! dup={dup_count}")
+    if dup_count != 0 or len(missing_ids) != 0 or len(hash_mismatches) != 0 or len(after_flat) == 0:
+        print(f"ERROR: 재분류 무결성 위반! dup={dup_count}, missing={len(missing_ids)}, hash_mismatch={len(hash_mismatches)}")
         sys.exit(1)
 
+    _sync_expanded_24_legal_and_i18n(output_dir)
     _sync_local_i18n_media_hygiene(output_dir)
 
 
 def _sync_local_i18n_media_hygiene(output_dir):
     """
-    Re-applies multi-language tag classification and guarantees 18/18 legal group coverage
+    Re-applies multi-language tag classification and guarantees 24/24 legal group coverage
     in existing local refs_media_i18n.json using ONLY verified KOSHA URLs already stored inside it.
     """
     i18n_path = os.path.join(output_dir, REFS_MEDIA_I18N_FILENAME)
