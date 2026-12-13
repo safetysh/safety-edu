@@ -1,0 +1,57 @@
+name: Sync KOSHA Reference Master DB
+
+on:
+  schedule:
+    # 매주 월요일 03:30 KST (UTC 일요일 18:30)
+    - cron: '30 18 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-kosha-ref
+  cancel-in-progress: false
+
+jobs:
+  sync-kosha-ref:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Fetch KOSHA Reference Master DBs
+        id: fetch
+        env:
+          DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
+          KOSHA_API_KEY: ${{ secrets.KOSHA_API_KEY }}
+        run: |
+          set +e
+          python scripts/fetch_kosha_ref.py
+          EXIT_CODE=$?
+          echo "exit_code=${EXIT_CODE}" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Commit updated KOSHA reference DBs
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A public/data/kosha_ref/
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: 공단 기준 마스터 DB(업종·기계설비·세부공정) 자동 동기화"
+            git pull --rebase
+            git push
+          else
+            echo "No changes in public/data/kosha_ref/ — skip commit."
+          fi
+
+      - name: Fail workflow if any dataset sync failed
+        if: steps.fetch.outputs.exit_code != '0'
+        run: |
+          echo "One or more KOSHA reference datasets failed to sync (exit_code=${{ steps.fetch.outputs.exit_code }})."
+          exit "${{ steps.fetch.outputs.exit_code }}"
