@@ -144,21 +144,21 @@ export const WeeklyPackageModal: React.FC<WeeklyPackageModalProps> = ({
         </div>
 
         {/* Action Footer */}
-        <div className="shrink-0 px-5 py-3.5 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+        <div className="shrink-0 px-5 py-3.5 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 max-sm:flex-col max-sm:items-stretch">
           <button
             type="button"
             onClick={onShuffle}
-            className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-[12px] font-bold inline-flex items-center justify-center gap-1.5 max-sm:w-full max-sm:min-h-[44px] cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>5일 편성 다시 뽑기</span>
           </button>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap max-sm:flex-col max-sm:items-stretch">
             <button
               type="button"
               onClick={onPrintWeekly}
-              className="min-h-[40px] px-3.5 py-1.5 rounded-lg border border-slate-300 bg-slate-900 hover:bg-slate-800 text-white text-[12px] font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[40px] px-3.5 py-1.5 rounded-lg border border-slate-300 bg-slate-900 hover:bg-slate-800 text-white text-[12px] font-bold inline-flex items-center justify-center gap-1.5 max-sm:w-full max-sm:min-h-[44px] cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>5장 A4 일괄 인쇄</span>
@@ -168,7 +168,7 @@ export const WeeklyPackageModal: React.FC<WeeklyPackageModalProps> = ({
               type="button"
               onClick={handleExportPptx}
               disabled={isExportingPptx}
-              className="min-h-[40px] px-4 py-1.5 rounded-lg bg-orange-700 hover:bg-orange-800 disabled:opacity-60 text-white text-[12px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[40px] px-4 py-1.5 rounded-lg bg-orange-700 hover:bg-orange-800 disabled:opacity-60 text-white text-[12px] font-extrabold inline-flex items-center justify-center gap-1.5 max-sm:w-full max-sm:min-h-[44px] cursor-pointer"
             >
               {isExportingPptx ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
