@@ -13,6 +13,232 @@ Design guardrails (AGENTS.md):
 
 import re
 from collections import Counter, defaultdict
+import json
+from pathlib import Path
+
+# ---------------------------------------------------------------------------
+# 0. Official KOSHA Reference Master DB Loader (`public/data/kosha_ref/*.json`)
+#    - industry_codes.json (232 official KSIC/KOSHA industry codes)
+#    - industry_machinery.json (730 official machinery items with industry classification)
+#    - construction_processes.json (626 official rows: 6 project types, 51 trades, 169 sub-processes)
+# ---------------------------------------------------------------------------
+_KOSHA_REF_CACHE = None
+
+
+def _norm_ref_key(text):
+    s = re.sub(r"^\d+(?:\.\d+)*\s*", "", (text or "").strip())
+    return re.sub(r"[\s·•,/()\[\]\-]+", "", s).lower()
+
+
+def load_kosha_ref_master(ref_dir=None):
+    global _KOSHA_REF_CACHE
+    if _KOSHA_REF_CACHE is not None and ref_dir is None:
+        return _KOSHA_REF_CACHE
+
+    candidates = []
+    if ref_dir:
+        candidates.append(Path(ref_dir))
+    here = Path(__file__).resolve().parent
+    candidates.append(here.parent / "public" / "data" / "kosha_ref")
+    candidates.append(Path.cwd() / "public" / "data" / "kosha_ref")
+
+    chosen_dir = None
+    for cand in candidates:
+        if (cand / "construction_processes.json").exists():
+            chosen_dir = cand
+            break
+
+    data = {
+        "loaded": False,
+        "dir": str(chosen_dir) if chosen_dir else "",
+        "industry_codes_count": 0,
+        "machinery_count": 0,
+        "construction_processes_count": 0,
+        "con_trades_norm": {},
+        "con_subs_norm": {},
+        "con_sub_to_trade": {},
+        "mach_by_name": {},
+        "mfg_only_mach_terms": set(),
+        "con_only_mach_terms": set(),
+        "svc_only_mach_terms": set(),
+    }
+
+    if not chosen_dir:
+        if ref_dir is None:
+            _KOSHA_REF_CACHE = data
+        return data
+
+    def _load_items(fname):
+        p = chosen_dir / fname
+        if not p.exists():
+            return []
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+            return doc.get("items") or []
+        except Exception:
+            return []
+
+    ind_items = _load_items("industry_codes.json")
+    mach_items = _load_items("industry_machinery.json")
+    con_items = _load_items("construction_processes.json")
+
+    data["loaded"] = bool(ind_items or mach_items or con_items)
+    data["industry_codes_count"] = len(ind_items)
+    data["machinery_count"] = len(mach_items)
+    data["construction_processes_count"] = len(con_items)
+
+    for row in con_items:
+        tr = (row.get("공종명") or "").strip()
+        sb = (row.get("세부공정명") or "").strip()
+        if tr:
+            data["con_trades_norm"][_norm_ref_key(tr)] = tr
+        if sb:
+            nk = _norm_ref_key(sb)
+            data["con_subs_norm"][nk] = sb
+            if tr:
+                data["con_sub_to_trade"][nk] = tr
+
+    mach_inds = defaultdict(set)
+    for row in mach_items:
+        name = (row.get("기계설비명") or "").strip()
+        d1 = (row.get("업종대분류") or "").strip()
+        if not name:
+            continue
+        mapped_ind = "건설현장" if "건설" in d1 else ("제조업" if "제조" in d1 else "서비스업")
+        mach_inds[name].add(mapped_ind)
+        data["mach_by_name"].setdefault(name, []).append({
+            "industry": mapped_ind,
+            "d1": d1,
+            "d2": (row.get("업종중분류") or "").strip(),
+            "d3": (row.get("업종소분류") or "").strip(),
+        })
+
+    for name, inds in mach_inds.items():
+        if len(name) < 3:
+            continue
+        if inds == {"제조업"}:
+            data["mfg_only_mach_terms"].add(name)
+        elif inds == {"건설현장"}:
+            data["con_only_mach_terms"].add(name)
+        elif inds == {"서비스업"}:
+            data["svc_only_mach_terms"].add(name)
+
+    if ref_dir is None:
+        _KOSHA_REF_CACHE = data
+    return data
+
+
+def _map_official_machinery_to_equip_group(eq_text, full_text, industry):
+    """Uses KOSHA official 730-item industry_machinery master to upgrade vague/general_facility equipment."""
+    ref = load_kosha_ref_master()
+    if not ref["loaded"]:
+        return None
+    target = f"{eq_text} {full_text}"
+    # Curated official KOSHA machinery names -> canonical 29 equip_group mapping
+    if re.search(r"양망기|어선\s*양망|권양기|캡스턴|윈치", target):
+        return "overhead_hoist"
+    if re.search(r"소각로|보일러|건조기|열교환기|용해로|가열로|버너", target):
+        return "hot_work_fire"
+    if re.search(r"에어컨\s*실외기|실외기|냉동기|공조기|환풍기|배관|구동\s*밸브|밸브|흡입장치|집진기", eq_text):
+        if re.search(r"감전|누전|절연|배전", full_text):
+            return "electrical"
+        if re.search(r"옥상|외벽|사다리|단부|떨어짐|추락", full_text):
+            return "edge_opening"
+        if re.search(r"질식|가스|밀폐|탱크|저수조|피트", full_text):
+            return "confined_space"
+    if re.search(r"금속가공설비|선반|밀링|CNC|둥근톱|목재가공|절단기|연삭기|벤딩머신|조립기", eq_text):
+        return "mixer_machine_tool"
+    if re.search(r"열차|기차|철도차량|레일|기관차|트랙터|화물|차량|밀리는\s*차량", eq_text):
+        return "cargo_vehicle"
+    if re.search(r"상하차\s*설비|적재화물|파렛트|팔레트", eq_text):
+        return "forklift" if "지게차" in full_text else "cargo_vehicle"
+    if re.search(r"저수조|물탱크|반응조|정화조|집수정|지하\s*피트", eq_text):
+        return "confined_space"
+    if re.search(r"통신케이블|절연구조물|전신주|전주|고압선", eq_text):
+        return "electrical"
+    return None
+
+
+def match_official_construction_process(rec, eq_grp):
+    """Maps a construction record to KOSHA official 626-row construction_processes (공종명, 세부공정명)."""
+    ref = load_kosha_ref_master()
+    if not ref["loaded"] or rec.get("industry") != "건설현장":
+        return "", ""
+
+    p2 = (rec.get("p2") or (rec.get("sif_meta") or {}).get("sifMclsfNm") or "").strip()
+    p3 = (rec.get("p3") or (rec.get("sif_meta") or {}).get("sifSclsfNm") or "").strip()
+
+    # 1) Direct normalized exact match against official 169 세부공정명
+    for cand in (p3, p2):
+        nk = _norm_ref_key(cand)
+        if nk and nk in ref["con_subs_norm"]:
+            sb = ref["con_subs_norm"][nk]
+            tr = ref["con_sub_to_trade"].get(nk, "")
+            return tr, sb
+
+    # 2) Direct normalized exact match against official 51 공종명
+    nk_p2 = _norm_ref_key(p2)
+    if nk_p2 and nk_p2 in ref["con_trades_norm"]:
+        return ref["con_trades_norm"][nk_p2], ""
+
+    # 3) High-precision bridge from SIF labels / text / eq_grp to official KOSHA 51 공종명 & 169 세부공정명
+    txt = f"{p2} {p3} {rec.get('equipment', '')} {rec.get('title', '')} {rec.get('overview_raw', '')}"
+    bridge_rules = [
+        (r"갱폼", ("갱폼작업", "갱폼 조립")),
+        (r"슬립폼|슬라이딩\s*폼", ("슬립폼작업", "슬립 폼(슬라이딩 폼) 인양")),
+        (r"라이닝\s*거푸집", ("라이닝거푸집작업", "라이닝거푸집 설치")),
+        (r"거푸집.*해체|동바리.*해체", ("거푸집작업", "거푸집 동바리 해체")),
+        (r"거푸집.*인양", ("거푸집작업", "거푸집 동바리 인양")),
+        (r"거푸집|동바리|알폼|시스템\s*서포트", ("거푸집작업", "거푸집 동바리 조립")),
+        (r"철근.*가공|철근.*운반", ("철근작업", "철근가공 및 운반")),
+        (r"철근", ("철근작업", "철근조립")),
+        (r"콘크리트.*양생|양생.*갈탄", ("콘크리트작업", "콘크리트양생")),
+        (r"콘크리트.*타설|레미콘|펌프카", ("콘크리트작업", "콘크리트타설")),
+        (r"흙막이.*해체", ("흙막이지보공작업", "흙막이지보공 해체")),
+        (r"흙막이|지보공|가시설", ("흙막이지보공작업", "흙막이지보공 설치")),
+        (r"기초\s*파일|항타|파일\s*천공|두부정리", ("기초파일작업", "기초 파일항타")),
+        (r"터널.*발파|발파\s*천공|발파", ("터널굴착작업", "터널 발파")),
+        (r"터널.*보강|숏크리트|락볼트|강지보", ("터널보강작업", "터널 강지보")),
+        (r"터널|TBM|쉴드|Shield", ("특수터널작업", "특수터널 (TBM공법)")),
+        (r"PSC|교량\s*거더|거더", ("PSC교량작업", "PSC 교량 거더 인양 및 거치")),
+        (r"강교|교량|FCM|ILM|MSS|사장교|현수교", ("강교설치작업", "강교 부재 조립")),
+        (r"맨홀|관부설|상수도|하수도|우수관|오수관|관로", ("맨홀 및 관부설작업", "맨홀 및 관부설")),
+        (r"되메움|토사\s*반출", ("굴착작업", "굴착 토사반출")),
+        (r"굴착|터파기|절토|사면|옹벽", ("굴착작업", "굴착")),
+        (r"포장|아스콘|피니셔|롤러|다짐", ("포장작업", "포장시공")),
+        (r"데크\s*플레이트|Deck\s*Plate", ("철골작업", "철골 Deck Plate 설치")),
+        (r"철골|H형강|H빔|트러스", ("철골작업", "철골 인양")),
+        (r"판넬|샌드위치\s*패널|외부마감", ("판넬 등 외부마감작업", "판넬 등 외부마감 시공")),
+        (r"창호|유리|커튼월", ("창호 및 유리작업", "창호 및 유리 설치")),
+        (r"수장|석고보드|도배|천장\s*마감|인테리어", ("수장작업", "수장시공(석고보드")),
+        (r"석재|타일|줄눈|코킹", ("석재 및 타일작업", "석재 및 타일 붙임")),
+        (r"조적|미장|견출|벽돌", ("조적", "미장 및 견출작업")),
+        (r"방수|우레탄\s*방수|보호몰탈", ("방수작업", "방수 면처리")),
+        (r"실내\s*도장", ("도장작업", "실내도장")),
+        (r"도장|페인트", ("도장작업", "실외도장")),
+        (r"엘리베이터|승강기", ("엘리베이터 설치작업", "엘리베이터 기계설치")),
+        (r"특고압|활선|전주|전신주", ("전기설비작업", "전기 특고압선로")),
+        (r"전기.*배선", ("전기설비작업", "전기설비 배선")),
+        (r"전기설비|분전반|배전반", ("전기설비작업", "전기설비 설치")),
+        (r"기계설비|배관|덕트|공조|소방설비", ("기계설비작업", "기계설비 설치")),
+        (r"타워\s*크레인", ("양중기작업", "타워크레인")),
+        (r"이동식\s*크레인|카고\s*크레인|크레인", ("양중기작업", "이동식 크레인")),
+        (r"곤돌라|달비계", ("양중기작업", "곤도라")),
+        (r"건설용\s*리프트|호이스트카|리프트", ("양중기작업", "리프트")),
+        (r"지붕|채광창|슬레이트", ("안전가시설작업", "경사지붕")),
+        (r"개구부|단부|작업발판", ("안전가시설작업", "개구부")),
+        (r"비계|사다리|고소작업대", ("안전가시설작업", "가설통로 또는 가설계단")),
+        (r"조경|수목|벌목", ("조경작업", "조경시공 및 설치")),
+        (r"그라우팅", ("그라우팅작업", "그라우팅 천공 및 시공")),
+        (r"잡철물|금속\s*시공", ("금속 및 잡철물작업", "금속 및 잡철물 시공")),
+        (r"용접|분전반|가설전기", ("가설전기작업", "교류아크 용접기")),
+    ]
+    for pat, (tr, sb) in bridge_rules:
+        if re.search(pat, txt, re.I):
+            return tr, sb
+
+    return ("작업환경", "작업환경 (조명)") if eq_grp == "general_facility" else ("안전가시설작업", "개구부")
+
 
 # ---------------------------------------------------------------------------
 # 1. Canonical Equipment Group Taxonomy (29 granular groups)
@@ -182,6 +408,37 @@ def resolve_industry_conservative(rec):
     orig_ind = rec.get("industry", "건설현장")
     st = rec.get("source_type", "CASE")
     if st == "SIF":
+        # Ultra-high-precision guard for unmistakable KOSHA SIF cross-industry misallocations
+        # (preserves 100% of verbatim factual fields & original `orig_cls` provenance).
+        eq_s = (rec.get("sif_meta") or {}).get("orgtNm") or rec.get("equipment") or ""
+        ov_s = rec.get("overview_raw", "")
+        hf_s = rec.get("hazard_factor", "")
+        hw_s = rec.get("high_risk_work", "")
+        full_s = f"{eq_s} {ov_s} {hf_s} {hw_s}"
+        if orig_ind == "서비스업":
+            if (
+                re.search(r"신축\s*공사|증축\s*공사|정비사업\s*현장|재건축\s*현장|교량\s*공사|터널\s*공사|타워\s*크레인\s*캣헤드", full_s)
+                or (re.search(r"항타기|강재\s*거푸집|시스템\s*비계", full_s) and re.search(r"공사|현장|거푸집", full_s))
+            ) and not re.search(r"배송|배달|택배|청소|미화|관리사무소|경비|임업|벌목|폐기물\s*수거", full_s):
+                return "건설현장"
+            if (
+                re.search(r"사출\s*성형기|블로우\s*몰딩|조선소\s*내?\s*도크|제철소|용광로|주조\s*공장", full_s)
+                and not re.search(r"이전\s*공사|신축|증축|철거|폐기물|창고|화물\s*자동차|적재함.*상차", full_s)
+            ):
+                return "제조업"
+        elif orig_ind == "건설현장":
+            if (
+                re.search(r"OO공장|공장\s*내|제조\s*공장|생산\s*라인", full_s)
+                and re.search(r"컨베이어|사출\s*성형기|프레스|선반|밀링|압연기", full_s)
+                and not re.search(r"신축|증축|철거|해체|설치\s*공사|건설\s*현장|공사\s*현장", full_s)
+            ):
+                return "제조업"
+        elif orig_ind == "제조업":
+            if (
+                re.search(r"벌목\s*작업.*벌도목|양돈\s*축사|축사.*사료\s*탱크|OO농장", full_s)
+                and not re.search(r"목재\s*공장|목재\s*가공|제재소|합판|사료\s*제조\s*공장", full_s)
+            ):
+                return "서비스업"
         return orig_ind
 
     eq = rec.get("equipment", "")
@@ -280,17 +537,45 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         return "excavator"
 
     # Pre-guard: aggregate/earth collapse burial -> excavation_shoring (not confined_space)
-    if re.search(r"골재\s*붕괴|토사\s*절취|토사\s*붕괴|낙석", f"{eq} {ti}"):
+    if re.search(r"골재\s*붕괴|토사\s*절취|토사\s*붕괴|낙석(?!\s*제외)", f"{eq} {ti}"):
         return "excavation_shoring"
 
     # Pre-guard: backing vehicle collision during tunnel/road maintenance -> cargo_vehicle
     if re.search(r"후진하는\s*차량|후진\s*차량", f"{eq} {ti}"):
         return "cargo_vehicle"
 
+    # Pre-guard: woodworking factory circular saw (둥근톱/목재가공기계) -> mixer_machine_tool, NOT forestry_agri
+    if re.search(r"목재\s*가공용?\s*기계|둥근톱|합판\s*재단|목재\s*포장\s*공장", full) and not re.search(r"벌목|벌도목|임업|벌채", full):
+        return "mixer_machine_tool"
+
+    # Pre-guard: carried/lifted load disambiguation (중량물(절곡기 측판), 운반물(H빔), 폐전신주 적재함)
+    if re.search(r"운반물\(|화물운반트럭|적재함.*파손|결박용\s*레버", full) and re.search(r"화물|트럭|적재함|하차|상차|운반", full) and not re.search(r"크레인|호이스트", eq_ti):
+        return "cargo_vehicle"
+    if re.search(r"중량물\((?:절곡기|프레스|기계)", eq) and re.search(r"크레인|인양|줄걸이|설치\s*작업", full):
+        return "crane_rigging"
+
+    # Pre-guard: air compressor / PBD drill / asphalt paver in construction -> construction_machinery, NOT waste_crusher
+    # Pre-guard: road milling machine (노면파쇄기) -> construction_machinery, NOT waste_crusher
+    if re.search(r"노면\s*파쇄기|아스팔트\s*절삭기", full):
+        return "construction_machinery"
+    # Pre-guard: industrial engine-block washer mentioning (농기계 등) -> mixer_machine_tool, NOT forestry_agri
+    if re.search(r"세척기|에어\s*실린더|실린더\s*블럭|조크러셔", full) and not re.search(r"벌목|벌도목|트랙터\s*운전|경운기", full):
+        return "mixer_machine_tool"
+
+    if re.search(r"공기\s*압축기|에어\s*콤프레셔|천공기|PBD|아스콘\s*절삭|폐아스콘", full):
+        if re.search(r"덤프|트럭|후진", full) and re.search(r"트럭|덤프", eq_ti):
+            return "cargo_vehicle"
+        if not re.search(r"폐기물\s*선별|재활용\s*파쇄|진개차", full):
+            return "construction_machinery"
+
     # Pre-guard: forestry/logging & waste crusher & elevator/parking lift
-    if re.search(r"벌목|벌도목|조재|예초기|수목\s*굴취|조경수|체인톱|기계톱|트랙터|경운기|콤바인|임업", eq_ti):
+    if re.search(r"벌목|벌도목|조재|예초기|수목\s*굴취|조경수|체인톱|기계톱|트랙터|경운기|콤바인|임업", eq_ti) or (
+        re.search(r"나무\(벌도목\)|벌도목|벌목\s*작업", eq_ti)
+    ):
         return "forestry_agri"
-    if re.search(r"파쇄기|분쇄기|압축기|선별기|압축진개|진개차|폐기물\s*수거|재활용\s*압축", eq_ti):
+    if re.search(r"파쇄기|분쇄기|선별기|압축진개|진개차|폐기물\s*수거|재활용\s*압축|(?:폐기물|재활용|고철)\s*압축기", eq_ti) and not (
+        industry == "건설현장" and re.search(r"조적\s*벽체|벽체|바닥\s*붕괴|라바콘|도로\s*보수|트럭류", full)
+    ):
         return "waste_crusher"
     if _RE_ELEVATOR_LIFT.search(eq_ti):
         return "elevator_lift"
@@ -384,19 +669,23 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         return "cargo_vehicle"
     if re.search(r"프레스|사출성형기|사출기|전단기|절곡기|성형기|금형|다이캐스팅", eq_ti):
         return "press_forming"
-    if re.search(r"폐기물|재활용|압축진개|파쇄기|분쇄기|압축기|선별기", eq_ti) and (
-        industry == "서비스업" or re.search(r"폐기물|재활용|쓰레기|수거|파쇄|압축", full)
+    if re.search(r"압축진개|파쇄기|분쇄기|선별기|진개차|(?:폐기물|재활용|쓰레기)\s*(?:압축|파쇄|수거|선별)", eq_ti) or (
+        industry == "서비스업" and re.search(r"폐기물|재활용|쓰레기", eq_ti) and re.search(r"파쇄|압축|선별|수거|진개차|투하", full)
     ):
         return "waste_crusher"
     if re.search(r"컨베이어|이송장치|이송\s*벨트", eq_ti):
         return "conveyor_rotary"
-    if re.search(r"배합기|혼합기|교반기|선반|밀링|연삭기|압연|롤러기|회전체|산업용\s*로봇|로봇|절단기(?!구)|보링|와인더", eq_ti):
+    if re.search(r"배합기|혼합기|교반기|선반|밀링|연삭기|압연|롤러기|회전체|산업용\s*로봇|로봇|절단기(?!구)|보링|와인더|둥근톱", eq_ti):
         return "mixer_machine_tool"
-    if re.search(r"굴착\s*사면|가시설|흙막이|석축|옹벽|터파기|토사", eq_ti):
+    if re.search(r"반응조\s*내부|스케일\s*제거|가스\s*배출용\s*배관", full) and not re.search(r"굴착|토사|흙막이", full):
+        return "confined_space"
+    if re.search(r"굴착\s*사면|가시설|흙막이|석축|옹벽|터파기|토사", eq_ti) and not re.search(r"벌도목|나무|차량\s*적재함|반응조", full):
         return "excavation_shoring"
-    if re.search(r"벌목|벌도목|임업|원목|수목|굴취|전정|조경수|조경\s*작업|예초기|체인톱|기계톱|트랙터|경운기|콤바인|축사|농기계", full):
+    if re.search(r"벌목|벌도목|임업|수목\s*굴취|전정|조경수|조경\s*작업|예초기|체인톱|기계톱|트랙터|경운기|콤바인|축사|농기계", full) and not (
+        industry == "제조업" and re.search(r"목재\s*공장|목재\s*가공|목재\s*포장|제재소|합판|원목\s*야적", full)
+    ):
         return "forestry_agri"
-    if _RE_KITCHEN_CONTEXT.search(full):
+    if _RE_KITCHEN_CONTEXT.search(full) and industry != "건설현장" and not re.search(r"식사\s*및\s*음주|흙막이|물웅덩이", full):
         return "kitchen_food"
     if _RE_FIRE_HOTWORK.search(eq_ti):
         return "hot_work_fire"
@@ -410,6 +699,11 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         return "general_facility"
     if re.search(r"단부|개구부|작업발판|비계", full):
         return "edge_opening"
+
+    # Priority 1.5: Official KOSHA 730-item industry_machinery master fallback
+    ref_eq = _map_official_machinery_to_equip_group(eq, full, industry)
+    if ref_eq:
+        return ref_eq
 
     # Priority 2: Work-type fallback
     wt_fallback = {
@@ -573,8 +867,12 @@ def resolve_work_type_granular(ind, eq_grp, rf_cat, rec):
             return "타워크레인·이동식크레인 양중 작업"
         if eq_grp == "confined_space" or rf_cat == "RF_CONFINED_GAS_ASPHYX" or re.search(r"밀폐|양생|갈탄|맨홀|정화조|방수\s*작업|방수면|실내\s*도장|우레탄\s*방수", head):
             return "밀폐공간·양생·방수 작업"
-        if eq_grp in ("electrical", "elevator_lift", "hot_work_fire") or rf_cat in ("RF_ELECTRIC_ARC_SHOCK", "RF_FIRE_EXPLOSION_VAPOR") or re.search(r"전기\s*설비|배전|분전반|기계\s*설비|배관|덕트|소방\s*설비|승강기\s*설치|용접|화기", head):
+        if eq_grp in ("electrical", "elevator_lift", "hot_work_fire", "conveyor_rotary", "mixer_machine_tool") or rf_cat in ("RF_ELECTRIC_ARC_SHOCK", "RF_FIRE_EXPLOSION_VAPOR") or re.search(r"전기\s*설비|배전|분전반|기계\s*설비|배관|덕트|소방\s*설비|승강기\s*설치|용접|화기|컨베이어", head):
             return "전기·기계설비·배관 작업"
+        if eq_grp == "edge_opening" and re.search(r"도장|미장|견출|조적|타일|석재|창호|유리|수장|석고보드|내장|인테리어", full) and not re.search(r"철골|H형강|H빔|트러스|데크플레이트", full):
+            return "지붕·채광창·외부마감 작업"
+        if eq_grp == "edge_opening" and re.search(r"방수\s*작업|방수면|우레탄\s*방수|보호몰탈", full) and not re.search(r"철골|H형강|H빔", full):
+            return "밀폐공간·양생·방수 작업"
         if eq_grp in ("steel_structure", "edge_opening", "awp"):
             return "철골·고소 구조물 작업"
         if re.search(r"철거|해체", full):
@@ -665,14 +963,23 @@ def resolve_sub_process(rec, eq_grp, rf_cat):
     elif eq_grp == "steel_structure":
         sp = "철골·H형강·데크플레이트 조립"
     elif eq_grp == "formwork_shoring":
-        if re.search(r"철근", f"{eq} {ti} {hw}"):
+        if re.search(r"갱폼|슬립폼|슬라이딩\s*폼|라이닝\s*거푸집", full):
+            sp = "갱폼·슬립폼 인양·조립·해체"
+        elif re.search(r"철근", f"{eq} {ti} {hw}"):
             sp = "철근 가공·배근 작업"
         elif re.search(r"타설|레미콘|펌프카", f"{eq} {ti} {hw}"):
             sp = "콘크리트 타설·양생 작업"
         else:
             sp = "거푸집·동바리 조립·해체"
     elif eq_grp == "excavation_shoring":
-        sp = "맨홀·지하 관로 부설·정비" if re.search(r"맨홀|관로|관부설|상수도|하수도|우수관|오수관", full) else "굴착사면·흙막이 토목 작업"
+        if re.search(r"터널|발파|숏크리트|락볼트|교량|PSC|강교|케이슨", full):
+            sp = "터널·발파·교량 특수토목 작업"
+        elif re.search(r"맨홀|관로|관부설|상수도|하수도|우수관|오수관", full):
+            sp = "맨홀·지하 관로 부설·정비"
+        elif re.search(r"흙막이|지보공|가시설|토류판", full):
+            sp = "흙막이 지보공 설치·해체"
+        else:
+            sp = "굴착사면·토사반출 토목 작업"
     elif eq_grp == "excavator":
         sp = "굴착기·토공 장비 작업"
     elif eq_grp == "construction_machinery":
@@ -713,6 +1020,8 @@ def resolve_sub_process(rec, eq_grp, rf_cat):
     elif eq_grp == "mixer_machine_tool":
         if re.search(r"로봇|자동화", full):
             sp = "산업용 로봇·자동화설비 점검"
+        elif re.search(r"둥근톱|목재\s*가공|합판|제재", full):
+            sp = "목재가공·둥근톱·제재 가공"
         elif re.search(r"혼합기|배합기|교반기|분쇄기", full):
             sp = "혼합기·교반기 원료투입·청소"
         else:
@@ -749,8 +1058,14 @@ def resolve_sub_process(rec, eq_grp, rf_cat):
     elif eq_grp == "edge_opening":
         if wt == "철거·해체 작업" or re.search(r"철거|해체", full):
             sp = "구조물 철거·해체 고소작업"
-        elif re.search(r"도장|미장|방수|타일|조적|내장", full):
-            sp = "내·외부 마감(도장·미장·방수) 작업"
+        elif re.search(r"방수|우레탄|보호몰탈", full):
+            sp = "방수면처리·방수 시공"
+        elif re.search(r"도장|페인트|면처리", full):
+            sp = "도장 면처리·실내외 도장"
+        elif re.search(r"창호|유리|커튼월|수장|석고보드|도배|인테리어", full):
+            sp = "창호·유리·수장 마감 시공"
+        elif re.search(r"조적|미장|견출|타일|석재|벽돌", full):
+            sp = "조적·미장·견출·타일 시공"
         elif re.search(r"배관|덕트|기계설비|공조|소방", full):
             sp = "기계·배관·덕트 설비 설치"
         else:
@@ -984,6 +1299,7 @@ _CONFLICT_EQUIP_TOKENS = [
     "채광창", "슬레이트", "지붕", "거푸집", "동바리", "흙막이", "항타기", "펌프카",
     "벌목", "벌도목", "예초기", "트랙터", "선박", "어선", "승강기", "엘리베이터",
     "이륜차", "오토바이", "믹서트럭", "덤프트럭", "트레일러", "롤러",
+    "리프트", "운반구", "호이스트카", "카리프트", "기계식주차",
 ]
 
 # Hyper-specific outlier phrases that should NOT leak from a niche SIF record into general cases
@@ -1041,7 +1357,17 @@ def _clean_candidate_measures_for_target(raw_measures, target_full_compact):
                     continue
                 if bad_tok == "이동식비계" and "비계" in target_full_compact and "시스템" not in target_full_compact:
                     continue
-                if bad_tok in ("타워크레인", "천장크레인", "이동식크레인") and "크레인" in target_full_compact:
+                # Strict crane sub-type separation: never leak tower-crane install/dismantle measures into mobile/overhead cranes
+                if bad_tok == "타워크레인" and "타워크레인" not in target_full_compact:
+                    conflict = True
+                    break
+                if bad_tok == "천장크레인" and not any(k in target_full_compact for k in ("천장크레인", "천정크레인", "호이스트")):
+                    conflict = True
+                    break
+                if bad_tok == "이동식크레인" and not any(k in target_full_compact for k in ("이동식크레인", "카고크레인", "크레인")):
+                    conflict = True
+                    break
+                if bad_tok in ("타워크레인", "천장크레인", "이동식크레인"):
                     continue
                 conflict = True
                 break
@@ -1270,6 +1596,26 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
             if len(chosen) >= 4:
                 break
 
+        # Hazard-mechanism consistency guard: ensure matched SIF measures actually address the primary hazard
+        if len(chosen) >= 2:
+            chosen_joined = " ".join(chosen)
+            hz_t = rec.get("hazard_type", "")
+            if hz_t == "떨어짐" and not re.search(
+                r"추락|떨어|안전대|안전난간|발판|비계|사다리|개구부|덮개|방호망|고소|구명줄|채광창|안전모|탑승|단부|안전벨트|전도",
+                chosen_joined,
+            ):
+                chosen = []
+            elif hz_t == "감전" and not re.search(
+                r"감전|절연|전원|차단|접지|검전|무전압|활선|충전부|누전|전기",
+                chosen_joined,
+            ):
+                chosen = []
+            elif hz_t == "끼임" and not re.search(
+                r"끼임|운전\s*정지|정지|LOTO|잠금|방호|덮개|인터록|협착|유압|안전지주|안전블록|지지대|출입금지|신호수|유도|전원",
+                chosen_joined,
+            ):
+                chosen = []
+
         if len(chosen) >= 2:
             rec["preventive_measures"] = chosen
             rec["measure_source"] = "kosha_sif_matched"
@@ -1282,8 +1628,33 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
                 case_matched += 1
             all_scores.append(top_score)
 
+    # Compute official KOSHA 3-Master-DB alignment telemetry (read-only metadata)
+    ref_master = load_kosha_ref_master()
+    con_total = 0
+    con_trade_aligned = 0
+    con_sub_aligned = 0
+    for r in records:
+        if r.get("industry") == "건설현장":
+            con_total += 1
+            tr_off, sb_off = match_official_construction_process(r, r.get("eq_grp", ""))
+            if tr_off:
+                con_trade_aligned += 1
+            if sb_off:
+                con_sub_aligned += 1
+
     return {
         "total_records": len(records),
+        "kosha_ref_alignment": {
+            "ref_loaded": ref_master["loaded"],
+            "official_industry_codes": ref_master["industry_codes_count"],
+            "official_machinery_items": ref_master["machinery_count"],
+            "official_construction_processes": ref_master["construction_processes_count"],
+            "construction_total": con_total,
+            "construction_official_trade_aligned": con_trade_aligned,
+            "construction_official_trade_pct": round((con_trade_aligned / con_total * 100), 1) if con_total else 0.0,
+            "construction_official_sub_aligned": con_sub_aligned,
+            "construction_official_sub_pct": round((con_sub_aligned / con_total * 100), 1) if con_total else 0.0,
+        },
         "industry_reclassified": industry_moved,
         "sif_indexed": sum(len(v) for v in sif_by_ind_rf.values()),
         "fatality_total": fat_total,

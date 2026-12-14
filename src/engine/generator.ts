@@ -2313,6 +2313,146 @@ const EXTRA_EQUIP_GUIDES: Record<string, EquipmentPriorityGuide> = {
     ],
     worker_slogan: '배달 이륜차! 안전모 턱끈 · 정차 후 스마트폰 확인 · 대형차 사각지대 회피!',
   },
+  elevator_lift: {
+    id: 'elevator_lift',
+    equipRe: /승강기|엘리베이터|건설용\s*리프트|기계식\s*주차|주차설비|화물용\s*리프트|호이스트카/,
+    preventive_measures: [
+      '승강기·리프트·기계식 주차설비 점검·수리 전 주전원 차단(LOTO) 및 조작반 잠금·표지판 부착',
+      '승강로·피트 내부 진입 전 카(운반구) 추락방지 안전지주·안전블록 설치 및 비상정지 스위치 작동 확인',
+      '승강로 개구부·층별 승강장 안전난간 및 문열림 인터록(연동장치) 임의 해제 절대 금지',
+      '점검 운전 시 2인 1조 배치 및 무전·신호 체계 확보, 카 상부 작업 시 안전대 고리 체결 필수',
+    ],
+    tbm_checklist: [
+      '승강기·리프트·주차설비 주전원 차단(LOTO) 및 조작금지 표지판 부착을 확인했는가?',
+      '피트·승강로 하부 진입 전 안전지주·비상정지 스위치 정상 작동을 점검했는가?',
+      '승강장 문열림 인터록 및 승강로 개구부 추락방호 조치가 유지되고 있는가?',
+    ],
+    ox_comparison: [
+      {
+        wrong: '“기계식 주차설비·승강기 피트에 잠깐 내려가 이물질만 뺄 건데 전원 끄지 말고 빨리 하자.”',
+        right: '반드시 주전원을 차단·잠금(LOTO)하고 비상정지 스위치를 누른 뒤 2인 1조로 진입한다.',
+        note: '전원 미차단 상태 승강로·주차설비 불시 기동은 치명적 끼임·압사 사망사고의 핵심 원인입니다.',
+      },
+      {
+        wrong: '“리프트 문열림 안전장치가 자꾸 걸리니 스위치를 테이프로 고정해 놓고 자재를 올리자.”',
+        right: '인터록(연동장치) 임의 해제를 절대 금지하고, 고장 시 즉시 운행을 중지한 뒤 정비한다.',
+        note: '인터록 해제는 개방된 승강로 추락 및 운반구 협착 사고로 직결됩니다.',
+      },
+    ],
+    worker_slogan: '승강기·리프트! 점검 전 주전원 LOTO · 인터록 해제 금지 · 2인 1조 확인!',
+  },
+  formwork_shoring: {
+    id: 'formwork_shoring',
+    equipRe: /거푸집|동바리|알폼|갱폼|슬립폼|시스템\s*서포트|철근|콘크리트\s*타설/,
+    preventive_measures: [
+      '거푸집·동바리 조립도 사전 작성·검토 및 수평연결재·가새·전용 철물(핀·클램프) 규격 체결 철저',
+      '콘크리트 타설 시 편심·집중하중 방지(분산 타설) 및 하부 동바리 변형·침하 감시자 상시 배치',
+      '갱폼·거푸집 인양·해체 전 볼트·앵커 체결 상태 확인 및 인양 고리 결속 전 선해체 절대 금지',
+      '콘크리트 설계기준강도 확보 전 동바리·거푸집 조기 해체 금지 및 하부 출입통제 구역 설정',
+    ],
+    tbm_checklist: [
+      '거푸집·동바리 조립도대로 수평연결재·가새·깔판·전용 핀이 빠짐없이 체결되었는가?',
+      '갱폼 인양·해체 시 인양 와이어 결속 완료 후 앵커볼트를 해체하는 절차를 준수하는가?',
+      '타설·해체 구역 하부 출입금지 표지 및 안전감시자가 배치되었는가?',
+    ],
+    ox_comparison: [
+      {
+        wrong: '“갱폼 해체 시간을 줄이기 위해 크레인 줄걸이 전에 아래쪽 앵커볼트를 미리 풀어 두자.”',
+        right: '반드시 크레인 인양 줄걸이 결속과 인장 상태를 확인한 뒤에만 앵커볼트를 해체한다.',
+        note: '인양 결속 전 앵커볼트 선해체는 갱폼 낙하 및 작업자 동반 추락 사망사고의 대표 원인입니다.',
+      },
+      {
+        wrong: '“콘크리트 타설이 급하니 한곳에 몰아 붓고 동바리 수평연결재는 일부 생략하자.”',
+        right: '조립도 기준 수평연결재·가새를 전수 체결하고 편심하중 없이 분산 타설한다.',
+        note: '동바리 수평연결재 누락과 집중 타설은 슬래브·거푸집 연쇄 붕괴로 이어집니다.',
+      },
+    ],
+    worker_slogan: '거푸집·동바리! 조립도 준수 · 결속 전 선해체 금지 · 분산타설·조기해체 금지!',
+  },
+  waste_crusher: {
+    id: 'waste_crusher',
+    equipRe: /파쇄기|분쇄기|압축기|선별기|압축진개|진개차|폐기물\s*수거|재활용/,
+    preventive_measures: [
+      '폐기물 파쇄기·압축기·선별기 이물질 제거·걸림 해소 전 반드시 주전원 차단 및 LOTO 잠금 체결',
+      '파쇄기·압축기 투입구 덮개·안전울·연동장치(인터록) 정상 작동 유지 및 투입구 상부 진입 금지',
+      '압축진개차(청소차) 적재함 덮개(테일게이트) 하부 작업 시 안전지주·안전블록 이중 설치 필수',
+      '폐기물 수거·상하차 구역 차량 후진 시 유도자(신호수) 배치 및 차량 적재함 상부 탑승 금지',
+    ],
+    tbm_checklist: [
+      '파쇄기·압축기 이물질 제거 전 주전원 차단·LOTO 잠금 및 완전 정지를 확인했는가?',
+      '투입구 방호울·덮개 인터록이 정상 작동하며 투입구 상부 발판 접근을 통제하는가?',
+      '진개차 덮개 점검·청소 시 안전지주 설치 및 수거차량 후진 유도자를 배치했는가?',
+    ],
+    ox_comparison: [
+      {
+        wrong: '“파쇄기 투입구에 폐기물이 살짝 걸렸으니 가동 상태에서 발이나 막대로 밀어 넣자.”',
+        right: '반드시 설비 주전원을 차단·잠금(LOTO)하고 완전 정지 확인 후 전용 도구로 제거한다.',
+        note: '가동 중 파쇄기·압축기 투입구 접근은 빨려 들어감·치명적 협착 사망사고로 직결됩니다.',
+      },
+      {
+        wrong: '“진개차 뒷덮개가 유압으로 열려 있으니 안전지주 없이 바로 아래 들어가 청소하자.”',
+        right: '반드시 안전지주·안전블록을 체결해 덮개 불시 하강을 물리적으로 차단한 뒤 작업한다.',
+        note: '유압 호스 파손이나 오조작 시 수백 kg 적재함 덮개가 즉시 낙하해 협착 사망을 유발합니다.',
+      },
+    ],
+    worker_slogan: '폐기물 설비! 이물질 제거 전 LOTO 정지 · 투입구 진입 금지 · 진개차 안전지주 필수!',
+  },
+  steel_structure: {
+    id: 'steel_structure',
+    equipRe: /철골|H형강|H빔|트러스|강구조|거더|데크플레이트|보\s*상부/,
+    preventive_measures: [
+      '철골 건립 전 지상에 안전대 부착설비(주강선 구명줄)·수직승강로 사전 설치 후 인양 원칙 준수',
+      '철골 보·트러스·데크플레이트 상부 이동 시 2줄걸이 안전대 상시 체결 및 보 위 도보 이동 금지',
+      '철골 작업 하부 추락방호망 설치 및 낙하물 위험구역 출입통제선·신호수 배치 철저',
+      '강풍(풍속 10m/s 이상)·강우·결빙 시 철골 인양·고소 조립 작업 즉시 중지 및 가볼트 체결 기준 준수',
+    ],
+    tbm_checklist: [
+      '철골 부재 인양 전 지상에서 구명줄(주강선)과 안전대 부착설비를 선설치했는가?',
+      '철골 상부 작업자 전원 2줄걸이 안전대 착용 및 상시 고리 체결 원칙을 준수하는가?',
+      '철골 하부 추락방호망 설치 및 볼트·공구 낙하방지 조치와 출입통제를 확인했는가?',
+    ],
+    ox_comparison: [
+      {
+        wrong: '“철골 보 위에서 다음 기둥까지 몇 걸음 안 되니 안전고리를 풀고 빠르게 걸어가자.”',
+        right: '2줄걸이 안전대를 주강선(구명줄)에 교대 체결하며 이동하고, 가능하면 고소작업대를 활용한다.',
+        note: '철골 보 상부 안전고리 미체결 이동은 건설업 고소 추락 사망사고의 핵심 원인입니다.',
+      },
+      {
+        wrong: '“철골을 먼저 세워 놓고 나중에 올라가서 구명줄과 추락방호망을 설치하자.”',
+        right: '인양 전 지상에서 구명줄을 선설치하고, 하부 추락방호망을 확보한 뒤 고소 조립한다.',
+        note: '지상 선설치 원칙을 어기면 무방호 상태에서 고소 작업이 불가피해집니다.',
+      },
+    ],
+    worker_slogan: '철골 고소작업! 지상 구명줄 선설치 · 2줄걸이 상시 체결 · 하부 방호망 확보!',
+  },
+  hot_work_fire: {
+    id: 'hot_work_fire',
+    equipRe: /용접|용단|가스토치|화기|가열로|연료통|드럼통|유증기|인화성|신너|시너|방수/,
+    preventive_measures: [
+      '화기·용접·용단 작업 전 화기작업허가서 승인 및 주변 반경 11m 이내 가연물·인화성 물질 완전 격리',
+      '인화성 액체·유증기 잔류 우려 탱크·드럼통·배관은 내부 세척·불활성가스 치환·가스농도 측정 후 작업',
+      '용접 불티 비산방지포(방염포) 설치, 소화기 비치 및 화재감시자 지정 배치(작업 종료 후 잔불 감시)',
+      '도장·우레탄 방수 등 유기용제 취급 구역과 용접·그라인더 화기 작업의 동시·혼재 작업 절대 금지',
+    ],
+    tbm_checklist: [
+      '화기작업허가서 발급 및 주변 11m 이내 가연물 격리·불티 비산방지포 설치를 확인했는가?',
+      '드럼통·탱크·배관 절단 전 잔류 유증기·가연성 가스 농도 측정 및 세척·환기를 완료했는가?',
+      '소화기 현장 비치, 화재감시자 배치 및 도장·방수 작업과의 혼재 차단을 확인했는가?',
+    ],
+    ox_comparison: [
+      {
+        wrong: '“빈 드럼통·폐탱크이니 겉이 말라 있어 바로 산소절단기·그라인더로 잘라도 괜찮다.”',
+        right: '잔류 유증기 폭발 위험이 극도로 높으므로 세척·수충전·가스농도 측정 완료 전 화기 작업을 금지한다.',
+        note: '빈 용기·드럼통 내부 잔류 유증기는 작은 불티 하나로도 치명적 폭발 사고를 일으킵니다.',
+      },
+      {
+        wrong: '“공기를 맞추려면 옆 구역에서 우레탄 방수·도장을 하면서 이쪽에서 용접을 같이 진행하자.”',
+        right: '유기용제 도장·방수 작업과 용접·절단 화기 작업은 시간·공간을 완전히 분리해 동시 작업을 금지한다.',
+        note: '유증기 체류 구역 내 화기 혼재 작업은 대형 화재·질식·폭발 중대재해의 대표 원인입니다.',
+      },
+    ],
+    worker_slogan: '화기·폭발 예방! 유증기 사전 측정 · 불티 방염포·감시자 배치 · 도장·화기 혼재 금지!',
+  },
 };
 
 function applyIndustryEquipmentContext(
@@ -2345,7 +2485,7 @@ function resolveEquipmentProfileFromTaxonomy(
   industry: IndustryType
 ): EquipmentPriorityGuide | null {
   if (riskFactorCode === 'RF_FIRE_EXPLOSION_VAPOR' || equipGroup === 'hot_work_fire') {
-    return null;
+    return applyIndustryEquipmentContext(EXTRA_EQUIP_GUIDES.hot_work_fire, industry);
   }
   const byId = (id: string) =>
     applyIndustryEquipmentContext(
@@ -2371,14 +2511,16 @@ function resolveEquipmentProfileFromTaxonomy(
     case 'roof_skylight':
       return byId('roof_skylight');
     case 'steel_structure':
+      return applyIndustryEquipmentContext(EXTRA_EQUIP_GUIDES.steel_structure, industry);
     case 'edge_opening':
-      return byId('edge_opening');
+      return !riskFactorCode || riskFactorCode.startsWith('RF_FALL_') ? byId('edge_opening') : null;
     case 'vehicle_hydraulic_repair':
       return byId('vehicle_hydraulic_repair');
     case 'crane_rigging':
     case 'overhead_hoist':
-    case 'elevator_lift':
       return byId('crane');
+    case 'elevator_lift':
+      return applyIndustryEquipmentContext(EXTRA_EQUIP_GUIDES.elevator_lift, industry);
     case 'forklift':
       return byId('forklift');
     case 'cargo_vehicle':
@@ -2394,11 +2536,13 @@ function resolveEquipmentProfileFromTaxonomy(
     case 'construction_machinery':
       return byId('construction_machinery');
     case 'excavation_shoring':
-    case 'formwork_shoring':
       return byId('excavation_shoring');
+    case 'formwork_shoring':
+      return applyIndustryEquipmentContext(EXTRA_EQUIP_GUIDES.formwork_shoring, industry);
     case 'press_forming':
       return byId('press');
     case 'waste_crusher':
+      return applyIndustryEquipmentContext(EXTRA_EQUIP_GUIDES.waste_crusher, industry);
     case 'conveyor_rotary':
     case 'mixer_machine_tool':
       return byId('conveyor_rotary');
@@ -2935,12 +3079,32 @@ export function parseCasesData(
         ? rawKyt.question.trim()
         : `“${title}” 유사 작업 시작 전, 반드시 점검해야 할 핵심 안전조치 3가지는?`;
 
+    const kytFallbackPool = [
+      ...rawKytAns,
+      ...preventive_measures,
+      ...(eqPriorityGuide?.preventive_measures ?? []),
+      ...(preTpl?.preventive_measures ?? []),
+      '작업 전 핵심 방호장치 및 안전시설 설치 상태 확인',
+      '위험구역 출입 통제 및 작업지휘자·신호수 배치 확인',
+      '작업 특성별 필수 개인보호구 착용 및 체결 상태 점검',
+    ];
+    const uniqueKytAns: string[] = [];
+    const seenKytNorm = new Set<string>();
+    for (const cand of kytFallbackPool) {
+      const t = String(cand || '').trim();
+      if (!t || t === '원인미상' || t.length < 6) continue;
+      const nk = t.replace(/[\s·•\-.,()]+/g, '');
+      if (seenKytNorm.has(nk)) continue;
+      seenKytNorm.add(nk);
+      uniqueKytAns.push(t);
+      if (uniqueKytAns.length >= 3) break;
+    }
     const kyt_quiz = {
       question: kytQuestion,
       answers: [
-        rawKytAns[0] || preventive_measures[0] || '작업 전 핵심 방호장치 확인',
-        rawKytAns[1] || preventive_measures[1] || preventive_measures[0] || '위험구역 출입 통제',
-        rawKytAns[2] || preventive_measures[2] || '필수 개인보호구 착용 점검',
+        uniqueKytAns[0] || '작업 전 핵심 방호장치 확인',
+        uniqueKytAns[1] || '위험구역 출입 통제 및 신호수 배치',
+        uniqueKytAns[2] || '필수 개인보호구 착용 점검',
       ] as [string, string, string],
     };
 
