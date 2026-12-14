@@ -112,10 +112,47 @@ export const scenario12ResponsiveOverlays = {
         } else {
           await api.failWithSnap(`${vp.name} ${ov.label} 레이아웃 결함: ${problems.join(' / ')}`, '보통', 'viewport-layout');
         }
+        if (isMobile && (ov.key === 'weekly' || ov.key === 'history')) {
+          // Mobile/tablet (<1024px): modal title & subtitle wrap up to 2 lines instead of 1-line ellipsis
+          const clamp = await dlg.locator('h2').first().evaluate((el) => getComputedStyle(el).webkitLineClamp);
+          api.assert(clamp === '2', `${vp.name} ${ov.label} 제목 최대 2줄 표시(line-clamp=${clamp})`);
+        }
+        if (ov.key === 'weekly' && vp.width < 640) {
+          // Small phones: weekly footer actions are full-width stacked buttons
+          const widths = await dlg.locator('button', { hasText: /5일 편성 다시 뽑기|5장 A4 일괄 인쇄|5일 통합 PPTX/ }).evaluateAll((els) => {
+            const dw = els[0]?.closest('[role="dialog"]')?.getBoundingClientRect().width || 1;
+            return els.map((e) => e.getBoundingClientRect().width / dw);
+          });
+          api.assert(
+            widths.length === 3 && widths.every((r) => r > 0.8),
+            `${vp.name} 주간 패키지 하단 버튼 3개 화면 폭 배치(폭 비율 ${widths.map((r) => r.toFixed(2)).join('/')})`
+          );
+        }
         await ov.close();
         await dlg.waitFor({ state: 'hidden', timeout: 4000 }).catch(() => {});
         await page.waitForTimeout(150);
       }
+
+      api.step(`${vp.name} 카드뉴스 2번 재해개요 칸 폰트 자동 맞춤(넘침 없음·11~18px) 측정`);
+      if (isMobile) await settingsTab.click();
+      await aside.getByRole('button', { name: '제작 설정' }).click();
+      await aside.getByRole('button', { name: '카드뉴스', exact: true }).click();
+      if (isMobile) await previewTab.click();
+      const overviewBox = page.locator('.card-overview-box').first();
+      await overviewBox.waitFor({ state: 'visible', timeout: 8000 });
+      await page.waitForTimeout(400);
+      const fit = await overviewBox.evaluate((el) => ({
+        px: Number(el.dataset.overviewFontPx),
+        overflow: el.scrollHeight - el.clientHeight,
+      }));
+      api.assert(
+        fit.px >= 11 && fit.px <= 18 && fit.overflow <= 1,
+        `${vp.name} 카드뉴스 재해개요 칸 ${fit.px}px 자동 맞춤 · 넘침 ${Math.max(0, fit.overflow)}px`
+      );
+      if (isMobile) await settingsTab.click();
+      await aside.getByRole('button', { name: /OPS/ }).click();
+      if (isMobile) await previewTab.click();
+      await page.waitForTimeout(250);
 
       api.step(`${vp.name} 사례 검색 결과 없음(빈 상태) 및 초장문 검색어 넘침 측정`);
       if (isMobile) await settingsTab.click();
