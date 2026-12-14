@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { Archive, Copy, Download, Loader2, AlertTriangle, CloudAlert, Lock, FileText } from 'lucide-react';
 import {
   CustomSiteInfo,
@@ -47,6 +47,16 @@ const CARD_SLUGS = [
   { index: 3, label: '카드 4 · 5분 TBM 체크', slug: '5분TBM체크' },
 ];
 
+/**
+ * Card 2 overview box-fit typography steps, largest first: [font px, padding em].
+ * Larger fonts get roomier padding; the final steps tighten padding before the 11px floor.
+ */
+const OVERVIEW_FIT_STEPS: ReadonlyArray<readonly [number, number]> = [
+  [18, 1.3], [17, 1.3], [16, 1.3], [15, 1.25], [14, 1.2], [13.5, 1.2], [13, 1.15],
+  [12.5, 1.1], [12, 1.05], [11.5, 1.0], [11, 0.95], [11, 0.8],
+];
+const OVERVIEW_FIT_MIN = OVERVIEW_FIT_STEPS[OVERVIEW_FIT_STEPS.length - 1];
+
 export const CardNewsView: React.FC<CardNewsViewProps> = ({
   material,
   siteInfo,
@@ -56,6 +66,9 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
   onOpenImageFallback,
 }) => {
   const cardRefs = useRef<Array<HTMLDivElement | null>>([null, null, null, null]);
+  // Card 2 overview box: auto-fit font size to the available box height (verbatim text untouched)
+  const overviewBoxRef = useRef<HTMLDivElement | null>(null);
+  const [overviewFit2, setOverviewFit2] = useState<readonly [number, number]>(OVERVIEW_FIT_MIN);
   const [exportingZip, setExportingZip] = useState(false);
   const [exportingIndex, setExportingIndex] = useState<number | null>(null);
   const [copyingIndex, setCopyingIndex] = useState<number | null>(null);
@@ -86,6 +99,35 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
 
   const isOfficialKosha = isOfficialKoshaApiCase(c);
   const overviewFit = fitFactualOverviewForA4(getCaseOverviewVerbatim(c), 1, false, 200);
+
+  // Pick the largest font step whose content still fits inside the overview box, so short
+  // overviews don't float in a mostly empty box and long ones never clip. Re-fits on resize.
+  useLayoutEffect(() => {
+    const box = overviewBoxRef.current;
+    if (!box) return;
+    const fit = () => {
+      if (box.clientHeight === 0) return;
+      const prevFont = box.style.fontSize;
+      const prevPad = box.style.padding;
+      let chosen = OVERVIEW_FIT_MIN;
+      for (const step of OVERVIEW_FIT_STEPS) {
+        box.style.fontSize = `${step[0]}px`;
+        box.style.padding = `${step[1]}em ${step[1] + 0.1}em`;
+        if (box.scrollHeight <= box.clientHeight + 1) {
+          chosen = step;
+          break;
+        }
+      }
+      box.style.fontSize = prevFont;
+      box.style.padding = prevPad;
+      setOverviewFit2((cur) => (cur[0] === chosen[0] && cur[1] === chosen[1] ? cur : chosen));
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(fit);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [overviewFit.displayText, c.equipment, c.hazard_factor, c.direct_causes]);
   const measuresSourceTag = getMeasuresSourceCaption(
     c,
     Boolean(material.isMeasuresEdited)
@@ -407,11 +449,23 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
             </div>
 
             <div className="flex-1 px-5 py-3.5 flex flex-col justify-start gap-3 overflow-hidden">
-              <div className="flex-1 rounded-md border border-slate-200 bg-slate-50 p-3.5 flex flex-col justify-center space-y-1.5 overflow-hidden">
-                <p className="text-[11px] font-bold text-slate-600 shrink-0">
+              <div
+                ref={overviewBoxRef}
+                data-overview-font-px={overviewFit2[0]}
+                className="card-overview-box flex-1 rounded-md border border-slate-200 bg-slate-50 flex flex-col overflow-hidden"
+                style={{
+                  fontSize: `${overviewFit2[0]}px`,
+                  // Padding & label gap scale with the chosen font for balanced whitespace
+                  padding: `${overviewFit2[1]}em ${overviewFit2[1] + 0.1}em`,
+                  gap: '0.6em',
+                  // 'safe' keeps the first line visible if text ever exceeds the box at the 11px floor
+                  justifyContent: 'safe center',
+                }}
+              >
+                <p className="text-[0.9em] font-bold text-slate-600 shrink-0">
                   기인물: {c.equipment}
                 </p>
-                <p className="text-[11.5px] text-slate-900 leading-relaxed font-medium">
+                <p className="text-[1em] text-slate-900 leading-relaxed font-medium">
                   {overviewFit.displayText}
                 </p>
               </div>
