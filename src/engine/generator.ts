@@ -2903,7 +2903,9 @@ export function parseCasesData(
           typeof ref === 'number' && ref >= 0 && ref < mDict.length
             ? mDict[ref]
             : String(ref ?? '').trim();
-        if (sentence) decodedPm.push(sentence);
+        if (sentence && !/^원인\s*미상$|^미상$|^조사\s*중$|^해당\s*없음$/.test(sentence)) {
+          decodedPm.push(sentence);
+        }
       }
       if (decodedPm.length > 0) {
         preventive_measures = decodedPm;

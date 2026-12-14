@@ -308,7 +308,7 @@ RISK_FACTOR_LABEL = dict(RISK_FACTOR_DEFS)
 # ---------------------------------------------------------------------------
 _RE_HANGING_SCAFF = re.compile(r"달비계|달대비계|곤돌라|외벽\s*로프")
 _RE_AERIAL_TRUCK = re.compile(
-    r"고소작업차|고소작업대|스카이차|차량탑재형|시저형|굴절식|사다리차|사다리\s*차|이삿짐\s*사다리|운반용\s*사다리차"
+    r"고소작업차|고소작업대|스카이차|차량탑재형(?!\s*(?:크레인|카고))|시저형|굴절식|사다리차|사다리\s*차|이삿짐\s*사다리|운반용\s*사다리차"
 )
 _RE_ROAD_ROLLER = re.compile(
     r"타이어\s*롤러|진동\s*롤러|로드\s*롤러|도로\s*롤러|도로포장용?\s*롤러|로울러|(?:아스콘|도로|포장|다짐).{0,24}롤러"
@@ -855,19 +855,27 @@ def resolve_work_type_granular(ind, eq_grp, rf_cat, rec):
             return "시스템·강관·외부 비계 작업"
         if eq_grp in ("mobile_scaffold", "ladder"):
             return "이동식 비계·사다리 작업"
+        if eq_grp == "excavator":
+            if re.search(r"철거|해체", f"{ti} {ov}") and not re.search(r"터널|굴착|토사|관로|사면|석축|옹벽", f"{ti} {ov}"):
+                return "철거·해체 작업"
+            return "굴착·흙막이·토공 장비 작업"
+        if eq_grp == "electrical" or rf_cat == "RF_ELECTRIC_ARC_SHOCK":
+            return "전기·기계설비·배관 작업"
+        if eq_grp == "forestry_agri":
+            return "굴착·흙막이·토공 장비 작업"
         if re.search(r"철거|해체|발파|석면\s*해체", head) and eq_grp not in ("crane_rigging", "excavator", "confined_space"):
             return "철거·해체 작업"
         if eq_grp == "roof_skylight" or re.search(r"지붕|채광창|선라이트|슬레이트|판넬|샌드위치\s*패널|외부마감|창호|커튼월|유리\s*시공", head):
             return "지붕·채광창·외부마감 작업"
         if eq_grp == "formwork_shoring" or re.search(r"거푸집|동바리|알폼|갱폼|철근|콘크리트\s*타설|슬래브\s*타설|철근콘크리트", head):
             return "거푸집·동바리·철근 콘크리트 작업"
-        if eq_grp in ("excavator", "construction_machinery", "excavation_shoring") or re.search(r"굴착|흙막이|터파기|관로|도로\s*포장|교량|터널|항타|토공사", head):
+        if eq_grp in ("construction_machinery", "excavation_shoring") or re.search(r"굴착|흙막이|터파기|관로|도로\s*포장|교량|터널|항타|토공사", head):
             return "굴착·흙막이·토공 장비 작업"
         if eq_grp in ("crane_rigging", "overhead_hoist", "forklift", "cargo_vehicle") or re.search(r"타워\s*크레인|이동식\s*크레인|카고\s*크레인|양중|줄걸이|인양|자재\s*하역", head):
             return "타워크레인·이동식크레인 양중 작업"
         if eq_grp == "confined_space" or rf_cat == "RF_CONFINED_GAS_ASPHYX" or re.search(r"밀폐|양생|갈탄|맨홀|정화조|방수\s*작업|방수면|실내\s*도장|우레탄\s*방수", head):
             return "밀폐공간·양생·방수 작업"
-        if eq_grp in ("electrical", "elevator_lift", "hot_work_fire", "conveyor_rotary", "mixer_machine_tool") or rf_cat in ("RF_ELECTRIC_ARC_SHOCK", "RF_FIRE_EXPLOSION_VAPOR") or re.search(r"전기\s*설비|배전|분전반|기계\s*설비|배관|덕트|소방\s*설비|승강기\s*설치|용접|화기|컨베이어", head):
+        if eq_grp in ("elevator_lift", "hot_work_fire", "conveyor_rotary", "mixer_machine_tool") or rf_cat == "RF_FIRE_EXPLOSION_VAPOR" or re.search(r"전기\s*설비|배전|분전반|기계\s*설비|배관|덕트|소방\s*설비|승강기\s*설치|용접|화기|컨베이어", head):
             return "전기·기계설비·배관 작업"
         if eq_grp == "edge_opening" and re.search(r"도장|미장|견출|조적|타일|석재|창호|유리|수장|석고보드|내장|인테리어", full) and not re.search(r"철골|H형강|H빔|트러스|데크플레이트", full):
             return "지붕·채광창·외부마감 작업"
@@ -888,11 +896,13 @@ def resolve_work_type_granular(ind, eq_grp, rf_cat, rec):
             return "프레스·절곡·전단기 작업"
         if eq_grp in ("conveyor_rotary", "mixer_machine_tool", "waste_crusher"):
             return "컨베이어·회전체 점검/청소"
+        if eq_grp in ("forklift", "cargo_vehicle", "excavator", "construction_machinery") and rf_cat not in ("RF_FIRE_EXPLOSION_VAPOR", "RF_CONFINED_GAS_ASPHYX", "RF_THERMAL_CHEM_BURN"):
+            return "지게차·물류 하역 작업"
         if eq_grp == "hot_work_fire" or rf_cat == "RF_FIRE_EXPLOSION_VAPOR" or re.search(r"용접|용단|가열로|용광로|분진\s*폭발|화재|폭발|화기", head):
             return "화기·용접·가열설비 작업"
         if eq_grp == "confined_space" or rf_cat in ("RF_CONFINED_GAS_ASPHYX", "RF_THERMAL_CHEM_BURN") or re.search(r"화학|유해물질|밀폐|탱크|반응기|질식|중독|산성|유기용제", head):
             return "화학물질·밀폐탱크 작업"
-        if eq_grp in ("forklift", "cargo_vehicle", "excavator", "construction_machinery") or re.search(r"지게차|상하차|하역|물류|화물차|트레일러|적재", head):
+        if re.search(r"지게차|상하차|하역|물류|화물차|트레일러|적재", head):
             return "지게차·물류 하역 작업"
         if eq_grp in ("awp", "ladder", "roof_skylight", "system_scaffold", "mobile_scaffold", "hanging_scaffold", "edge_opening", "steel_structure", "electrical", "elevator_lift", "vehicle_hydraulic_repair"):
             return "고소작업대·설비 보수"
