@@ -78,10 +78,10 @@ export const WeeklyPackageModal: React.FC<WeeklyPackageModalProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <CalendarDays className="w-5 h-5 text-orange-400 shrink-0" />
             <div className="min-w-0">
-              <h2 className="text-[15px] font-extrabold truncate">
+              <h2 className="text-[15px] font-extrabold max-lg:line-clamp-2 lg:truncate">
                 주간 5일분(월~금) TBM 교육자료 패키지
               </h2>
-              <p className="text-[11.5px] text-slate-300 truncate tabular-nums">
+              <p className="text-[11.5px] text-slate-300 max-lg:line-clamp-2 lg:truncate tabular-nums">
                 편성 범위: {scopeLabel} · 중복 없는 5건 자동 편성
               </p>
             </div>

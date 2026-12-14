@@ -203,10 +203,10 @@ export const EducationHistoryModal: React.FC<EducationHistoryModalProps> = ({
           <div className="flex items-center gap-2.5 min-w-0">
             <ClipboardList className="w-5 h-5 text-emerald-400 shrink-0" />
             <div className="min-w-0">
-              <h2 className="text-[15px] font-extrabold truncate">
+              <h2 className="text-[15px] font-extrabold max-lg:line-clamp-2 lg:truncate">
                 교육 실시 이력 대장 ({records.length.toLocaleString('ko-KR')}건)
               </h2>
-              <p className="text-[11.5px] text-slate-300 truncate">
+              <p className="text-[11.5px] text-slate-300 max-lg:line-clamp-2 lg:truncate">
                 현장명/사업장명 단위 통합 보관 · 전용 PC 및 연결 폴더에만 저장 (외부 서버 미전송)
               </p>
             </div>
