@@ -871,7 +871,9 @@ def resolve_work_type_granular(ind, eq_grp, rf_cat, rec):
             return "거푸집·동바리·철근 콘크리트 작업"
         if eq_grp in ("construction_machinery", "excavation_shoring") or re.search(r"굴착|흙막이|터파기|관로|도로\s*포장|교량|터널|항타|토공사", head):
             return "굴착·흙막이·토공 장비 작업"
-        if eq_grp in ("crane_rigging", "overhead_hoist", "forklift", "cargo_vehicle") or re.search(r"타워\s*크레인|이동식\s*크레인|카고\s*크레인|양중|줄걸이|인양|자재\s*하역", head):
+        if eq_grp in ("crane_rigging", "overhead_hoist", "forklift", "cargo_vehicle") or (
+            eq_grp != "awp" and re.search(r"타워\s*크레인|이동식\s*크레인|카고\s*크레인|양중|줄걸이|인양|자재\s*하역", head)
+        ):
             return "타워크레인·이동식크레인 양중 작업"
         if eq_grp == "confined_space" or rf_cat == "RF_CONFINED_GAS_ASPHYX" or re.search(r"밀폐|양생|갈탄|맨홀|정화조|방수\s*작업|방수면|실내\s*도장|우레탄\s*방수", head):
             return "밀폐공간·양생·방수 작업"
