@@ -230,6 +230,16 @@ export default function App() {
     open: boolean;
     tab: 'measures' | 'tbm';
   }>({ open: false, tab: 'measures' });
+  const [siteFocusRequest, setSiteFocusRequest] = useState<{
+    field: 'site' | 'instructor';
+    nonce: number;
+  } | null>(null);
+  const handleRequestSiteInfoFocus = useCallback((field: 'site' | 'instructor') => {
+    if (isMobileViewport) {
+      setMobileTab('settings');
+    }
+    setSiteFocusRequest({ field, nonce: Date.now() });
+  }, [isMobileViewport]);
   const [fullOverviewModalOpen, setFullOverviewModalOpen] = useState<boolean>(false);
   const [fallbackImageState, setFallbackImageState] = useState<{
     asset: CapturedPngAsset;
@@ -2188,6 +2198,7 @@ export default function App() {
           onUploadLogoFile={handleUploadLogoFile}
           onRemoveLogo={handleRemoveLogo}
           onDownloadSampleJson={downloadSampleCaseTemplate}
+          siteFocusRequest={siteFocusRequest}
         />
 
         {/*
@@ -2587,6 +2598,7 @@ export default function App() {
                       isMobileViewport={isMobileViewport}
                       onRequestMobileEdit={(tab) => setMobileEditSheet({ open: true, tab })}
                       onRequestFullOverviewModal={() => setFullOverviewModalOpen(true)}
+                      onRequestSiteInfoFocus={handleRequestSiteInfoFocus}
                     />
                   </ScaledDocumentFrame>
                 </div>

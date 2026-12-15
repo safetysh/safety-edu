@@ -442,7 +442,7 @@ export const EducationConfirmBar: React.FC<EducationConfirmBarProps> = ({
           aria-modal="true"
           aria-label="교육 실시 완료 확정 저장"
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-h-[86dvh] bg-white rounded-t-2xl shadow-2xl border-t border-slate-200 flex flex-col overflow-hidden"
+          className="animate-sheet-up w-full max-h-[86dvh] bg-white rounded-t-2xl shadow-2xl border-t border-slate-200 flex flex-col overflow-hidden"
         >
           <div className="shrink-0 bg-emerald-900 text-white px-4 py-3 flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">

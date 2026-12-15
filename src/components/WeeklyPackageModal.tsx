@@ -71,7 +71,7 @@ export const WeeklyPackageModal: React.FC<WeeklyPackageModalProps> = ({
         aria-modal="true"
         aria-label="주간 5일분 TBM 교육자료 패키지"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[680px] max-h-[88vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
+        className="animate-modal-in w-full max-w-[680px] max-h-[88vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
       >
         {/* Header */}
         <div className="shrink-0 bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-3">

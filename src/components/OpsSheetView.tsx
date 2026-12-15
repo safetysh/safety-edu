@@ -73,6 +73,7 @@ interface OpsSheetViewProps {
   isMobileViewport?: boolean;
   onRequestMobileEdit?: (tab: 'measures' | 'tbm') => void;
   onRequestFullOverviewModal?: () => void;
+  onRequestSiteInfoFocus?: (field: 'site' | 'instructor') => void;
 }
 
 export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
@@ -90,6 +91,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
   isMobileViewport = false,
   onRequestMobileEdit,
   onRequestFullOverviewModal,
+  onRequestSiteInfoFocus,
 }) => {
   const { primaryCase: c, relatedCase, theme, perspectiveMode, layoutStyle, isExactMatch } = material;
   const [expandFullOverview, setExpandFullOverview] = useState(false);
@@ -613,6 +615,11 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                     />
                   ) : (
                     <div
+                      onMouseDown={(e) => {
+                        if (canInlineEdit && !isMobileViewport && editingMeasureIdx !== null) {
+                          e.preventDefault();
+                        }
+                      }}
                       onClick={() => {
                         if (!canInlineEdit) return;
                         if (isMobileViewport && onRequestMobileEdit) {
@@ -655,22 +662,24 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                 {canInlineEdit && !isEditingThis && (
                   <div
                     data-export-hide="true"
-                    className="no-print absolute top-1 right-1 z-10 opacity-0 group-hover:opacity-100 flex items-center gap-0.5 bg-white/95 rounded px-0.5 shadow-xs transition-opacity"
+                    className="no-print absolute top-1 right-1 z-10 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 flex items-center gap-0.5 bg-white/95 rounded px-0.5 shadow-xs transition-opacity"
                   >
                     <button
                       type="button"
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={() => setEditingMeasureIdx(idx)}
                       aria-label="대책 수정"
-                      className="p-0.5 text-slate-400 hover:text-slate-800 cursor-pointer"
+                      className="p-0.5 text-slate-400 hover:text-slate-800 focus-visible:text-slate-800 cursor-pointer"
                     >
                       <Pencil className="w-3 h-3" />
                     </button>
                     {c.preventive_measures.length > 1 && (
                       <button
                         type="button"
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => handleRemoveMeasure(idx)}
                         aria-label="대책 삭제"
-                        className="p-0.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                        className="p-0.5 text-slate-400 hover:text-red-600 focus-visible:text-red-600 cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -765,6 +774,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
             {c.preventive_measures.length < 6 && (
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   if (isMobileViewport && onRequestMobileEdit) {
                     onRequestMobileEdit('measures');
@@ -921,6 +931,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                   {canInlineEdit && showKytAnswers && c.preventive_measures.length < 6 && (
                     <button
                       type="button"
+                      onMouseDown={(e) => e.preventDefault()}
                       onClick={() => {
                         if (isMobileViewport && onRequestMobileEdit) {
                           onRequestMobileEdit('measures');
@@ -1498,6 +1509,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                 {c.tbm_checklist.length < 7 && (
                   <button
                     type="button"
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => {
                       if (isMobileViewport && onRequestMobileEdit) {
                         onRequestMobileEdit('tbm');
@@ -1659,22 +1671,24 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
                           {canInlineEdit && (
                             <span
                               data-export-hide="true"
-                              className="no-print absolute top-1/2 -translate-y-1/2 right-0 z-10 opacity-0 group-hover:opacity-100 inline-flex items-center gap-0.5 bg-white/95 rounded px-0.5 shadow-xs transition-opacity"
+                              className="no-print absolute top-1/2 -translate-y-1/2 right-0 z-10 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 inline-flex items-center gap-0.5 bg-white/95 rounded px-0.5 shadow-xs transition-opacity"
                             >
                               <button
                                 type="button"
+                                onMouseDown={(e) => e.preventDefault()}
                                 onClick={() => setEditingTbmIdx(idx)}
                                 aria-label="점검항목 수정"
-                                className="p-0.5 text-slate-400 hover:text-slate-800 cursor-pointer"
+                                className="p-0.5 text-slate-400 hover:text-slate-800 focus-visible:text-slate-800 cursor-pointer"
                               >
                                 <Pencil className="w-2.5 h-2.5" />
                               </button>
                               {c.tbm_checklist.length > 1 && (
                                 <button
                                   type="button"
+                                  onMouseDown={(e) => e.preventDefault()}
                                   onClick={() => handleRemoveTbm(idx)}
                                   aria-label="점검항목 삭제"
-                                  className="p-0.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                                  className="p-0.5 text-slate-400 hover:text-red-600 focus-visible:text-red-600 cursor-pointer"
                                 >
                                   <X className="w-2.5 h-2.5" />
                                 </button>
@@ -1801,8 +1815,18 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
               {dateLabel}
             </div>
             <div
+              onClick={
+                !isPrintClone && onRequestSiteInfoFocus
+                  ? () => onRequestSiteInfoFocus('site')
+                  : undefined
+              }
+              title={!isPrintClone && onRequestSiteInfoFocus ? '클릭하여 현장명 입력' : undefined}
               className={`max-w-[180px] break-words ${
                 inkSaver ? 'text-slate-900' : 'text-white'
+              } ${
+                !isPrintClone && onRequestSiteInfoFocus
+                  ? 'cursor-pointer hover:underline decoration-dotted underline-offset-2'
+                  : ''
               }`}
             >
               <span className={inkSaver ? 'font-bold text-slate-950' : 'font-bold text-white'}>
@@ -1820,8 +1844,18 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
               )}
             </div>
             <div
+              onClick={
+                !isPrintClone && onRequestSiteInfoFocus
+                  ? () => onRequestSiteInfoFocus('instructor')
+                  : undefined
+              }
+              title={!isPrintClone && onRequestSiteInfoFocus ? '클릭하여 강사명 입력' : undefined}
               className={`max-w-[180px] break-words ${
                 inkSaver ? 'text-slate-900' : 'text-white'
+              } ${
+                !isPrintClone && onRequestSiteInfoFocus
+                  ? 'cursor-pointer hover:underline decoration-dotted underline-offset-2'
+                  : ''
               }`}
             >
               <span className={inkSaver ? 'font-bold text-slate-950' : 'font-bold text-white'}>

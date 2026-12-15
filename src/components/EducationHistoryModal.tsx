@@ -196,7 +196,7 @@ export const EducationHistoryModal: React.FC<EducationHistoryModalProps> = ({
         aria-modal="true"
         aria-label="교육 실시 이력 대장"
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[920px] max-h-[90dvh] bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
+        className="animate-modal-in w-full sm:max-w-[920px] max-h-[90dvh] bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
       >
         {/* Header */}
         <div className="shrink-0 bg-slate-900 text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3">

@@ -271,10 +271,12 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
               </div>
 
               <div
-                className={`rounded-md border px-5 py-3.5 ${
-                  inkSaver ? 'bg-slate-50 border-slate-900' : 'bg-slate-800/90'
+                className={`rounded-md px-5 py-3.5 ${
+                  inkSaver
+                    ? 'bg-slate-50 border border-slate-900 border-l-4'
+                    : 'bg-slate-800/80 border border-slate-700/80 border-l-4'
                 }`}
-                style={inkSaver ? undefined : { borderColor: accentHex }}
+                style={inkSaver ? undefined : { borderLeftColor: accentHex }}
               >
                 <span
                   className={`block text-[11px] font-bold mb-0.5 ${
@@ -882,7 +884,7 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                             onUpdateMeasures(c.preventive_measures.filter((_, i) => i !== idx))
                           }
                           aria-label="대책 삭제"
-                          className="no-print opacity-0 group-hover:opacity-100 p-0.5 text-slate-400 hover:text-red-600 cursor-pointer"
+                          className="no-print opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 p-0.5 text-slate-500 hover:text-red-600 cursor-pointer"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -1069,12 +1071,12 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
             </div>
             <ul
               data-slide-check="true"
-              className="flex-1 px-3.5 py-2.5 divide-y divide-slate-100 flex flex-col justify-between overflow-y-auto keep-all"
+              className="flex-1 px-3.5 py-3 divide-y divide-slate-100 flex flex-col justify-start gap-1 overflow-y-auto keep-all"
             >
               {c.tbm_checklist.map((item, idx) => (
                 <li
                   key={idx}
-                  className="group flex items-start justify-between gap-2 py-1.5 text-slate-900"
+                  className="group flex items-start justify-between gap-2 py-2.5 text-slate-900"
                   style={{ fontSize: `${tbmSlideFontPx}px`, lineHeight: s.bodyLh }}
                 >
                   <div className="flex items-start gap-2.5 flex-1">
@@ -1129,7 +1131,8 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                       onClick={() =>
                         onUpdateTbm(c.tbm_checklist.filter((_, i) => i !== idx))
                       }
-                      className="no-print opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-600 p-0.5 cursor-pointer"
+                      aria-label="점검항목 삭제"
+                      className="no-print opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 text-slate-500 hover:text-red-600 p-0.5 cursor-pointer"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -1333,33 +1336,113 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                   backgroundColor: idx === 0 && !inkSaver ? '#0F172A' : '#FFFFFF',
                 }}
               >
+                {/* Top bar */}
                 <div
-                  className="h-1.5 w-full"
+                  className="h-1.5 w-full shrink-0"
                   style={{ backgroundColor: idx === 0 ? accentHex : '#0F172A' }}
                 />
                 {idx > 0 && (
-                  <div className="h-[2px] w-full" style={{ backgroundColor: accentHex }} />
+                  <div className="h-[2px] w-full shrink-0" style={{ backgroundColor: accentHex }} />
                 )}
-                <div className="flex-1 p-1 sm:p-1.5 flex flex-col justify-between">
-                  <div
-                    className={`h-1.5 w-3/4 rounded-[1px] ${
-                      idx === 0 && !inkSaver ? 'bg-white/75' : 'bg-slate-300'
-                    }`}
-                  />
-                  <div className="grid grid-cols-2 gap-1">
+
+                {/* Per-slide distinct mini schematic */}
+                {idx === 0 && (
+                  <div className="flex-1 grid grid-cols-12 overflow-hidden">
+                    <div className="col-span-8 p-1.5 flex flex-col justify-between">
+                      <div className="space-y-1">
+                        <div className="h-1 w-1/2 rounded-[1px]" style={{ backgroundColor: accentHex }} />
+                        <div className={`h-1.5 w-5/6 rounded-[1px] ${inkSaver ? 'bg-slate-800' : 'bg-white/85'}`} />
+                      </div>
+                      <div
+                        className={`h-2.5 w-full rounded-[1px] border-l-2 ${inkSaver ? 'bg-slate-100' : 'bg-slate-800'}`}
+                        style={{ borderLeftColor: accentHex }}
+                      />
+                    </div>
+                    <div className={`col-span-4 p-1 flex flex-col justify-between border-l ${inkSaver ? 'bg-slate-50 border-slate-200' : 'bg-slate-800/80 border-slate-700'}`}>
+                      <div className="w-2.5 h-2.5 rounded-[1px] bg-amber-300/90" />
+                      <div className="space-y-0.5">
+                        <div className={`h-0.5 w-full ${inkSaver ? 'bg-slate-400' : 'bg-slate-500'}`} />
+                        <div className={`h-0.5 w-3/4 ${inkSaver ? 'bg-slate-300' : 'bg-slate-600'}`} />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {idx === 1 && (
+                  <div className="flex-1 p-1.5 flex flex-col justify-between gap-1">
                     <div
-                      className={`h-2.5 sm:h-3 rounded-[1px] ${
-                        idx === 0 && !inkSaver ? 'bg-slate-700' : 'bg-slate-100'
-                      }`}
-                    />
-                    <div
-                      className="h-2.5 sm:h-3 rounded-[1px]"
+                      className="h-4 w-full rounded-[1px] border p-0.5 space-y-0.5"
                       style={{
-                        backgroundColor: idx === 0 && !inkSaver ? '#1E293B' : theme.softBgHex,
+                        backgroundColor: inkSaver ? '#F8FAFC' : sourceBrand.softBgHex,
+                        borderColor: inkSaver ? '#94A3B8' : sourceBrand.borderHex,
+                      }}
+                    >
+                      <div className="h-1 w-4/5 rounded-[1px] bg-slate-500/70" />
+                      <div className="h-1 w-3/5 rounded-[1px] bg-slate-400/70" />
+                    </div>
+                    <div className="grid grid-cols-4 gap-0.5 flex-1">
+                      <div className="rounded-[1px] bg-slate-100 border border-slate-200" />
+                      <div className="rounded-[1px] bg-slate-100 border border-slate-200" />
+                      <div className="rounded-[1px] bg-slate-100 border border-slate-200" />
+                      <div className="rounded-[1px] bg-emerald-50 border border-emerald-500/70" />
+                    </div>
+                  </div>
+                )}
+
+                {idx === 2 && (
+                  <div className="flex-1 p-1.5 flex flex-col justify-between gap-1">
+                    <div className="h-2 w-full rounded-[1px] bg-slate-100 border border-slate-200" />
+                    <div className="grid grid-cols-2 gap-1 flex-1">
+                      <div className="rounded-[1px] border border-slate-200 overflow-hidden flex flex-col">
+                        <div className="h-1/2 bg-red-50 border-b border-red-100" />
+                        <div className="h-1/2 bg-emerald-50/80" />
+                      </div>
+                      <div className="rounded-[1px] border border-slate-200 overflow-hidden flex flex-col">
+                        <div className="h-1/2 bg-red-50 border-b border-red-100" />
+                        <div className="h-1/2 bg-emerald-50/80" />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {idx === 3 && (
+                  <div className="flex-1 p-1.5 flex flex-col justify-between gap-1">
+                    <div className="grid grid-cols-2 gap-0.5 flex-1">
+                      <div className="rounded-[1px] bg-white border border-slate-300" />
+                      <div className="rounded-[1px] bg-white border border-slate-300" />
+                      <div className="rounded-[1px] bg-white border border-slate-300" />
+                      <div className="rounded-[1px] bg-white border border-slate-300" />
+                    </div>
+                    <div
+                      className="h-2.5 w-full rounded-[1px] border"
+                      style={{
+                        backgroundColor: inkSaver ? '#F8FAFC' : '#FFFBEB',
+                        borderColor: inkSaver ? '#94A3B8' : '#FCD34D',
                       }}
                     />
                   </div>
-                </div>
+                )}
+
+                {idx === 4 && (
+                  <div className="flex-1 p-1.5 grid grid-cols-12 gap-1">
+                    <div className="col-span-7 rounded-[1px] border border-slate-300 p-0.5 flex flex-col justify-start gap-0.5">
+                      <div className="h-1 w-full bg-slate-800 rounded-[1px]" />
+                      <div className="h-1 w-5/6 bg-slate-300 rounded-[1px]" />
+                      <div className="h-1 w-4/5 bg-slate-300 rounded-[1px]" />
+                      <div className="h-1 w-3/4 bg-slate-300 rounded-[1px]" />
+                    </div>
+                    <div className="col-span-5 flex flex-col gap-0.5">
+                      <div
+                        className="flex-1 rounded-[1px] border"
+                        style={{
+                          backgroundColor: inkSaver ? '#F8FAFC' : theme.softBgHex,
+                          borderColor: accentHex,
+                        }}
+                      />
+                      <div className="h-2.5 rounded-[1px] bg-slate-900" />
+                    </div>
+                  </div>
+                )}
               </div>
               <div className="flex items-center justify-between gap-1">
                 <span className="text-[10.5px] sm:text-[11px] font-bold text-slate-900 tabular-nums">

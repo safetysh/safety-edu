@@ -482,13 +482,13 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
               {!inkSaver && <div className="h-1 w-full" style={{ backgroundColor: accentHex }} />}
             </div>
 
-            <div className="flex-1 flex flex-col justify-start overflow-hidden"
-              style={{ padding: `${Math.max(10, c2.padPx)}px 20px`, gap: `${c2.gapPx}px` }}
+            <div className="flex-1 flex flex-col justify-between overflow-hidden"
+              style={{ padding: `${Math.max(12, c2.padPx)}px 20px`, gap: `${Math.max(10, c2.gapPx)}px` }}
             >
               <div
                 data-card-check="true"
-                className="flex-1 rounded-md border border-slate-200 bg-slate-50 flex flex-col justify-center space-y-1.5 overflow-hidden"
-                style={{ padding: `${Math.max(10, c2.padPx)}px 14px` }}
+                className="flex-1 min-h-0 rounded-md border border-slate-200 bg-slate-50/90 flex flex-col justify-start space-y-2 overflow-hidden"
+                style={{ padding: `${Math.max(12, c2.padPx + 2)}px 16px` }}
               >
                 <p
                   className="font-bold text-slate-600 shrink-0"
@@ -505,9 +505,9 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
               </div>
 
               <div
-                className="rounded-md border space-y-1.5 shrink-0"
+                className="flex-1 min-h-0 rounded-md border flex flex-col justify-center space-y-2"
                 style={{
-                  padding: `${Math.max(10, c2.padPx)}px 14px`,
+                  padding: `${Math.max(12, c2.padPx + 2)}px 16px`,
                   backgroundColor: inkSaver ? '#F8FAFC' : sourceBrand.softBgHex,
                   borderColor: inkSaver ? '#334155' : sourceBrand.borderHex,
                 }}

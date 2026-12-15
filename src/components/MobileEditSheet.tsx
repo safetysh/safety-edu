@@ -128,14 +128,14 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="예방대책 및 TBM 현장 맞춤 편집"
-        className="w-full max-w-[680px] max-h-[85dvh] bg-white rounded-t-2xl shadow-2xl flex flex-col overflow-hidden overscroll-contain"
+        className="animate-sheet-up w-full max-w-[680px] max-h-[86dvh] bg-white rounded-t-2xl shadow-2xl flex flex-col overflow-hidden overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Sticky Header — always reachable above mobile virtual keyboard */}
         <div className="shrink-0 bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <h2 className="text-[15px] font-extrabold leading-tight truncate">
-              대책 · TBM 현장 맞춤 편집
+            <h2 className="text-[15px] font-extrabold leading-tight keep-all">
+              대책 · TBM 맞춤 편집
             </h2>
             <p className="text-[11px] text-slate-300 truncate mt-0.5">{statusLabel}</p>
           </div>
@@ -168,11 +168,11 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
         </div>
 
         {/* Section Tabs */}
-        <div className="shrink-0 grid grid-cols-2 gap-1.5 p-2.5 bg-slate-100 border-b border-slate-200">
+        <div className="shrink-0 grid grid-cols-2 gap-1.5 p-2 bg-slate-100 border-b border-slate-200">
           <button
             type="button"
             onClick={() => setTab('measures')}
-            className={`min-h-[44px] rounded-lg text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+            className={`min-h-[42px] rounded-lg text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
               tab === 'measures'
                 ? 'bg-white text-slate-950 shadow-xs border border-slate-200'
                 : 'text-slate-600'
@@ -187,7 +187,7 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
           <button
             type="button"
             onClick={() => setTab('tbm')}
-            className={`min-h-[44px] rounded-lg text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+            className={`min-h-[42px] rounded-lg text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
               tab === 'tbm'
                 ? 'bg-white text-slate-950 shadow-xs border border-slate-200'
                 : 'text-slate-600'
@@ -202,14 +202,11 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
         </div>
 
         {/* Scrollable Sheet Body */}
-        <div
-          className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3"
-          style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom))' }}
-        >
+        <div className="flex-1 overflow-y-auto overscroll-contain px-4 py-3 space-y-3">
           {/* Read-Only Fact Reminder Banner */}
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1 text-[12px] keep-all">
+          <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 space-y-1 text-[12px] keep-all">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1 font-extrabold text-slate-800">
+              <span className="inline-flex items-center gap-1 font-bold text-slate-800">
                 {isOfficialKosha ? (
                   <Lock className="w-3.5 h-3.5 text-slate-700 shrink-0" />
                 ) : (
@@ -217,7 +214,7 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
                 )}
                 <span>사실 영역 원문 고정 (수정 불가)</span>
               </span>
-              <span className="text-[11px] font-semibold text-slate-500">기인물: {c.equipment}</span>
+              <span className="text-[11px] font-medium text-slate-600 shrink-0">기인물: {c.equipment}</span>
             </div>
             <p className="text-slate-700 leading-snug line-clamp-2">{getCaseOverviewVerbatim(c)}</p>
             <p className="text-[10.5px] text-slate-500 truncate">
@@ -227,9 +224,9 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
           </div>
 
           {tab === 'measures' ? (
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[12.5px] font-extrabold text-slate-800">
+                <span className="text-[12.5px] font-bold text-slate-800">
                   {c.source_type === 'SIF' ? 'SIF 위험성감소대책' : '동종재해 예방 핵심 안전조치'}
                 </span>
                 <div className="flex items-center gap-1.5">
@@ -237,7 +234,7 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
                     <button
                       type="button"
                       onClick={onResetMeasures}
-                      className="min-h-[36px] px-2.5 rounded-md border border-orange-300 bg-orange-50 text-orange-800 text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      className="min-h-[34px] px-2.5 rounded-md border border-orange-300 bg-orange-50 text-orange-800 text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3" />
                       <span>대책만 복원</span>
@@ -246,7 +243,7 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowPresets((p) => !p)}
-                    className="min-h-[36px] px-2.5 rounded-md border border-slate-300 bg-white text-slate-700 text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    className="min-h-[34px] px-2.5 rounded-md border border-slate-300 bg-white text-slate-700 text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
                   >
                     <BookmarkPlus className="w-3.5 h-3.5" />
                     <span>프리셋 불러오기</span>
@@ -265,7 +262,7 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
                         key={idx}
                         type="button"
                         onClick={() => onAppendPresetMeasure(preset)}
-                        className="w-full min-h-[40px] text-left rounded-md bg-white border border-orange-200 px-2.5 py-1.5 text-[12.5px] font-semibold text-slate-800 active:bg-orange-100 keep-all cursor-pointer"
+                        className="w-full min-h-[40px] text-left rounded-md bg-white border border-orange-200 px-2.5 py-1.5 text-[12.5px] font-medium text-slate-800 active:bg-orange-100 keep-all cursor-pointer"
                       >
                         + {preset}
                       </button>
@@ -274,56 +271,47 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
                 </div>
               )}
 
-              {c.preventive_measures.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-xl border border-slate-300 bg-white p-2.5 flex items-start gap-2"
-                >
-                  <span className="w-6 h-6 rounded-md bg-slate-900 text-white text-[12px] font-bold flex items-center justify-center shrink-0 mt-1 tabular-nums">
-                    {idx + 1}
-                  </span>
-                  <textarea
-                    rows={4}
-                    value={item}
-                    onChange={(e) => handleMeasureChange(idx, e.target.value)}
-                    aria-label={`예방대책 ${idx + 1}번`}
-                    className="flex-1 min-w-0 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-base font-medium text-slate-950 leading-snug focus:outline-none focus:ring-2 focus:ring-slate-900 focus:bg-white"
-                  />
-                  {c.preventive_measures.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => handleMeasureDelete(idx)}
-                      aria-label={`예방대책 ${idx + 1}번 삭제`}
-                      className="min-w-[44px] min-h-[44px] rounded-lg text-slate-500 hover:text-red-700 hover:bg-red-50 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              ))}
-
-              {c.preventive_measures.length < 6 && (
-                <button
-                  type="button"
-                  onClick={handleMeasureAdd}
-                  className="w-full min-h-[46px] rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-[13.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>현장 안전대책 항목 추가 ({c.preventive_measures.length}/6)</span>
-                </button>
-              )}
+              <div className="divide-y divide-slate-200/80 border-t border-slate-200/80">
+                {c.preventive_measures.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="py-2.5 flex items-start gap-2"
+                  >
+                    <span className="w-6 h-6 rounded-md bg-slate-900 text-white text-[12px] font-bold flex items-center justify-center shrink-0 mt-1.5 tabular-nums">
+                      {idx + 1}
+                    </span>
+                    <textarea
+                      rows={Math.max(3, Math.min(4, Math.ceil(item.length / 20)))}
+                      value={item}
+                      onChange={(e) => handleMeasureChange(idx, e.target.value)}
+                      aria-label={`예방대책 ${idx + 1}번`}
+                      className="flex-1 min-w-0 resize-none rounded-lg border border-slate-300 bg-slate-50/70 px-3 py-2 text-base font-normal text-slate-950 leading-snug focus:outline-none focus:ring-2 focus:ring-slate-900 focus:bg-white"
+                    />
+                    {c.preventive_measures.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleMeasureDelete(idx)}
+                        aria-label={`예방대책 ${idx + 1}번 삭제`}
+                        className="min-w-[40px] min-h-[40px] mt-0.5 rounded-lg text-slate-500 hover:text-red-700 hover:bg-red-50 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[12.5px] font-extrabold text-slate-800">
+                <span className="text-[12.5px] font-bold text-slate-800">
                   작업 전 5분 TBM 필수 안전점검 항목
                 </span>
                 {isTbmEdited && (
                   <button
                     type="button"
                     onClick={onResetTbm}
-                    className="min-h-[36px] px-2.5 rounded-md border border-orange-300 bg-orange-50 text-orange-800 text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    className="min-h-[34px] px-2.5 rounded-md border border-orange-300 bg-orange-50 text-orange-800 text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" />
                     <span>TBM만 복원</span>
@@ -331,45 +319,72 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
                 )}
               </div>
 
-              {c.tbm_checklist.map((item, idx) => (
-                <div
-                  key={idx}
-                  className="rounded-xl border border-slate-300 bg-white p-2.5 flex items-start gap-2"
-                >
-                  <span className="w-6 h-6 rounded-md bg-slate-900 text-white text-[12px] font-bold flex items-center justify-center shrink-0 mt-1 tabular-nums">
-                    0{idx + 1}
-                  </span>
-                  <textarea
-                    rows={4}
-                    value={item}
-                    onChange={(e) => handleTbmChange(idx, e.target.value)}
-                    aria-label={`TBM 점검항목 ${idx + 1}번`}
-                    className="flex-1 min-w-0 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-base font-medium text-slate-950 leading-snug focus:outline-none focus:ring-2 focus:ring-slate-900 focus:bg-white"
-                  />
-                  {c.tbm_checklist.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => handleTbmDelete(idx)}
-                      aria-label={`TBM 점검항목 ${idx + 1}번 삭제`}
-                      className="min-w-[44px] min-h-[44px] rounded-lg text-slate-500 hover:text-red-700 hover:bg-red-50 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              ))}
-
-              {c.tbm_checklist.length < 7 && (
-                <button
-                  type="button"
-                  onClick={handleTbmAdd}
-                  className="w-full min-h-[46px] rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 text-[13.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>TBM 점검항목 추가 ({c.tbm_checklist.length}/7)</span>
-                </button>
-              )}
+              <div className="divide-y divide-slate-200/80 border-t border-slate-200/80">
+                {c.tbm_checklist.map((item, idx) => (
+                  <div
+                    key={idx}
+                    className="py-2.5 flex items-start gap-2"
+                  >
+                    <span className="w-6 h-6 rounded-md bg-slate-900 text-white text-[12px] font-bold flex items-center justify-center shrink-0 mt-1.5 tabular-nums">
+                      0{idx + 1}
+                    </span>
+                    <textarea
+                      rows={Math.max(3, Math.min(4, Math.ceil(item.length / 20)))}
+                      value={item}
+                      onChange={(e) => handleTbmChange(idx, e.target.value)}
+                      aria-label={`TBM 점검항목 ${idx + 1}번`}
+                      className="flex-1 min-w-0 resize-none rounded-lg border border-slate-300 bg-slate-50/70 px-3 py-2 text-base font-normal text-slate-950 leading-snug focus:outline-none focus:ring-2 focus:ring-slate-900 focus:bg-white"
+                    />
+                    {c.tbm_checklist.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleTbmDelete(idx)}
+                        aria-label={`TBM 점검항목 ${idx + 1}번 삭제`}
+                        className="min-w-[40px] min-h-[40px] mt-0.5 rounded-lg text-slate-500 hover:text-red-700 hover:bg-red-50 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
+          )}
+        </div>
+
+        {/* Sticky Bottom Add Footer — always reachable without scrolling */}
+        <div
+          className="shrink-0 bg-white border-t border-slate-200 px-4 pt-2.5"
+          style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom))' }}
+        >
+          {tab === 'measures' ? (
+            <button
+              type="button"
+              onClick={handleMeasureAdd}
+              disabled={c.preventive_measures.length >= 6}
+              className="w-full min-h-[44px] rounded-xl border border-dashed border-slate-400 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 text-[13.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>
+                {c.preventive_measures.length >= 6
+                  ? '안전대책 최대 6건 등록됨'
+                  : `현장 안전대책 항목 추가 (${c.preventive_measures.length}/6)`}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleTbmAdd}
+              disabled={c.tbm_checklist.length >= 7}
+              className="w-full min-h-[44px] rounded-xl border border-dashed border-slate-400 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed text-slate-800 text-[13.5px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>
+                {c.tbm_checklist.length >= 7
+                  ? 'TBM 점검항목 최대 7건 등록됨'
+                  : `TBM 점검항목 추가 (${c.tbm_checklist.length}/7)`}
+              </span>
+            </button>
           )}
         </div>
       </div>

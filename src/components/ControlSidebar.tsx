@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
@@ -131,6 +131,7 @@ interface ControlSidebarProps {
   onUploadLogoFile: (file: File) => void;
   onRemoveLogo: () => void;
   onDownloadSampleJson: () => void;
+  siteFocusRequest?: { field: 'site' | 'instructor'; nonce: number } | null;
   className?: string;
 }
 
@@ -201,6 +202,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
   onUploadLogoFile,
   onRemoveLogo,
   onDownloadSampleJson,
+  siteFocusRequest = null,
   className = '',
 }) => {
   // Preserve original 3-tab navigation: 제작 설정 / 사례 검색 / 출력 옵션
@@ -231,6 +233,21 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
 
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const jsonFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!siteFocusRequest) return;
+    setBasicSiteInfoOpen(true);
+    setSearchSiteInfoOpen(true);
+    const targetId = siteFocusRequest.field === 'instructor' ? 'instructor-name' : 'site-name';
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(targetId) as HTMLInputElement | null;
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.focus();
+      }
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [siteFocusRequest]);
 
   const totalPresetPages = Math.max(1, Math.ceil(measurePresets.length / PRESETS_PER_PAGE));
   const safePresetPage = Math.min(presetPage, totalPresetPages);
@@ -1120,15 +1137,15 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
       className={`no-print w-full lg:w-[365px] xl:w-[390px] shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex-col ${className || 'flex'}`}
     >
       {/* Original Top 3-Tab Navigation: 제작 설정 / 사례 검색 / 출력 옵션 (100% preserved) */}
-      <div className="shrink-0 px-3.5 pt-2.5 pb-2 border-b border-slate-200 bg-slate-50/80">
-        <div className="grid grid-cols-3 gap-1 p-1 bg-slate-200/80 rounded-lg">
+      <div className="shrink-0 bg-white lg:bg-slate-50/80 border-b border-slate-200 px-2 lg:px-3.5 lg:pt-2.5 lg:pb-2">
+        <div className="grid grid-cols-3 lg:gap-1 lg:p-1 lg:bg-slate-200/80 lg:rounded-lg">
           <button
             type="button"
             onClick={() => handleSwitchSidebarTab('basic')}
-            className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[12px] font-bold transition-[color,background-color,box-shadow] whitespace-nowrap cursor-pointer ${
+            className={`min-h-[42px] lg:min-h-0 flex items-center justify-center gap-1 py-2 lg:py-1.5 px-1.5 border-b-2 lg:border-b-0 lg:rounded-md text-[12px] font-bold transition-[color,background-color,border-color,box-shadow] whitespace-nowrap cursor-pointer ${
               activeTab === 'basic'
-                ? 'bg-white text-slate-950 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'border-slate-900 text-slate-950 lg:bg-white lg:shadow-xs'
+                : 'border-transparent text-slate-500 lg:text-slate-600 hover:text-slate-900'
             }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
@@ -1137,10 +1154,10 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
           <button
             type="button"
             onClick={() => handleSwitchSidebarTab('search')}
-            className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[12px] font-bold transition-[color,background-color,box-shadow] whitespace-nowrap cursor-pointer ${
+            className={`min-h-[42px] lg:min-h-0 flex items-center justify-center gap-1 py-2 lg:py-1.5 px-1.5 border-b-2 lg:border-b-0 lg:rounded-md text-[12px] font-bold transition-[color,background-color,border-color,box-shadow] whitespace-nowrap cursor-pointer ${
               activeTab === 'search'
-                ? 'bg-white text-slate-950 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'border-slate-900 text-slate-950 lg:bg-white lg:shadow-xs'
+                : 'border-transparent text-slate-500 lg:text-slate-600 hover:text-slate-900'
             }`}
           >
             <Search className="w-3.5 h-3.5 shrink-0" />
@@ -1155,10 +1172,10 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
           <button
             type="button"
             onClick={() => handleSwitchSidebarTab('site')}
-            className={`min-h-[44px] lg:min-h-0 flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[12px] font-bold transition-[color,background-color,box-shadow] whitespace-nowrap cursor-pointer ${
+            className={`min-h-[42px] lg:min-h-0 flex items-center justify-center gap-1 py-2 lg:py-1.5 px-1.5 border-b-2 lg:border-b-0 lg:rounded-md text-[12px] font-bold transition-[color,background-color,border-color,box-shadow] whitespace-nowrap cursor-pointer ${
               activeTab === 'site'
-                ? 'bg-white text-slate-950 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'border-slate-900 text-slate-950 lg:bg-white lg:shadow-xs'
+                : 'border-transparent text-slate-500 lg:text-slate-600 hover:text-slate-900'
             }`}
           >
             <Printer className="w-3.5 h-3.5 shrink-0" />
@@ -1315,7 +1332,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                       className="w-full min-h-[44px] lg:min-h-0 appearance-none rounded-lg border border-slate-300 bg-white px-3 py-2.5 pr-9 text-base lg:text-[13px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                     >
                       <option value="">
-                        전체 기인물 ({basicScopedCases.length.toLocaleString('ko-KR')}건)
+                        전체 기인물 ({Math.max(basicScopedCases.length, sourceCounts[sourceFilter] || 0).toLocaleString('ko-KR')}건)
                       </option>
                       {primaryEquipOptions.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -1740,7 +1757,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                         }}
                         className={`py-1.5 px-1 rounded-md text-[12px] font-bold transition-[color,background-color,box-shadow] cursor-pointer truncate ${
                           searchIndustryFilter === chip.id
-                            ? 'bg-orange-700 text-white shadow-xs'
+                            ? 'bg-slate-900 text-white shadow-xs'
                             : 'text-slate-700 hover:text-slate-950'
                         }`}
                       >
@@ -2055,39 +2072,34 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                             title={`${item.industry} · ${item.sub_process || item.work_type} · ${getRiskFactorLabel(item.risk_factor_code) || item.hazard_type} · ${item.equipment} · ${item.title}`}
                             className={`w-full h-[74px] shrink-0 text-left rounded-lg border px-[10px] py-[7px] flex flex-col justify-center overflow-hidden transition-[color,background-color,border-color,box-shadow] cursor-pointer keep-all ${
                               isSelected
-                                ? 'border-orange-500 bg-orange-50/80 ring-1 ring-orange-500'
+                                ? 'border-orange-400 border-l-4 border-l-orange-700 bg-orange-50/75'
                                 : 'border-slate-200 bg-white hover:border-slate-400 hover:bg-slate-50/70'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1.5 h-[18px] mb-[4px] shrink-0">
                               <div className="flex items-center gap-1 min-w-0 flex-nowrap overflow-hidden">
                                 {isSelected && (
-                                  <span className="px-1.5 py-0.5 rounded-sm bg-emerald-700 text-white text-[10px] font-extrabold shrink-0">
+                                  <span className="px-1.5 py-0.5 rounded-sm bg-emerald-700 text-white text-[10px] font-bold shrink-0">
                                     ✓ 적용 중
                                   </span>
                                 )}
                                 <span
-                                  className="px-1.5 py-0.5 rounded-sm text-[10px] font-extrabold text-white shrink-0"
+                                  className="px-1.5 py-0.5 rounded-sm text-[10px] font-bold text-white shrink-0"
                                   style={{ backgroundColor: badge.color }}
                                 >
                                   {badge.label}
                                 </span>
                                 {isSifMatchedFatal && (
-                                  <span className="px-1 py-0.5 rounded-sm bg-emerald-100 text-emerald-900 border border-emerald-300 text-[9.5px] font-extrabold shrink-0">
+                                  <span className="px-1 py-0.5 rounded-sm bg-emerald-50 text-emerald-900 border border-emerald-300 text-[9.5px] font-bold shrink-0">
                                     SIF권고
                                   </span>
                                 )}
-                                {isNew && (
-                                  <span className="text-[10px] font-extrabold text-[#C62828] shrink-0">
-                                    · 최신
-                                  </span>
-                                )}
-                                <span className="text-[10px] font-bold text-slate-600 truncate">
+                                <span className="text-[10px] font-medium text-slate-600 truncate">
                                   {item.industry} · {item.hazard_type} · {item.equipment}
                                 </span>
                               </div>
                               {item.occurred_date && (
-                                <span className="text-[10px] font-medium text-slate-500 tabular-nums shrink-0">
+                                <span className="text-[10px] font-normal text-slate-500 tabular-nums shrink-0">
                                   {formatOccurredDateLabel(item.occurred_date)}
                                 </span>
                               )}
