@@ -368,7 +368,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
             <a
               href={c.source_image_url}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               data-export-hide="true"
               className="no-print inline-flex items-center gap-0.5 font-bold text-red-700 hover:underline"
               style={{ fontSize: `${Math.min(11, tierSpec.metaPx)}px` }}

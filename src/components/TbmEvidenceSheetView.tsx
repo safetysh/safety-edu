@@ -37,6 +37,8 @@ const PHOTO_SLOT_LABELS: readonly [string, string] = [
   '사진 2 · 필수 보호구 착용 및 현장 안전조치 확인',
 ];
 
+const MAX_EVIDENCE_PHOTO_BYTES = 15 * 1024 * 1024;
+
 async function compressPhotoForA4(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -54,7 +56,7 @@ async function compressPhotoForA4(file: File): Promise<string> {
         canvas.height = h;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(String(reader.result || ''));
+          reject(new Error('이미지 압축 컨텍스트를 생성할 수 없습니다.'));
           return;
         }
         ctx.drawImage(img, 0, 0, w, h);
@@ -95,8 +97,14 @@ export const TbmEvidenceSheetView: React.FC<TbmEvidenceSheetViewProps> = React.m
 
     const handlePhotoFile = async (slotIdx: 0 | 1, file?: File) => {
       if (!file || !onUpdatePhoto) return;
-      if (!file.type.startsWith('image/')) {
-        onNotify?.('error', '이미지 파일(JPG/PNG/WebP)만 첨부할 수 있습니다.');
+      const mime = (file.type || '').toLowerCase();
+      const lowerName = file.name.toLowerCase();
+      if (!mime.startsWith('image/') || mime === 'image/svg+xml' || lowerName.endsWith('.svg')) {
+        onNotify?.('error', '래스터 이미지 파일(JPG/PNG/WebP)만 첨부할 수 있습니다.');
+        return;
+      }
+      if (file.size > MAX_EVIDENCE_PHOTO_BYTES) {
+        onNotify?.('error', '현장 사진은 15MB 이하 파일만 첨부할 수 있습니다.');
         return;
       }
       try {

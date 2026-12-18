@@ -468,6 +468,7 @@ export async function syncAllFilesFromLinkedFolder(
       if (typeof entry.getFile !== 'function') continue;
       try {
         const file = await entry.getFile();
+        if (file.size > 10 * 1024 * 1024) continue;
         const text = await file.text();
         const parsed = parseImportedHistoryJson(text);
         if (parsed.siteName) siteNamesSet.add(parsed.siteName);
@@ -694,7 +695,9 @@ export function downloadSiteHistoryJson(
 }
 
 function escapeCsvCell(val: string | number | null | undefined): string {
-  const s = val === null || val === undefined ? '' : String(val);
+  const raw = val === null || val === undefined ? '' : String(val);
+  const s =
+    raw !== '-' && /^[\t\r\n]*[=+\-@]|^[\t\r]/.test(raw) ? `'${raw}` : raw;
   if (/[",\r\n]/.test(s)) {
     return `"${s.replace(/"/g, '""')}"`;
   }

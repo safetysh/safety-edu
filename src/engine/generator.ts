@@ -3515,7 +3515,8 @@ export function parseCasesData(
             : '산업안전보건기준에 관한 규칙 관련 조항 준수',
       related_work_types: relatedWorkTypes,
       source_ref: pickString(isV3Format ? (entry.sr ?? entry.source_ref) : entry.source_ref, undefined, defaultSourceRef),
-      source_image_url: typeof imgRaw === 'string' && imgRaw ? imgRaw : null,
+      source_image_url:
+        typeof imgRaw === 'string' && /^https?:\/\//i.test(imgRaw.trim()) ? imgRaw.trim() : null,
       disclaimer:
         pickString(isV3Format ? (entry.dc ?? entry.disclaimer) : entry.disclaimer, undefined, defaultDisclaimer) ||
         undefined,

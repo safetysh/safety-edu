@@ -31,6 +31,24 @@ interface PersistedSitePrefs {
   showAdminMeta?: boolean;
 }
 
+const VALID_FOREIGN_LANGUAGES = new Set<ForeignLanguageCode>([
+  'none',
+  'en',
+  'vi',
+  'zh',
+  'th',
+  'km',
+  'uz',
+]);
+const VALID_SEASON_RISKS = new Set<SeasonRiskId>([
+  'always',
+  'winter',
+  'thaw',
+  'monsoon',
+  'heatwave',
+]);
+const RASTER_DATA_URL_RE = /^data:image\/(?:png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=\s]+$/i;
+
 export function loadPersistedSitePrefs(todayDate: string): CustomSiteInfo {
   const defaults: CustomSiteInfo = {
     siteName: '',
@@ -70,10 +88,18 @@ export function loadPersistedSitePrefs(todayDate: string): CustomSiteInfo {
         typeof parsed.includeCrossProcess === 'boolean'
           ? parsed.includeCrossProcess
           : defaults.includeCrossProcess,
-      foreignLanguage: parsed.foreignLanguage ?? defaults.foreignLanguage,
-      seasonRisk: parsed.seasonRisk ?? defaults.seasonRisk,
+      foreignLanguage:
+        typeof parsed.foreignLanguage === 'string' &&
+        VALID_FOREIGN_LANGUAGES.has(parsed.foreignLanguage as ForeignLanguageCode)
+          ? (parsed.foreignLanguage as ForeignLanguageCode)
+          : defaults.foreignLanguage,
+      seasonRisk:
+        typeof parsed.seasonRisk === 'string' &&
+        VALID_SEASON_RISKS.has(parsed.seasonRisk as SeasonRiskId)
+          ? (parsed.seasonRisk as SeasonRiskId)
+          : defaults.seasonRisk,
       logoDataUrl:
-        typeof parsed.logoDataUrl === 'string' && parsed.logoDataUrl.startsWith('data:image/')
+        typeof parsed.logoDataUrl === 'string' && RASTER_DATA_URL_RE.test(parsed.logoDataUrl)
           ? parsed.logoDataUrl
           : null,
       logoFileName:

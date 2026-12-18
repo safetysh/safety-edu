@@ -8,7 +8,7 @@ import json
 import hashlib
 import argparse
 from collections import Counter
-from urllib.parse import unquote, urlencode
+from urllib.parse import quote, unquote, urlencode
 from urllib.request import Request as UrlRequest, urlopen as url_urlopen
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -26,7 +26,6 @@ KOSHA_IMG_PREFIX = "https://portal.kosha.or.kr/api/compn24/auth/stdtboard/getIma
 
 DISASTER_CASE_URLS = [
     "https://apis.data.go.kr/B552468/disaster_api02/getdisaster_api02",
-    "http://apis.data.go.kr/B552468/disaster_api02/getdisaster_api02",
 ]
 DEFAULT_SIF_URL = "https://apis.data.go.kr/B552468/sifArchive/view"
 DEFAULT_FATALITY_URL = "https://apis.data.go.kr/B552468/news_api02/getNews_api02"
@@ -692,12 +691,17 @@ def load_dotenv_file(dotenv_path=DEFAULT_ENV_PATH):
                 os.environ[k] = v
 
 
+SENSITIVE_QUERY_RE = re.compile(r"((?:serviceKey|OC)=)[^&\s'\"]+", re.IGNORECASE)
+
+
 def mask_secrets(msg, secrets):
-    out = str(msg)
+    out = SENSITIVE_QUERY_RE.sub(r"\1***MASKED***", str(msg))
     for sec in secrets:
-        if sec and len(sec) >= 6:
-            out = out.replace(sec, "***MASKED***")
-            out = out.replace(unquote(sec), "***MASKED***")
+        if not sec:
+            continue
+        for variant in {sec, unquote(sec), quote(sec, safe="")}:
+            if variant and len(variant) >= 4:
+                out = out.replace(variant, "***MASKED***")
     return out
 
 
@@ -1468,15 +1472,12 @@ def _get_http_session():
 
 
 def _with_http_fallback(urls):
+    """Returns deduplicated HTTPS-only endpoints (prevents cleartext credential downgrade)."""
     raw_list = urls if isinstance(urls, list) else [urls]
     expanded = []
     for u in raw_list:
-        if u and u not in expanded:
+        if u and u.startswith("https://") and u not in expanded:
             expanded.append(u)
-        if u and u.startswith("https://"):
-            http_u = "http://" + u[len("https://"):]
-            if http_u not in expanded:
-                expanded.append(http_u)
     return expanded
 
 

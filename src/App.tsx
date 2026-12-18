@@ -1251,6 +1251,10 @@ export default function App() {
   };
 
   const handleUploadJsonFile = async (file: File) => {
+    if (file.size > 10 * 1024 * 1024) {
+      showToast('error', '사고사례 JSON 파일은 10MB 이하만 업로드할 수 있습니다.');
+      return;
+    }
     try {
       const text = await file.text();
       const { cases: parsedCases, error } = parseUploadedCasesJson(text, 'custom');
@@ -1840,6 +1844,10 @@ export default function App() {
 
   const handleImportHistoryJsonFile = useCallback(
     async (file: File) => {
+      if (file.size > 10 * 1024 * 1024) {
+        showToast('error', '교육 이력 JSON 파일은 10MB 이하만 불러올 수 있습니다.');
+        return;
+      }
       try {
         const text = await file.text();
         const parsed = parseImportedHistoryJson(text);
