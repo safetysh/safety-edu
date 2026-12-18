@@ -21,13 +21,15 @@ export function stripStrayHtmlTags(rawText: string): string {
 }
 
 const ATTACHMENT_NOTICE_RE =
-  /\s*(?:[※*＊☞·\-–—]\s*)?(?:(?:자세한|상세한|상세|세부|기타|관련)\s*내용(?:은|을)?\s*(?:보시려면\s*)?)?(?:아래\s*)?첨부\s*파일(?:을|를)?\s*(?:참조|참고|확인)\s*(?:하[시사]기\s*바랍니다|하세요|바랍니다)?[.,]*/g;
-const PAREN_ATTACHMENT_RE = /\s*\(\s*첨부\s*파일\s*\)/g;
+  /\s*(?:[※*＊☞·\-–—]\s*)?(?:(?:자세한|상세한|상세|세부|기타|관련)\s*내용\s*(?:은|을|이)?\s*(?:보시려면\s*)?)?(?:아래\s*)?첨부\s*(?:파일|자료|문서|화일)\s*(?:을|를)?\s*(?:참조|참고|확인)\s*(?:하[시사]기\s*바랍니다|하시기\s*바랍니다|하세요|바랍니다|요망)?[.,]*(?:\s*게시하오니[^.。\n]*[.,]*)?/g;
+const PAREN_ATTACHMENT_RE = /\s*\(\s*첨부\s*(?:파일|자료)\s*\)/g;
+const BOARD_HEADER_PREFIX_RE =
+  /^(?:(?:[ㅁ□◎○●■◇◆]\s*)?(?:사고\s*일시|재해\s*개요|재해\s*내용|사고\s*개요)\s*[:：\-]?\s*|[◎]\s*)+/;
 
 /**
  * Hides KOSHA board boilerplate notices referring to unavailable attachments
- * (e.g. `※ 자세한 내용은 첨부파일을 참조하시기 바랍니다.`, `＊상세내용은 첨부파일을 참조하세요`,
- * `- 자세한 내용은 첨부파일 참조`) inside 1~4단계 mechanism cards.
+ * (e.g. `※ 자세한 내용은 첨부파일을 참조하시기 바랍니다.`, `※ 자세한 내용은첨부파일을 참조하사기 바랍니다`,
+ * `＊상세내용은 첨부파일을 참조하세요`, `- 자세한 내용은 첨부파일 참조`).
  */
 export function stripAttachmentNotice(rawText: string): string {
   return (rawText || '')
@@ -35,6 +37,44 @@ export function stripAttachmentNotice(rawText: string): string {
     .replace(PAREN_ATTACHMENT_RE, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
+}
+
+/**
+ * Strips KOSHA web-board column header prefixes (`재해개요 `, `재해내용 `, `ㅁ 사고일시`, `◎`)
+ * that occasionally leak at the start of raw CMS text without altering any factual prose.
+ */
+export function stripBoardHeaderPrefix(rawText: string): string {
+  return (rawText || '').trim().replace(BOARD_HEADER_PREFIX_RE, '').trim();
+}
+
+/**
+ * Non-destructive display-layer spacing hygiene for unmistakable glued Korean phrases
+ * from KOSHA raw CMS exports (e.g. `신축공사에서재해자가` -> `신축공사에서 재해자가`).
+ * Strictly inserts spaces at unambiguous particle/clause boundaries without changing any word.
+ */
+export function normalizeGluedKoreanSpacing(rawText: string): string {
+  return (rawText || '')
+    .replace(
+      /(소재|공사|현장|공장|사업장|창고|건물|창가|옥상|작업장|도로|차량|선박|지하|내부)(에서)(재해자|작업자|근로자|피재자|내장공사|철거|보수|도장|이동|작업|설치|해체|청소|점검|용접|운반)/g,
+      '$1$2 $3'
+    )
+    .replace(/(굴러떨어지며|떨어지며|넘어지며|무너지며|부러지며)(드럼에|바닥에|지면에|재해자|작업자|근로자|피재자)/g, '$1 $2')
+    .replace(/(소재)([O○□△]{2,}|[가-힣]{2,}(?:공사|현장|공장|빌딩|아파트|사업장|창고))/g, '$1 $2')
+    .replace(/(현장|공장|건물)(\d+층)/g, '$1 $2')
+    .replace(/(\d+층)(창가|바닥|옥상|슬라브|외벽|내부|복도|계단)/g, '$1 $2')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/**
+ * Unified display-layer hygiene for KOSHA verbatim factual overview text:
+ * strips stray CMS HTML tags, unavailable attachment notices, leading board column headers,
+ * and fixes unmistakable glued Korean spacing — with ZERO summarization or rewording.
+ */
+export function cleanFactualDisplayText(rawText: string): string {
+  return normalizeGluedKoreanSpacing(
+    stripBoardHeaderPrefix(stripAttachmentNotice(stripStrayHtmlTags(rawText)))
+  );
 }
 
 /**
@@ -173,7 +213,9 @@ export function formatCrossProcessSummaryVerbatim(c: AccidentCase): {
   text: string;
   isExcerpted: boolean;
 } {
-  const raw = (c.overview_raw || c.summary_3lines.filter(Boolean).join(' ')).trim();
+  const raw = cleanFactualDisplayText(
+    c.overview_raw || c.summary_3lines.filter(Boolean).join(' ')
+  );
   if (raw.length <= 155) {
     return { text: raw, isExcerpted: false };
   }
@@ -211,9 +253,9 @@ export function splitSifBracketHighlights(rawText: string): HighlightSegment[] {
 
 export function getCaseOverviewVerbatim(c: AccidentCase): string {
   if (c.overview_raw && c.overview_raw.trim()) {
-    return c.overview_raw.trim();
+    return cleanFactualDisplayText(c.overview_raw);
   }
-  return c.summary_3lines.filter(Boolean).join(' ').trim();
+  return cleanFactualDisplayText(c.summary_3lines.filter(Boolean).join(' '));
 }
 
 const STANDARD_MODEL_ID_RE = /^(?:CON|MFG|SVC)-\d{3}$/;

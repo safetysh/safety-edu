@@ -23,7 +23,10 @@ import {
   hasActiveTaxonomyFilter,
   matchesTaxonomyFilter,
 } from '../data/taxonomyDict';
-import { isStandardModelCase, stripAttachmentNotice } from '../utils/textFit';
+import {
+  cleanFactualDisplayText,
+  isStandardModelCase,
+} from '../utils/textFit';
 
 export interface GenerationHistoryState {
   version: number;
@@ -574,6 +577,38 @@ function getCrossEquipmentFamily(c: AccidentCase): string {
   return 'general';
 }
 
+function getCrossHazardFamily(hz: string): string {
+  const s = (hz || '').trim();
+  if (/감전|누전/.test(s)) return 'electric';
+  if (/화재|폭발|화상|화학물질/.test(s)) return 'fire_chem';
+  if (/질식|중독|익사|산소/.test(s)) return 'confined_gas';
+  if (/떨어짐|추락/.test(s)) return 'fall';
+  if (/끼임|협착|말림/.test(s)) return 'caught';
+  if (/부딪힘|충돌|맞음|깔림|뒤집힘|붕괴|무너짐/.test(s)) return 'impact_collapse';
+  if (/넘어짐|미끄러짐/.test(s)) return 'slip';
+  if (/절단|베임|찔림/.test(s)) return 'cut';
+  return 'other';
+}
+
+function isCrossHazardCompatible(h1: string, h2: string): boolean {
+  if (!h1 || !h2 || h1 === h2) return true;
+  const f1 = getCrossHazardFamily(h1);
+  const f2 = getCrossHazardFamily(h2);
+  if (f1 === f2) return true;
+  if (f1 === 'other' || f2 === 'other') return true;
+  // Strict lethal-hazard isolation: never pair electrocution/confined-gas/fire-explosion with unrelated mechanical hazards
+  if (f1 === 'electric' || f2 === 'electric') return false;
+  if (f1 === 'confined_gas' || f2 === 'confined_gas') return false;
+  if (f1 === 'fire_chem' || f2 === 'fire_chem') return false;
+  // Closely related mechanical pairs allowed as secondary fallback
+  if ((f1 === 'fall' && f2 === 'slip') || (f1 === 'slip' && f2 === 'fall')) return true;
+  if ((f1 === 'caught' && f2 === 'cut') || (f1 === 'cut' && f2 === 'caught')) return true;
+  if ((f1 === 'caught' && f2 === 'impact_collapse') || (f1 === 'impact_collapse' && f2 === 'caught')) return true;
+  return false;
+}
+
+const VAGUE_TITLE_OR_EQUIP_RE = /^(?:분류\s*불가|분류불능|기타(?:\s*설비)?\s*·)/;
+
 function findCrossProcessCase(
   allCases: AccidentCase[],
   index: AllCasesIndex,
@@ -584,43 +619,85 @@ function findCrossProcessCase(
   if (allCases.length <= 1) return null;
 
   const primaryFamily = getCrossEquipmentFamily(primary);
-  const crossKey = `${primary.industry}|${primary.work_type}|${primary.hazard_type}|${primaryFamily}`;
+  const pEqGrp = primary.equip_group || '';
+  const pRfCat = primary.risk_factor_code || '';
+  const crossKey = `${primary.industry}|${primary.work_type}|${primary.hazard_type}|${primaryFamily}|${pEqGrp}|${pRfCat}`;
   let topPool = index.crossPools.get(crossKey);
 
   if (!topPool) {
     const pMask = getCaseFullMask(primary);
     const pRelated = primary.related_work_types;
 
-    // Prioritize real KOSHA API cases from OTHER industries; fallback to built-in cross-industry templates only before other shards load
+    // Decision 2 (Same-Industry First -> Cross-Industry Fallback):
+    // 1) Prefer same-industry KOSHA API cases sharing equip_group + compatible hazard_type
+    // 2) Automatically fall back to cross-industry KOSHA API cases when same-industry has no strong match
+    const sameIndustryApi = allCases.filter(
+      (c) =>
+        c.id !== primary.id &&
+        c.industry === primary.industry &&
+        !isStandardModelCase(c) &&
+        isCrossHazardCompatible(primary.hazard_type, c.hazard_type)
+    );
+    const strongSameInd = sameIndustryApi.filter(
+      (c) =>
+        ((pEqGrp && c.equip_group === pEqGrp) || c.work_type === primary.work_type) &&
+        (c.hazard_type === primary.hazard_type ||
+          getCrossHazardFamily(c.hazard_type) === getCrossHazardFamily(primary.hazard_type)) &&
+        !VAGUE_TITLE_OR_EQUIP_RE.test((c.title || '').trim())
+    );
+
     const otherApi = index.otherIndustryApi[primary.industry];
-    const searchPool =
-      otherApi.length > 0
-        ? otherApi
-        : index.otherIndustryFallback[primary.industry].length > 0
-          ? index.otherIndustryFallback[primary.industry]
-          : allCases;
+    const crossCompatApi = otherApi.filter(
+      (c) => c.id !== primary.id && isCrossHazardCompatible(primary.hazard_type, c.hazard_type)
+    );
 
-    let topScore = -1;
-    const scores = new Int16Array(searchPool.length);
+    let effectivePool: AccidentCase[];
+    if (strongSameInd.length > 0) {
+      effectivePool = strongSameInd;
+    } else if (sameIndustryApi.length > 0) {
+      effectivePool = sameIndustryApi;
+    } else if (crossCompatApi.length > 0) {
+      effectivePool = crossCompatApi;
+    } else if (otherApi.length > 0) {
+      effectivePool = otherApi;
+    } else if (index.otherIndustryFallback[primary.industry].length > 0) {
+      effectivePool = index.otherIndustryFallback[primary.industry];
+    } else {
+      effectivePool = allCases;
+    }
 
-    for (let i = 0; i < searchPool.length; i++) {
-      const c = searchPool[i];
-      let score = 45; // Already guaranteed cross-industry when using otherApi/otherFallback
-      if (c.industry === primary.industry) score = 0;
-      if (c.hazard_type === primary.hazard_type) score += 40;
-      if (
+    let topScore = -999;
+    const scores = new Int16Array(effectivePool.length);
+
+    for (let i = 0; i < effectivePool.length; i++) {
+      const c = effectivePool[i];
+      let score = c.industry === primary.industry ? 40 : 10;
+      if (c.hazard_type === primary.hazard_type) {
+        score += 52;
+      } else if (getCrossHazardFamily(c.hazard_type) === getCrossHazardFamily(primary.hazard_type)) {
+        score += 24;
+      }
+      if (pEqGrp && c.equip_group && c.equip_group === pEqGrp) {
+        score += 56;
+      }
+      if (pRfCat && c.risk_factor_code && c.risk_factor_code === pRfCat) {
+        score += 34;
+      }
+      if (c.work_type === primary.work_type) {
+        score += 22;
+      } else if (
         pRelated.includes(c.work_type) ||
         c.related_work_types.includes(primary.work_type)
       ) {
-        score += 35;
+        score += 18;
       }
       const overlap = countBits5(pMask & getCaseFullMask(c));
-      if (overlap > 0) score += overlap * 18;
+      if (overlap > 0) score += overlap * 14;
 
       const candFamily = getCrossEquipmentFamily(c);
       if (primaryFamily !== 'general') {
         if (candFamily === primaryFamily) {
-          score += 42;
+          score += 32;
         } else if (
           (primaryFamily === 'cargo' && candFamily === 'forklift') ||
           (primaryFamily === 'forklift' && candFamily === 'cargo')
@@ -639,38 +716,57 @@ function findCrossProcessCase(
         }
       }
 
+      // Deprioritize vague "분류 불가 · ..." headlines so Section 03 always presents a concrete case
+      if (VAGUE_TITLE_OR_EQUIP_RE.test((c.title || '').trim()) || /^분류\s*불가|분류불능/.test((c.equipment || '').trim())) {
+        score -= 55;
+      }
+
       scores[i] = score;
       if (score > topScore) topScore = score;
     }
 
-    const threshold = Math.max(topScore - 18, 25);
+    const threshold = Math.max(topScore - 18, -20);
     const collected: AccidentCase[] = [];
-    for (let i = 0; i < searchPool.length; i++) {
+    for (let i = 0; i < effectivePool.length; i++) {
       if (scores[i] >= threshold) {
-        collected.push(searchPool[i]);
+        collected.push(effectivePool[i]);
       }
     }
 
-    topPool = collected.length > 0 ? collected : searchPool.slice(0, 30);
+    topPool = collected.length > 0 ? collected : effectivePool.slice(0, 30);
     index.crossPools.set(crossKey, topPool);
   }
 
   const recentSet = recentRelatedIds.length > 0 ? new Set(recentRelatedIds) : null;
+  const primaryTitleNorm = (primary.title || '').trim();
 
   const len = topPool.length;
   const startIdx = Math.abs(seed) % len;
-  let fallback: AccidentCase | null = null;
+  let fallbackAny: AccidentCase | null = null;
+  let fallbackDiffTitle: AccidentCase | null = null;
 
   for (let offset = 0; offset < len; offset++) {
     const cand = topPool[(startIdx + offset) % len];
     if (cand.id === primary.id) continue;
-    if (!fallback) fallback = cand;
-    if (!recentSet || !recentSet.has(cand.id)) {
+    if (!fallbackAny) fallbackAny = cand;
+    const isDiffTitle = (cand.title || '').trim() !== primaryTitleNorm;
+    if (isDiffTitle && !fallbackDiffTitle) fallbackDiffTitle = cand;
+    if (isDiffTitle && (!recentSet || !recentSet.has(cand.id))) {
       return cand;
     }
   }
 
-  return fallback;
+  if (fallbackDiffTitle) return fallbackDiffTitle;
+  if (fallbackAny) return fallbackAny;
+
+  // Guaranteed non-null fallback in single-shard mode whenever allCases has another distinct case
+  for (let i = 0; i < allCases.length; i++) {
+    const cand = allCases[(startIdx + i) % allCases.length];
+    if (cand.id !== primary.id && (cand.title || '').trim() !== primaryTitleNorm) {
+      return cand;
+    }
+  }
+  return allCases.find((c) => c.id !== primary.id) || null;
 }
 
 function pickNextNonRepeating<T>(
@@ -1040,9 +1136,78 @@ function normalizeOxPair(raw: unknown): OXComparisonPair {
 }
 
 const CLAUSE_LOC_RE =
-  /^(.+?소재\s+[^\s]+(?:\s+[^\s]+){0,3}(?:에서|내에서|현장에서|공장에서|창고에서|사업장에서|야적장에서|농장에서|적재장에서|공사장에서))[,]?\s*(.+)$/;
+  /^(.+?소재\s+[^\s]+(?:\s+[^\s]+){0,3}(?:에서|내에서|현장에서|공장에서|창고에서|사업장에서|야적장에서|농장에서|적재장에서|공사장에서))[,]?\s+(.+)$/;
 const CLAUSE_ACTION_RE =
-  /^(.+?(?:작업\s*중|이동\s*중|운반\s*중|운전\s*중|도중|과정에서|순간|하던\s*중|하다가|추락하자|되어|되면서|하자|발생하여))[,]?\s*(.+)$/;
+  /^(.+?(?:작업\s*중|이동\s*중|운반\s*중|운전\s*중|도중|과정에서|순간|하던\s*중|하다가|추락하자|되어|되면서|하자|발생하여))[,]?(?=\s+)(?:\s+)(.+)$/;
+const KOSHA_GLOSSARY_FOOTNOTE_RE =
+  /\s+\*\s*[가-힣][^*\n()]{3,70}(?:부품|장치|장비|설비|기계|도구|의미|말함|뜻함|지칭)[^*\n()]*$/;
+
+function hasBalancedParens(s: string): boolean {
+  let d1 = 0;
+  let d2 = 0;
+  let d3 = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '(') d1++;
+    else if (ch === ')') d1--;
+    else if (ch === '[') d2++;
+    else if (ch === ']') d2--;
+    else if (ch === '『') d3++;
+    else if (ch === '』') d3--;
+    if (d1 < 0 || d2 < 0 || d3 < 0) return false;
+  }
+  return d1 === 0 && d2 === 0 && d3 === 0;
+}
+
+/**
+ * Finds the nearest split point (`', '` or `' '`) strictly at parenthesis/bracket depth 0
+ * so parenthetical measurements like `(L≒190, 2차선)` or `(용접실, 깊이 2m)` are never torn apart.
+ */
+function findSafeSplitOutsideParens(
+  text: string,
+  targetIdx: number,
+  minIdx: number,
+  maxIdx: number,
+  preferComma: boolean
+): number {
+  let d1 = 0;
+  let d2 = 0;
+  let d3 = 0;
+  let bestComma = -1;
+  let bestCommaDist = Infinity;
+  let bestSpace = -1;
+  let bestSpaceDist = Infinity;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '(') d1++;
+    else if (ch === ')') d1 = Math.max(0, d1 - 1);
+    else if (ch === '[') d2++;
+    else if (ch === ']') d2 = Math.max(0, d2 - 1);
+    else if (ch === '『') d3++;
+    else if (ch === '』') d3 = Math.max(0, d3 - 1);
+
+    if (d1 !== 0 || d2 !== 0 || d3 !== 0) continue;
+    if (i < minIdx || i > maxIdx) continue;
+
+    if (preferComma && ch === ',' && text[i + 1] === ' ') {
+      const dist = Math.abs(i - targetIdx);
+      if (dist < bestCommaDist) {
+        bestCommaDist = dist;
+        bestComma = i + 1; // keep comma on left side
+      }
+    } else if (ch === ' ') {
+      const dist = Math.abs(i - targetIdx);
+      if (dist < bestSpaceDist) {
+        bestSpaceDist = dist;
+        bestSpace = i;
+      }
+    }
+  }
+
+  if (bestComma !== -1 && bestCommaDist <= 42) return bestComma;
+  return bestSpace;
+}
 
 const DEFAULT_PREVENTIVE_MEASURES = [
   '작업 전 설비·방호장치 이상 유무 필수 점검 및 보완',
@@ -1070,22 +1235,31 @@ const DEFAULT_OX_PAIR: [OXComparisonPair, OXComparisonPair] = [
 ];
 
 function splitRestVerbatim(rest: string, title: string): [string, string] {
-  const m2 = CLAUSE_ACTION_RE.exec(rest);
-  if (m2 && m2[1].length >= 8 && m2[2].length >= 6) {
+  const cleaned = rest.replace(KOSHA_GLOSSARY_FOOTNOTE_RE, '').trim();
+  const m2 = CLAUSE_ACTION_RE.exec(cleaned);
+  if (
+    m2 &&
+    m2[1].length >= 8 &&
+    m2[2].length >= 6 &&
+    hasBalancedParens(m2[1]) &&
+    hasBalancedParens(m2[2])
+  ) {
     return [m2[1].trim(), m2[2].trim()];
   }
-  if (rest.length > 90) {
-    const mid = Math.floor(rest.length / 2);
-    const commaIdx = rest.indexOf(', ', Math.max(20, mid - 35));
-    if (commaIdx > 20 && commaIdx < rest.length - 15) {
-      return [rest.slice(0, commaIdx + 1).trim(), rest.slice(commaIdx + 1).trim()];
-    }
-    const spaceIdx = rest.indexOf(' ', mid);
-    if (spaceIdx > 20 && spaceIdx < rest.length - 15) {
-      return [rest.slice(0, spaceIdx).trim(), rest.slice(spaceIdx + 1).trim()];
+  if (cleaned.length > 72) {
+    const mid = Math.floor(cleaned.length / 2);
+    const splitAt = findSafeSplitOutsideParens(
+      cleaned,
+      mid,
+      Math.max(16, Math.floor(cleaned.length * 0.25)),
+      cleaned.length - 14,
+      true
+    );
+    if (splitAt > 14 && splitAt < cleaned.length - 12) {
+      return [cleaned.slice(0, splitAt).trim(), cleaned.slice(splitAt).trim()];
     }
   }
-  return [rest, `${title} 재해 발생`];
+  return [cleaned, `${title} 재해 발생`];
 }
 
 function splitVerbatimClausesFast(
@@ -1093,43 +1267,53 @@ function splitVerbatimClausesFast(
   title: string,
   workType: string
 ): [string, string, string] {
-  if (!txt) {
+  const cleaned = cleanFactualDisplayText(txt).replace(KOSHA_GLOSSARY_FOOTNOTE_RE, '').trim();
+  if (!cleaned) {
     return [
       `${workType} 수행 중 위험요인 노출로 사고가 발생함.`,
       '사전 안전조치 및 방호설비 확인이 요구됨.',
       '동종 재해 예방을 위해 핵심 안전수칙 준수가 필수적임.',
     ];
   }
-  if (txt.includes('소재')) {
-    const m = CLAUSE_LOC_RE.exec(txt);
-    if (m) {
+  if (cleaned.includes('소재')) {
+    const m = CLAUSE_LOC_RE.exec(cleaned);
+    if (m && hasBalancedParens(m[1])) {
       const p1 = m[1].trim();
       const rest = m[2].trim();
       const [p2, p3] = splitRestVerbatim(rest, title);
       return [p1, p2, p3];
     }
   }
-  if (txt.length > 95) {
-    const m1 = CLAUSE_ACTION_RE.exec(txt);
-    if (m1 && m1[1].length >= 16 && m1[2].length >= 16) {
+  // Allow action-clause split for medium-length cases (>= 52 chars) so Step 2/3 stay verbatim instead of boilerplate
+  if (cleaned.length >= 52) {
+    const m1 = CLAUSE_ACTION_RE.exec(cleaned);
+    if (
+      m1 &&
+      m1[1].length >= 14 &&
+      m1[2].length >= 12 &&
+      hasBalancedParens(m1[1]) &&
+      hasBalancedParens(m1[2])
+    ) {
       const p1 = m1[1].trim();
       const [p2, p3] = splitRestVerbatim(m1[2].trim(), title);
       return [p1, p2, p3];
     }
-    const cut1 = txt.indexOf(', ', Math.floor(txt.length * 0.28));
-    if (cut1 > 20 && cut1 < txt.length - 30) {
-      const p1 = txt.slice(0, cut1 + 1).trim();
-      const [p2, p3] = splitRestVerbatim(txt.slice(cut1 + 1).trim(), title);
-      return [p1, p2, p3];
-    }
-    const sp1 = txt.indexOf(' ', Math.floor(txt.length * 0.33));
-    if (sp1 > 20 && sp1 < txt.length - 30) {
-      const p1 = txt.slice(0, sp1).trim();
-      const [p2, p3] = splitRestVerbatim(txt.slice(sp1 + 1).trim(), title);
+  }
+  if (cleaned.length > 85) {
+    const split1 = findSafeSplitOutsideParens(
+      cleaned,
+      Math.floor(cleaned.length * 0.34),
+      18,
+      cleaned.length - 28,
+      true
+    );
+    if (split1 > 16 && split1 < cleaned.length - 24) {
+      const p1 = cleaned.slice(0, split1).trim();
+      const [p2, p3] = splitRestVerbatim(cleaned.slice(split1).trim(), title);
       return [p1, p2, p3];
     }
   }
-  return [txt, `사고유형: ${title}`, '작업 전 위험요인 점검 및 핵심 방호조치 필수'];
+  return [cleaned, `사고유형: ${title}`, '작업 전 위험요인 점검 및 핵심 방호조치 필수'];
 }
 
 interface EquipmentPriorityGuide {
@@ -2453,6 +2637,66 @@ const EXTRA_EQUIP_GUIDES: Record<string, EquipmentPriorityGuide> = {
     ],
     worker_slogan: '화기·폭발 예방! 유증기 사전 측정 · 불티 방염포·감시자 배치 · 도장·화기 혼재 금지!',
   },
+  overhead_hoist: {
+    id: 'overhead_hoist',
+    equipRe: /천장\s*크레인|천정\s*크레인|호이스트|겐트리|지브\s*크레인|체인블록|윈치/,
+    preventive_measures: [
+      '천장크레인·호이스트 작업 전 훅 해지장치·권과방지장치·브레이크 및 무선리모컨 비상정지 정상 작동 점검',
+      '중량물 인양 시 정격하중 준수, 2줄 이상 균형 줄걸이(60° 이내) 및 모서리 보호대 설치로 줄걸이 파단 방지',
+      '인양물 하부 출입금지 구획 설정, 중량물 직접 손 지지 금지(보조 로프·갈고리 사용) 및 신호수 신호 일원화',
+      '주행 레일·크레인 거더 상부 점검·보수 시 주전원 차단(LOTO), 스토퍼·충돌방지장치 작동 및 추락방지대 체결',
+    ],
+    tbm_checklist: [
+      '천장크레인·호이스트 훅 해지장치·권과방지장치·브레이크 이상 유무를 점검했는가?',
+      '슬링벨트·와이어로프 손상 여부 확인 및 인양물 무게중심·줄걸이 각도(60° 이내)를 준수했는가?',
+      '인양물 하부 출입 통제 및 이동 경로상 끼임·충돌 위험 구역을 사전 확보했는가?',
+      '중량물을 손으로 직접 잡지 않고 보조 로프·갈고리로 유도하며 신호 체계를 통일했는가?',
+      '레일·설비 보수 시 주전원 차단(LOTO) 및 인접 크레인 충돌방지 조치를 완료했는가?',
+    ],
+    ox_comparison: [
+      {
+        wrong: '“잠깐 옮기는 중량물이니 훅 해지장치가 느슨해도 슬링 한 줄로 빠르게 끌어올리자.”',
+        right: '훅 해지장치·권과방지장치 정상 확인 후 2줄 이상 균형 줄걸이와 모서리 보호대를 반드시 체결한다.',
+        note: '천장크레인·호이스트 중대재해의 상당수는 해지장치 불량·편하중 줄걸이 이탈로 인한 낙하·깔림입니다.',
+      },
+      {
+        wrong: '“인양물이 흔들리니 바로 밑에서 손으로 잡아 중심을 맞추며 내리자.”',
+        right: '인양물 하부와 벽체·적재물 사이 협착 위험 구역 출입을 금지하고 보조 로프·갈고리로 유도한다.',
+        note: '중량물 하부 접근 및 직접 손 지지는 즉사 수준의 깔림·협착 사고로 직결됩니다.',
+      },
+    ],
+    worker_slogan: '천장크레인·호이스트! 해지장치 확인 · 균형 줄걸이 · 인양물 하부 출입 절대 금지!',
+  },
+  mixer_machine_tool: {
+    id: 'mixer_machine_tool',
+    equipRe: /혼합기|배합기|교반기|선반|밀링|연삭기|CNC|머시닝|산업용\s*로봇|둥근톱|절단기|압연|롤러기|원심기/,
+    preventive_measures: [
+      '혼합기·교반기·공작기계·로봇 정비·청소·이물질 제거 시 주전원 차단 및 잠금·표지(LOTO) 선행 후 작업',
+      '회전축·척·날·교반 날개·기어 등 위험부 덮개·울 및 연동형 안전문(인터록) 정상 작동 확인(임의 해제 금지)',
+      '선반·드릴·밀링·절단기 운전 중 면장갑 착용 금지 및 회전부·가공물 손 접근 차단(전용 지그·밀대 사용)',
+      '산업용 로봇·자동화 설비 작동 반경 내 방호울·안전매트·광전자식 감응장치 설치 및 교시 작업 시 감시인 배치',
+    ],
+    tbm_checklist: [
+      '혼합기·공작기계·로봇 점검·청소·이물질 제거 전 주전원 차단 및 LOTO 체결을 확인했는가?',
+      '덮개·안전울·연동형 안전문(인터록) 및 비상정지 스위치의 정상 작동 상태를 점검했는가?',
+      '회전체 가공 작업 시 면장갑 미착용·소매 단정 및 전용 지그·집게·밀대 사용을 준수하는가?',
+      '로봇·자동화 설비 작동 반경 출입 통제 및 교시·조정 작업 시 외부 감시인을 배치했는가?',
+      '칩·파편 비산 대비 보안경·안전모 등 필수 보호구를 올바르게 착용했는가?',
+    ],
+    ox_comparison: [
+      {
+        wrong: '“혼합기·선반에 걸린 이물질만 잠깐 꺼내면 되니 안전문 인터록을 풀고 운전 상태로 손을 넣자.”',
+        right: '비정형 청소·이물질 제거·점검은 반드시 주전원 차단(LOTO)과 회전 완전 정지 확인 후 실시한다.',
+        note: '회전 기계·로봇의 인터록 임의 해제와 운전 중 손 접근은 말림·협착 사망사고의 1순위 원인입니다.',
+      },
+      {
+        wrong: '“선반·드릴 가공 시 손이 베이지 않도록 두꺼운 면장갑을 끼고 작업하자.”',
+        right: '회전 공구·척 말림 위험이 큰 가공 작업에서는 면장갑을 착용하지 않고 전용 지그·집게를 사용한다.',
+        note: '회전체에 면장갑이 감기면 순식간에 손·팔 전체가 말려들어 중대재해로 이어집니다.',
+      },
+    ],
+    worker_slogan: '회전기계·로봇 안전! 운전정지·LOTO 필수 · 인터록 해제 금지 · 회전체 면장갑 금지!',
+  },
 };
 
 function applyIndustryEquipmentContext(
@@ -2517,8 +2761,9 @@ function resolveEquipmentProfileFromTaxonomy(
     case 'vehicle_hydraulic_repair':
       return byId('vehicle_hydraulic_repair');
     case 'crane_rigging':
-    case 'overhead_hoist':
       return byId('crane');
+    case 'overhead_hoist':
+      return applyIndustryEquipmentContext(EXTRA_EQUIP_GUIDES.overhead_hoist, industry);
     case 'elevator_lift':
       return applyIndustryEquipmentContext(EXTRA_EQUIP_GUIDES.elevator_lift, industry);
     case 'forklift':
@@ -2544,8 +2789,9 @@ function resolveEquipmentProfileFromTaxonomy(
     case 'waste_crusher':
       return applyIndustryEquipmentContext(EXTRA_EQUIP_GUIDES.waste_crusher, industry);
     case 'conveyor_rotary':
-    case 'mixer_machine_tool':
       return byId('conveyor_rotary');
+    case 'mixer_machine_tool':
+      return applyIndustryEquipmentContext(EXTRA_EQUIP_GUIDES.mixer_machine_tool, industry);
     case 'confined_space':
       return byId('confined_space');
     default:
@@ -2823,13 +3069,13 @@ export function parseCasesData(
       ? lookupDictString(entry.hw) || pickString(entry.high_risk_work, undefined, '')
       : pickString(entry.high_risk_work, undefined, '');
 
-    const overviewForTimeline = stripAttachmentNotice(overviewVerbatim) || overviewVerbatim;
+    const overviewForTimeline = cleanFactualDisplayText(overviewVerbatim) || overviewVerbatim;
     let summary_3lines: [string, string, string];
     if (entrySummaryRaw.length >= 3) {
       summary_3lines = [
-        stripAttachmentNotice(entrySummaryRaw[0]) || entrySummaryRaw[0],
-        stripAttachmentNotice(entrySummaryRaw[1]) || entrySummaryRaw[1],
-        stripAttachmentNotice(entrySummaryRaw[2]) || `${hazardType} 중대재해 발생`,
+        cleanFactualDisplayText(entrySummaryRaw[0]) || entrySummaryRaw[0],
+        cleanFactualDisplayText(entrySummaryRaw[1]) || entrySummaryRaw[1],
+        cleanFactualDisplayText(entrySummaryRaw[2]) || `${hazardType} 중대재해 발생`,
       ];
     } else if (sourceType === 'SIF' && overviewVerbatim) {
       summary_3lines = [
@@ -2840,9 +3086,9 @@ export function parseCasesData(
     } else {
       const fallback3 = splitVerbatimClausesFast(overviewForTimeline, title, workType);
       summary_3lines = [
-        stripAttachmentNotice(entrySummaryRaw[0] || '') || fallback3[0],
-        stripAttachmentNotice(entrySummaryRaw[1] || '') || fallback3[1],
-        stripAttachmentNotice(entrySummaryRaw[2] || '') || fallback3[2],
+        cleanFactualDisplayText(entrySummaryRaw[0] || '') || fallback3[0],
+        cleanFactualDisplayText(entrySummaryRaw[1] || '') || fallback3[1],
+        cleanFactualDisplayText(entrySummaryRaw[2] || '') || fallback3[2],
       ];
     }
 
@@ -2944,7 +3190,7 @@ export function parseCasesData(
           : DEFAULT_PREVENTIVE_MEASURES;
     }
 
-    const tbm_checklist: string[] = Array.isArray(entry.tbm_checklist)
+    const baseTbmChecklist: string[] = Array.isArray(entry.tbm_checklist)
       ? (() => {
           const t = pickStringArray(entry.tbm_checklist, undefined);
           return t.length > 0
@@ -2960,6 +3206,62 @@ export function parseCasesData(
         : preTpl
           ? preTpl.tbm_checklist
           : DEFAULT_TBM_CHECKLIST;
+
+    // Decision 3: Sync top 1~2 official KOSHA SIF reduction measures directly into 5-min TBM checklist
+    // so Section 02 (measures), KYT answers, and Section 04 (TBM check items) stay tightly aligned.
+    const tbm_checklist: string[] = (() => {
+      const hasCustomTbm = Array.isArray(entry.tbm_checklist) && entry.tbm_checklist.length > 0;
+      const hasSifOriginMeasures =
+        sourceType === 'SIF' ||
+        measureSource === 'kosha_sif_official' ||
+        measureSource === 'kosha_sif_matched';
+      if (hasCustomTbm || !hasSifOriginMeasures || preventive_measures.length === 0) {
+        return baseTbmChecklist;
+      }
+
+      const toTbmQuestion = (rawMeasure: string): string => {
+        const clean = rawMeasure.replace(/[.。!?\s]+$/, '').trim();
+        if (!clean || clean.length < 6 || clean.length > 68) return '';
+        if (/(?:금지|제한)$/.test(clean)) return `${clean} 원칙을 작업자 전원에게 주지했는가?`;
+        if (/(?:설치|부착|구비|배치|구획)$/.test(clean)) return `${clean} 상태를 작업 전 확인했는가?`;
+        if (/(?:착용|체결|지급)$/.test(clean)) return `${clean} 여부를 작업 전 점검했는가?`;
+        if (/(?:점검|확인|측정|조사)$/.test(clean)) return `${clean}을(를) 작업 전 완료했는가?`;
+        if (/(?:준수|유지|확보|관리)$/.test(clean)) return `${clean} 여부를 사전에 확인했는가?`;
+        if (/(?:실시|수행|시행|이행|조치)$/.test(clean)) return `${clean} 준비 및 이행 상태를 확인했는가?`;
+        return `${clean} 조치가 작업 전 완료되었는가?`;
+      };
+
+      const normCore = (s: string) => s.replace(/[^가-힣a-zA-Z0-9]/g, '').slice(0, 14);
+      const synced: string[] = [];
+      const seenCores = new Set<string>();
+
+      for (let i = 0; i < Math.min(2, preventive_measures.length); i++) {
+        const q = toTbmQuestion(preventive_measures[i]);
+        if (!q) continue;
+        const core = normCore(preventive_measures[i]);
+        if (core && !seenCores.has(core)) {
+          seenCores.add(core);
+          synced.push(q);
+        }
+      }
+
+      if (synced.length === 0) return baseTbmChecklist;
+
+      const targetCount = Math.min(5, Math.max(4, baseTbmChecklist.length));
+      for (const item of baseTbmChecklist) {
+        if (synced.length >= targetCount) break;
+        const itemCore = normCore(item);
+        const dup = synced.some((sq) => {
+          const sqCore = normCore(sq);
+          return (
+            sq === item ||
+            (sqCore.length >= 6 && itemCore.length >= 6 && (sqCore.includes(itemCore.slice(0, 8)) || itemCore.includes(sqCore.slice(0, 8))))
+          );
+        });
+        if (!dup) synced.push(item);
+      }
+      return synced;
+    })();
 
     const direct_causes: [string, string, string] =
       directRaw.length >= 3
@@ -3043,13 +3345,13 @@ export function parseCasesData(
     }
 
     timeline = [
-      { ...timeline[0], detail: stripAttachmentNotice(timeline[0].detail) || timeline[0].detail },
-      { ...timeline[1], detail: stripAttachmentNotice(timeline[1].detail) || timeline[1].detail },
+      { ...timeline[0], detail: cleanFactualDisplayText(timeline[0].detail) || timeline[0].detail },
+      { ...timeline[1], detail: cleanFactualDisplayText(timeline[1].detail) || timeline[1].detail },
       {
         ...timeline[2],
-        detail: stripAttachmentNotice(timeline[2].detail) || `${hazardType} 중대재해 발생`,
+        detail: cleanFactualDisplayText(timeline[2].detail) || `${hazardType} 중대재해 발생`,
       },
-      { ...timeline[3], detail: stripAttachmentNotice(timeline[3].detail) || timeline[3].detail },
+      { ...timeline[3], detail: cleanFactualDisplayText(timeline[3].detail) || timeline[3].detail },
     ];
 
     const ox_comparison: [OXComparisonPair, OXComparisonPair] =

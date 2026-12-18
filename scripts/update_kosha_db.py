@@ -2146,19 +2146,32 @@ def _accept_or_preserve_source(source_name, fresh_records, existing_records, min
         if rid:
             merged_by_id[rid] = rec
     new_added = 0
+    api_updated = 0
+    unchanged = 0
     for rec in fresh_list:
         rid = rec.get("id")
         if not rid:
             continue
-        if rid not in merged_by_id:
+        prev = merged_by_id.get(rid)
+        if prev is None:
             new_added += 1
+        else:
+            if (
+                prev.get("overview_raw") != rec.get("overview_raw")
+                or prev.get("equipment") != rec.get("equipment")
+                or prev.get("hazard_type") != rec.get("hazard_type")
+                or prev.get("title") != rec.get("title")
+            ):
+                api_updated += 1
+            else:
+                unchanged += 1
         merged_by_id[rid] = rec
     preserved_older = max(0, len(merged_by_id) - fresh_cnt)
-    if preserved_older > 0:
-        print(
-            f"[UPSERT] {source_name} 증분 병합 완료: 신규/갱신 {fresh_cnt:,}건 "
-            f"(순증 +{new_added:,}건) + 기존 누적 보존 {preserved_older:,}건 = 총 {len(merged_by_id):,}건"
-        )
+    print(
+        f"[API-DIFF/UPSERT] {source_name}: API수집={fresh_cnt:,}건 "
+        f"(신규 +{new_added:,} · 원문갱신 {api_updated:,} · 동일 {unchanged:,}) "
+        f"+ 기존 누적 보존 {preserved_older:,}건 = 총 {len(merged_by_id):,}건"
+    )
     return list(merged_by_id.values())
 
 
@@ -2305,13 +2318,16 @@ def write_sharded_databases(all_records, templates_out, output_dir):
 def run_pipeline(output_dir, only_sif=False, refresh_sif_fatality=False):
     load_dotenv_file(DEFAULT_ENV_PATH)
 
-    raw_base_key = os.environ.get("KOSHA_API_KEY", "").strip()
+    raw_base_key = (
+        os.environ.get("KOSHA_API_KEY", "").strip()
+        or os.environ.get("DATA_GO_KR_API_KEY", "").strip()
+    )
     raw_sif_key = os.environ.get("KOSHA_SIF_API_KEY", "").strip() or raw_base_key
     raw_fat_key = os.environ.get("KOSHA_FATALITY_API_KEY", "").strip() or raw_base_key
     raw_law_oc = os.environ.get("LAW_OC", "").strip()
 
     if not (raw_base_key or raw_sif_key or raw_fat_key):
-        print("ERROR: KOSHA_API_KEY 환경변수가 설정되지 않았습니다. (.env 또는 GitHub Secrets 확인)")
+        print("ERROR: KOSHA_API_KEY (또는 DATA_GO_KR_API_KEY) 환경변수가 설정되지 않았습니다. (.env 또는 GitHub Secrets 확인)")
         sys.exit(1)
 
     base_key = unquote(raw_base_key)
@@ -2369,14 +2385,14 @@ def run_pipeline(output_dir, only_sif=False, refresh_sif_fatality=False):
     # 3. CASE (국내재해사례 게시판)
     if (only_sif or refresh_sif_fatality) and existing_by_source.get("CASE"):
         print(f"[CASE 기존 샤드 유지] {len(existing_by_source['CASE']):,}건")
-        # Re-normalize work_type/equipment/template on cached CASE records with latest rules
+        # Re-normalize work_type/template on cached CASE records while preserving existing API equipment
         for rec in existing_by_source["CASE"]:
             title = rec.get("title", "")
             ov = rec.get("overview_raw", "")
             ind = rec.get("industry", "건설현장")
             hz = detect_hazard(title, ov, explicit_hazard=rec.get("hazard_type"))
             wt = classify_work_type(ind, title, ov, hz)
-            eq = extract_equipment(title, ov, wt)
+            eq = (rec.get("equipment") or "").strip() or extract_equipment(title, ov, wt)
             rec["hazard_type"] = hz
             rec["work_type"] = wt
             rec["equipment"] = eq
@@ -2439,6 +2455,10 @@ LEGAL_LAW_WHITELIST = [
     {"id": "R-103", "article_no": "제103조", "query": "프레스 등의 위험 방지", "short_label": "안전보건규칙 제103조(프레스 위험 방지)"},
     {"id": "R-140", "article_no": "제140조", "query": "폭풍에 의한 이탈 방지", "short_label": "안전보건규칙 제140조(크레인 이탈 방지)"},
     {"id": "R-146", "article_no": "제146조", "query": "크레인 작업 시의 조치", "short_label": "안전보건규칙 제146조(크레인 작업 조치)"},
+    {"id": "R-151", "article_no": "제151조", "query": "리프트", "short_label": "안전보건규칙 제151조(리프트 권과방지 등)"},
+    {"id": "R-154", "article_no": "제154조", "query": "리프트", "short_label": "안전보건규칙 제154조(리프트 붕괴 방지)"},
+    {"id": "R-155", "article_no": "제155조", "query": "리프트", "short_label": "안전보건규칙 제155조(운반구 정지위치)"},
+    {"id": "R-159", "article_no": "제159조", "query": "리프트", "short_label": "안전보건규칙 제159조(리프트 화물 낙하 방지)"},
     {"id": "R-163", "article_no": "제163조", "query": "와이어로프", "short_label": "안전보건규칙 제163조(달기구 안전계수)"},
     {"id": "R-171", "article_no": "제171조", "query": "전도 등의 방지", "short_label": "안전보건규칙 제171조(전도 등의 방지)"},
     {"id": "R-172", "article_no": "제172조", "query": "접촉의 방지", "short_label": "안전보건규칙 제172조(차량계 하역운반기계 접촉 방지)"},
@@ -2764,6 +2784,20 @@ LEGAL_WORK_GROUPS = [
         "guide_keywords": ["화기", "용접", "화재", "폭발", "인화성"],
         "guide_exclude_keywords": ["공기질", "방사선"],
         "guide_preferred_prefixes": ["P", "G", "M"],
+    },
+    {
+        "work_type": "승강기·리프트·주차설비 작업",
+        "industry": "서비스업",
+        "match_keywords": [
+            "승강기", "엘리베이터", "일반작업용리프트", "화물용리프트", "건설용리프트",
+            "간이리프트", "승강로", "기계식주차", "주차설비", "운반구", "이삿짐리프트",
+        ],
+        "law_ids": ["R-151", "R-154", "R-155", "R-159"],
+        "notice_query": "리프트",
+        "media_queries": ["승강기", "리프트", "기계식 주차"],
+        "guide_keywords": ["승강기", "리프트", "엘리베이터", "주차설비", "권과방지", "양중"],
+        "guide_exclude_keywords": ["공기질", "방사선", "타워크레인"],
+        "guide_preferred_prefixes": ["M", "C", "G"],
     },
 ]
 
@@ -3654,10 +3688,13 @@ def build_legal_references_db(service_key, output_dir, secrets, law_oc=None):
 
 def run_only_legal_pipeline(output_dir):
     load_dotenv_file(DEFAULT_ENV_PATH)
-    raw_base_key = os.environ.get("KOSHA_API_KEY", "").strip()
+    raw_base_key = (
+        os.environ.get("KOSHA_API_KEY", "").strip()
+        or os.environ.get("DATA_GO_KR_API_KEY", "").strip()
+    )
     raw_law_oc = os.environ.get("LAW_OC", "").strip()
     if not raw_base_key:
-        print("ERROR: KOSHA_API_KEY 환경변수가 설정되지 않았습니다.")
+        print("ERROR: KOSHA_API_KEY (또는 DATA_GO_KR_API_KEY) 환경변수가 설정되지 않았습니다.")
         sys.exit(1)
     base_key = unquote(raw_base_key)
     build_legal_references_db(
@@ -3859,6 +3896,16 @@ def _sync_expanded_24_legal_and_i18n(output_dir):
             ["R-232", "R-239", "R-241"],
             "화학물질·밀폐탱크 작업",
         ),
+        (
+            "승강기·리프트·주차설비 작업",
+            "서비스업",
+            [
+                "승강기", "엘리베이터", "일반작업용리프트", "화물용리프트", "건설용리프트",
+                "간이리프트", "승강로", "기계식주차", "주차설비", "운반구", "이삿짐리프트",
+            ],
+            ["R-151", "R-154", "R-155", "R-159", "R-92", "R-42"],
+            "차량·기계 정비·유압 작업",
+        ),
     ]
 
     added_leg = 0
@@ -3869,7 +3916,7 @@ def _sync_expanded_24_legal_and_i18n(output_dir):
             base_g["work_type"] = gkey
             base_g["industry"] = ind
             base_g["match_keywords"] = kws
-            base_g["law_ids"] = [lid for lid in law_ids if lid in laws_by_id]
+            base_g["law_ids"] = [lid for lid in law_ids if lid in laws_by_id][:4]
             groups[gkey] = base_g
             added_leg += 1
         if gkey not in i18_groups and donor in i18_groups:
@@ -3883,7 +3930,7 @@ def _sync_expanded_24_legal_and_i18n(output_dir):
     _atomic_write_json(refs_path, leg)
     _atomic_write_json(i18n_path, i18)
     print(
-        f"[24그룹 법령·다국어 SSoT 동기화 완료] "
+        f"[{len(groups)}그룹 법령·다국어 SSoT 동기화 완료] "
         f"refs_legal={len(groups)}그룹 (+{added_leg}) | refs_media_i18n={len(i18_groups)}그룹 (+{added_i18})"
     )
 

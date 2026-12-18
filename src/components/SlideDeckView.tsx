@@ -956,7 +956,11 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                     >
                       <span className="inline-flex items-center gap-1.5">
                         <Repeat className="w-3.5 h-3.5 shrink-0" />
-                        <span>타 업종 유사 공정 주의 사례</span>
+                        <span>
+                          {relatedCase.industry === c.industry
+                            ? '동종 업종 유사 공정 주의 사례'
+                            : '타 업종 유사 공정 주의 사례'}
+                        </span>
                       </span>
                       {siteInfo.showAdminMeta && (
                         <span

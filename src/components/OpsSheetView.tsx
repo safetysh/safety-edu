@@ -1341,7 +1341,7 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
               className="font-medium text-slate-600"
               style={{ fontSize: `${Math.min(11.4, tierSpec.metaPx)}px` }}
             >
-              타 업종 교차 경각심
+              {relatedCase.industry === c.industry ? '동종 업종 유사 공정' : '타 업종 교차 경각심'}
             </span>
             {showAdminMeta && (
               <span

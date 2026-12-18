@@ -32,11 +32,25 @@ jobs:
 
       - name: Fetch KOSHA APIs & Build Sharded JSON DB
         env:
+          DATA_GO_KR_API_KEY: ${{ secrets.DATA_GO_KR_API_KEY }}
           KOSHA_API_KEY: ${{ secrets.KOSHA_API_KEY }}
           KOSHA_SIF_API_KEY: ${{ secrets.KOSHA_SIF_API_KEY }}
           KOSHA_FATALITY_API_KEY: ${{ secrets.KOSHA_FATALITY_API_KEY }}
           LAW_OC: ${{ secrets.LAW_OC }}
         run: python scripts/update_kosha_db.py
+
+      - name: Audit MOLEG Current Laws (when LAW_OC is configured)
+        env:
+          LAW_OC: ${{ secrets.LAW_OC }}
+        run: |
+          if [ -n "$LAW_OC" ]; then
+            python scripts/update_kosha_db.py --audit-moleg-laws
+          else
+            echo "LAW_OC not configured — skipping live MOLEG eflaw diff check."
+          fi
+
+      - name: Learn All 9 APIs Vocabulary & Strict Fail-Closed Alignment Audit
+        run: python scripts/learn_from_kosha_api.py --strict-audit
 
       - name: Verify DB Integrity Gate
         run: python scripts/verify_db_integrity.py --compare-git-ref HEAD

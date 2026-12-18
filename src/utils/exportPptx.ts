@@ -1158,7 +1158,11 @@ export async function downloadSafetyPptx(
         fill: { color: 'B45309' },
         line: { color: 'B45309', width: 0 },
       });
-      slide.addText('타 업종 유사 공정 주의 사례', {
+      slide.addText(
+        relatedCase.industry === c.industry
+          ? '동종 업종 유사 공정 주의 사례'
+          : '타 업종 유사 공정 주의 사례',
+        {
         x: 6.72,
         y: 0.84,
         w: 2.7,

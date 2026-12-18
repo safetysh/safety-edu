@@ -406,6 +406,24 @@ function resolveLegalGroupFromProfileId(
         : '지게차·물류 하역 작업';
     case 'crane':
       return '타워크레인·양중 작업';
+    case 'overhead_hoist':
+      return '천장크레인·호이스트 작업';
+    case 'elevator_lift':
+      return '승강기·리프트·주차설비 작업';
+    case 'hot_work_fire':
+      return '화기·용접·폭발 작업';
+    case 'formwork_shoring':
+      return '거푸집·동바리·철근 작업';
+    case 'forestry_agri':
+      return '임업·벌목·조경 작업';
+    case 'kitchen_food':
+      return '주방·조리실 화상/절단 작업';
+    case 'motorcycle_delivery':
+      return '배달·이륜차 운행 작업';
+    case 'waste_crusher':
+      return '폐기물 파쇄·압축기 작업';
+    case 'steel_structure':
+      return '철골·지붕 고소 작업';
     case 'cargo_vehicle':
       if (
         primaryCase.equip_group === 'motorcycle_delivery' ||
@@ -420,6 +438,8 @@ function resolveLegalGroupFromProfileId(
       return '굴착·가시설 토목 작업';
     case 'press':
       return '프레스·절곡·전단기 작업';
+    case 'mixer_machine_tool':
+      return '컨베이어·회전체 점검/청소';
     case 'conveyor_rotary':
       if (
         primaryCase.equip_group === 'waste_crusher' ||
@@ -439,7 +459,13 @@ function resolveLegalGroupFromProfileId(
       }
       return '밀폐공간·양생 작업';
     case 'electrical':
-      return '건물 시설관리·조명 교체';
+      if (
+        primaryCase.industry === '서비스업' &&
+        /조명|전등|형광등|시설관리|건물관리/.test(combinedText)
+      ) {
+        return '건물 시설관리·조명 교체';
+      }
+      return '전기·활선·설비 작업';
     default:
       return null;
   }

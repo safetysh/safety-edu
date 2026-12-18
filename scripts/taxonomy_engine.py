@@ -61,6 +61,10 @@ def load_kosha_ref_master(ref_dir=None):
         "mfg_only_mach_terms": set(),
         "con_only_mach_terms": set(),
         "svc_only_mach_terms": set(),
+        "learned_mach_to_eq": {},
+        "learned_con_sub_to_wt": {},
+        "learned_con_trade_to_wt": {},
+        "learned_sif_cooccur": {},
     }
 
     if not chosen_dir:
@@ -81,6 +85,17 @@ def load_kosha_ref_master(ref_dir=None):
     ind_items = _load_items("industry_codes.json")
     mach_items = _load_items("industry_machinery.json")
     con_items = _load_items("construction_processes.json")
+
+    learned_path = chosen_dir / "learned_taxonomy.json"
+    if learned_path.exists():
+        try:
+            learned_doc = json.loads(learned_path.read_text(encoding="utf-8"))
+            data["learned_mach_to_eq"] = learned_doc.get("machinery_to_eq_grp") or {}
+            data["learned_con_sub_to_wt"] = learned_doc.get("con_sub_to_work_type") or {}
+            data["learned_con_trade_to_wt"] = learned_doc.get("con_trade_to_work_type") or {}
+            data["learned_sif_cooccur"] = learned_doc.get("sif_cooccur_eq_grp") or {}
+        except Exception:
+            data["learned_mach_to_eq"] = {}
 
     data["loaded"] = bool(ind_items or mach_items or con_items)
     data["industry_codes_count"] = len(ind_items)
@@ -129,10 +144,14 @@ def load_kosha_ref_master(ref_dir=None):
 
 
 def _map_official_machinery_to_equip_group(eq_text, full_text, industry):
-    """Uses KOSHA official 730-item industry_machinery master to upgrade vague/general_facility equipment."""
+    """Uses KOSHA official 730-item industry_machinery master + learned API dictionary to upgrade vague/general_facility equipment."""
     ref = load_kosha_ref_master()
     if not ref["loaded"]:
         return None
+    # 0) Exact normalized match from periodically learned KOSHA API vocabulary
+    nk_eq = _norm_ref_key(eq_text)
+    if nk_eq and nk_eq in ref.get("learned_mach_to_eq", {}):
+        return ref["learned_mach_to_eq"][nk_eq]
     target = f"{eq_text} {full_text}"
     # Curated official KOSHA machinery names -> canonical 29 equip_group mapping
     if re.search(r"양망기|어선\s*양망|권양기|캡스턴|윈치", target):
@@ -335,7 +354,7 @@ _RE_FIRE_HOTWORK = re.compile(
 _RE_STEEL_STRUCT = re.compile(r"철골|H형강|H빔|트러스|강구조|거더|데크플레이트|보\s*상부", re.I)
 _RE_FORMWORK = re.compile(r"거푸집|동바리|알폼|갱폼|시스템\s*서포트|철근\s*(?:조립|배근|가공)")
 _RE_ELEVATOR_LIFT = re.compile(
-    r"승강기|엘리베이터|건설용\s*리프트|기계식\s*주차|주차설비|이삿짐\s*리프트|운반용\s*리프트|화물용\s*리프트|자재\s*리프트|리프트\(일반작업용\)"
+    r"승강기|엘리베이터(?!\s*피트)|건설용\s*리프트|일반작업용\s*리프트|간이\s*리프트|기계식\s*주차|주차설비|이삿짐\s*리프트|운반용\s*리프트|화물용\s*리프트|자재\s*리프트|리프트\(일반작업용\)|승강로"
 )
 _RE_OVERHEAD_HOIST = re.compile(r"천장\s*크레인|천정\s*크레인|호이스트|체인블록|윈치|겐트리|지브\s*크레인")
 _RE_MOTORCYCLE = re.compile(r"이륜차|이륜자동차|오토바이|배달|라이더|퀵서비스")
@@ -439,6 +458,12 @@ def resolve_industry_conservative(rec):
                 and not re.search(r"목재\s*공장|목재\s*가공|제재소|합판|사료\s*제조\s*공장", full_s)
             ):
                 return "서비스업"
+            if (
+                re.search(r"신축\s*공사\s*현장|건설\s*현장", ov_s)
+                and re.search(r"데크\s*플레이트|철골\s*구조|건설기계\(로더\)|타워\s*크레인|거푸집|흙막이", full_s)
+                and not re.search(r"공장\s*내|공장동|제조\s*공장|생산\s*라인|선박\s*생산|납품|출하", full_s)
+            ):
+                return "건설현장"
         return orig_ind
 
     eq = rec.get("equipment", "")
@@ -508,6 +533,40 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
     eq_ti = f"{eq} {ti} {hw}".strip()
     full = f"{eq} {ti} {ov} {hw} {pr}".strip()
 
+    # Priority 0-API: Honor explicit KOSHA API `equipment` (`orgtNm`) field BEFORE secondary process/overview
+    # heuristics (prevents work-process terms like '거푸집·철근' or nearby '천장크레인' from hijacking
+    # explicit API machinery such as 고소작업대, 지게차, 이동식크레인, 사다리, 이동식비계, 일반작업용리프트).
+    _is_lethal_hz_override = bool(re.search(r"감전|누전|화재|폭발|질식|산소\s*결핍", hz))
+    if eq and not _is_lethal_hz_override:
+        if re.search(r"이륜차|이륜자동차|오토바이|전동\s*킥보드", eq) and not re.search(r"화물차|트럭|버스|굴착기|지게차", eq):
+            return "motorcycle_delivery"
+        if _RE_AERIAL_TRUCK.search(eq):
+            return "awp"
+        if re.search(r"엘리베이터\s*피트|승강기\s*피트", eq):
+            return "edge_opening"
+        if _RE_ELEVATOR_LIFT.search(eq) and not re.search(r"고소작업대|차량\s*리프트|자동차\s*리프트", eq):
+            return "elevator_lift"
+        if _RE_HANGING_SCAFF.search(eq):
+            return "hanging_scaffold"
+        if _RE_MOBILE_SCAFF.search(eq):
+            return "mobile_scaffold"
+        if _RE_SYSTEM_SCAFF.search(eq):
+            return "system_scaffold"
+        if _RE_LADDER.search(eq) and not re.search(r"고소작업대|사다리차", eq):
+            return "ladder"
+        if re.search(r"지게차|오더피커|리치스태커", eq) and not re.search(r"크레인|화물차", eq):
+            return "forklift"
+        if re.search(r"굴착기|굴삭기|백호우", eq):
+            return "excavator"
+        if _RE_OVERHEAD_HOIST.search(eq) and not re.search(r"호이스트\s*카", eq):
+            return "overhead_hoist"
+        if re.search(r"타워\s*크레인|이동식\s*크레인|카고\s*크레인", eq):
+            return "crane_rigging"
+        if re.search(r"컨베이어", eq) and not re.search(r"떨어짐|추락", hz):
+            return "conveyor_rotary"
+        if re.search(r"프레스|사출\s*성형기|사출기|전단기|절곡기|다이캐스팅", eq) and "중량물(" not in eq:
+            return "press_forming"
+
     # Pre-guard: true motorcycle vs truck/bus disambiguation
     if re.search(r"이륜차|이륜자동차|오토바이|전동\s*킥보드|배달\s*라이더|배달원", eq_ti) and not re.search(
         r"화물차|트럭|버스|트레일러|덤프|굴착기|지게차", eq
@@ -527,6 +586,10 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         return "hanging_scaffold"
     if _RE_AERIAL_TRUCK.search(eq_ti):
         return "awp"
+
+    # Pre-guard: elevator / lift in title/overview before formwork
+    if _RE_ELEVATOR_LIFT.search(eq_ti) and not re.search(r"고소작업대|차량\s*리프트|자동차\s*리프트", eq_ti):
+        return "elevator_lift"
 
     # Pre-guard: formwork / gangform before generic fall or crane
     if _RE_FORMWORK.search(eq_ti) and not re.search(r"타워\s*크레인.*붕괴|크레인.*전도|줄걸이.*파단", full):
@@ -1222,12 +1285,35 @@ def resolve_legal_group(rec, eq_grp, rf_cat):
     """
     Canonical 24-group Legal SSoT Key matching `public/data/refs_legal.json` keys 1:1
     (18 existing keys preserved 100% + 6 new dedicated high-precision groups).
+    API-First Priority: Primary lethal hazards (electrocution, asphyxiation/toxic gas,
+    fire/explosion) always take precedence over secondary process/equipment labels.
     """
     ind = rec.get("industry", "건설현장")
     wt = rec.get("work_type", "")
+    hz = (rec.get("hazard_type") or "").strip()
     full = f"{rec.get('equipment', '')} {rec.get('title', '')} {rec.get('overview_raw', '')}"
 
-    # 6 New dedicated high-precision legal groups
+    # Priority 0 (API Lethal Hazards): Electrocution > Asphyxiation > Fire/Explosion
+    if rf_cat == "RF_ELECTRIC_ARC_SHOCK" or "감전" in hz:
+        if ind == "서비스업" and re.search(r"조명|전등|형광등|시설관리|건물관리", full):
+            return "건물 시설관리·조명 교체"
+        return "전기·활선·설비 작업"
+    if rf_cat == "RF_CONFINED_GAS_ASPHYX" or re.search(r"질식|산소\s*결핍", hz):
+        return "화학물질·밀폐탱크 작업" if ind == "제조업" else "밀폐공간·양생 작업"
+    if rf_cat == "RF_FIRE_EXPLOSION_VAPOR" or re.search(r"화재|폭발", hz):
+        if eq_grp == "electrical":
+            return "전기·활선·설비 작업"
+        if eq_grp == "kitchen_food":
+            return "주방·조리실 화상/절단 작업"
+        return "화기·용접·폭발 작업"
+    if eq_grp == "electrical":
+        if ind == "서비스업" and re.search(r"조명|전등|형광등|시설관리|건물관리", full):
+            return "건물 시설관리·조명 교체"
+        return "전기·활선·설비 작업"
+
+    # Dedicated high-precision equipment / work-type legal groups
+    if eq_grp == "elevator_lift":
+        return "승강기·리프트·주차설비 작업"
     if eq_grp == "forestry_agri" or wt == "임업·벌목·조경·농축산 작업":
         return "임업·벌목·조경 작업"
     if eq_grp == "overhead_hoist" or wt == "천장크레인·호이스트 양중 작업":
@@ -1236,11 +1322,7 @@ def resolve_legal_group(rec, eq_grp, rf_cat):
         return "철거·해체 작업"
     if eq_grp == "formwork_shoring" or wt == "거푸집·동바리·철근 콘크리트 작업":
         return "거푸집·동바리·철근 작업"
-    if rf_cat == "RF_ELECTRIC_ARC_SHOCK" or eq_grp == "electrical":
-        if ind == "서비스업" and re.search(r"조명|전등|형광등|시설관리|건물관리", full):
-            return "건물 시설관리·조명 교체"
-        return "전기·활선·설비 작업"
-    if rf_cat == "RF_FIRE_EXPLOSION_VAPOR" or eq_grp == "hot_work_fire" or wt == "화기·용접·가열설비 작업":
+    if eq_grp == "hot_work_fire" or wt == "화기·용접·가열설비 작업":
         return "화기·용접·폭발 작업"
 
     # Existing 18 canonical legal groups
@@ -1258,7 +1340,7 @@ def resolve_legal_group(rec, eq_grp, rf_cat):
         return "철골·지붕 고소 작업"
     if eq_grp == "vehicle_hydraulic_repair":
         return "차량·기계 정비·유압 작업"
-    if eq_grp in ("crane_rigging", "elevator_lift"):
+    if eq_grp == "crane_rigging":
         return "타워크레인·양중 작업"
     if eq_grp == "forklift":
         return "물류창고 상하차·지게차 작업" if ind == "서비스업" else "지게차·물류 하역 작업"

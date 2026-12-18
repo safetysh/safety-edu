@@ -653,15 +653,18 @@ function estimateOpsRequiredAndAvailHeight(
     const qFont = Math.min(14.5, spec.bodyPx + 0.6);
     const qLines = estimateWrappedLines(
       `Q. "${input.title}" 유사 작업 시작 전, 반드시 점검해야 할 핵심 안전조치 ${measureCount}가지는?`,
-      684,
+      676,
       qFont
     );
     const qH = Math.ceil(qLines * qFont * 1.38);
+    // Inside the bordered KYT card, the 2-col measure grid loses ~24px horizontal width,
+    // which can add 1 extra wrap line per row (especially when 5+ items span 3 rows).
+    const kytNarrowWrapPad = input.showKytAnswers ? (measureCount >= 5 ? 44 : 24) : 0;
     const kytInnerH = input.showKytAnswers
-      ? measuresGridH
+      ? measuresGridH + kytNarrowWrapPad
       : Math.ceil(Math.min(6, measureCount) / 2) * (Math.max(10, spec.cardPadPx + 6) * 2 + 20) +
         Math.max(0, Math.ceil(Math.min(6, measureCount) / 2) - 1) * measureGridGap;
-    const kytBoxH = kytPad * 2 + 25 + qH + Math.max(6, spec.subGapPx) * 2 + kytInnerH + 11;
+    const kytBoxH = kytPad * 2 + 28 + qH + Math.max(6, spec.subGapPx) * 2 + kytInnerH + 14;
     sec2BodyH = compactCauseH + spec.subGapPx + kytBoxH + fallbackRulesH;
   } else {
     // 'reconstruction': Symmetrical 50:50 2-column analysis aligned with 2-col measures below
@@ -779,7 +782,7 @@ function estimateOpsRequiredAndAvailHeight(
  *    for `justify-between` main section gaps (`01↔02`, `02↔03`).
  */
 export function computeDeterministicOpsFit(input: DeterministicOpsFitInput): OpsFitState {
-  const SAFETY_CUSHION_PX = 36;
+  const SAFETY_CUSHION_PX = 46;
 
   let chosenTier: OpsScaleTier = 0;
   let chosenDiag: OpsDiagLevel = 0;
@@ -799,11 +802,11 @@ export function computeDeterministicOpsFit(input: DeterministicOpsFitInput): Ops
   }
 
   // Upgrade 4-stage mechanism cards cleanly up to diagLevel 5 (strict max 14.0px)
-  // while keeping >= 34px Windows DirectWrite safety cushion + >= 15px min section gaps intact
+  // while keeping >= 42px Windows DirectWrite safety cushion + >= 15px min section gaps intact
   for (let d = 5; d >= chosenDiag; d--) {
     const cand = d as OpsDiagLevel;
     const { requiredH, innerH } = estimateOpsRequiredAndAvailHeight(input, chosenTier, 0, cand);
-    if (requiredH <= innerH - 34) {
+    if (requiredH <= innerH - 42) {
       chosenDiag = cand;
       baseFreePx = Math.max(0, Math.round(innerH - requiredH));
       break;
@@ -812,7 +815,7 @@ export function computeDeterministicOpsFit(input: DeterministicOpsFitInput): Ops
 
   let chosenPad: OpsPadBoost = 0;
   let finalFreePx = baseFreePx;
-  if (baseFreePx > 78) {
+  if (baseFreePx > 84) {
     const padCandidates: OpsPadBoost[] = [6, 4, 2];
     for (const p of padCandidates) {
       const { requiredH, innerH } = estimateOpsRequiredAndAvailHeight(
@@ -821,7 +824,7 @@ export function computeDeterministicOpsFit(input: DeterministicOpsFitInput): Ops
         p,
         chosenDiag
       );
-      if (requiredH <= innerH - 36) {
+      if (requiredH <= innerH - 44) {
         chosenPad = p;
         finalFreePx = Math.max(0, Math.round(innerH - requiredH));
         break;
@@ -1217,7 +1220,7 @@ export function computeDeterministicAppendixTier(input: {
   qrCount: number;
   hasConflictNotice: boolean;
 }): AppendixScaleTier {
-  const availH = 1121 - 92 - 34 - 36 - (input.hasConflictNotice ? 36 : 0);
+  const availH = 1121 - 92 - 34 - 36 - (input.hasConflictNotice ? 38 : 0);
   const activeSections =
     (input.showLaws ? 1 : 0) + (input.showGuides ? 1 : 0) + (input.showMediaQr ? 1 : 0);
 
@@ -1227,19 +1230,19 @@ export function computeDeterministicAppendixTier(input: {
     let totalH = Math.max(0, activeSections - 1) * sp.secGapPx;
 
     if (input.showLaws && input.lawTexts.length > 0) {
-      let lawsH = Math.ceil(sp.h3Px * 1.4) + 10 + sp.subGapPx;
+      let lawsH = Math.ceil(sp.h3Px * 1.4) + 12 + sp.subGapPx;
       for (let i = 0; i < input.lawTexts.length; i++) {
         const raw = input.lawTexts[i];
         const paragraphs = raw.split('\n').filter(Boolean);
         let lines = 0;
         for (const p of paragraphs) {
-          lines += estimateWrappedLines(p, 710, sp.lawBodyPx);
+          lines += estimateWrappedLines(p, 650, sp.lawBodyPx);
         }
         lawsH +=
           Math.ceil(lines * sp.lawBodyPx * sp.lawBodyLh) +
           sp.cardPadPx * 2 +
-          Math.ceil(sp.lawTitlePx * 1.5) +
-          14 +
+          Math.ceil(sp.lawTitlePx * 1.6) +
+          16 +
           (i > 0 ? sp.subGapPx : 0);
       }
       totalH += lawsH;
@@ -1248,9 +1251,9 @@ export function computeDeterministicAppendixTier(input: {
     if (input.showGuides) {
       const guidesH =
         Math.ceil(sp.h3Px * 1.4) +
-        10 +
+        12 +
         sp.subGapPx +
-        Math.max(1, input.guideCount) * (Math.ceil(sp.guideTitlePx * 1.6) + sp.cardPadPx * 1.3 + 8) +
+        Math.max(1, input.guideCount) * (Math.ceil(sp.guideTitlePx * 2.35) + sp.cardPadPx * 1.4 + 12) +
         Math.max(0, input.guideCount - 1) * sp.subGapPx;
       totalH += guidesH;
     }
@@ -1258,13 +1261,13 @@ export function computeDeterministicAppendixTier(input: {
     if (input.showMediaQr) {
       const qrH =
         Math.ceil(sp.h3Px * 1.4) +
-        10 +
+        12 +
         sp.subGapPx +
-        (input.qrCount > 0 ? sp.qrPx + Math.ceil(sp.qrTitlePx * 3.8) + sp.cardPadPx * 2 + 24 : 48);
+        (input.qrCount > 0 ? sp.qrPx + Math.ceil(sp.qrTitlePx * 4.0) + sp.cardPadPx * 2 + 26 : 48);
       totalH += qrH;
     }
 
-    if (totalH <= availH - 22) {
+    if (totalH <= availH - 48) {
       return tier;
     }
   }
