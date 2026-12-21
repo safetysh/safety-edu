@@ -178,11 +178,11 @@ export function fitFactualOverviewForA4(
     }
   }
 
-  // Single ultra-long unpunctuated paragraph (>230 chars): cut ONLY at natural Korean clause boundary, never '...'
+  // Single ultra-long unpunctuated paragraph (>230 chars): cut ONLY at the LAST natural Korean clause boundary within window, never '...'
   if (fullText.length > budgetChars + 40) {
     const windowSlice = fullText.slice(0, budgetChars + 30);
     const clauseMatch = windowSlice.match(
-      /^(.+?(?:현장에서|공장에서|사업장에서|창고에서|작업\s*중|이동\s*중|과정에서|하던\s*중|사망함|발생함|추락|끼임|깔림|맞음|매몰됨))(?=\s|$)/
+      /^(.+(?:현장에서|공장에서|사업장에서|창고에서|작업\s*중|이동\s*중|과정에서|하던\s*중|사망함|사망하였고|사망하고|발생함|발생하였고|발생하고|전복되어|추락하여|추락|끼임|깔림|맞음|매몰됨))(?=[.,]?\s|$)/
     );
     if (clauseMatch && clauseMatch[1].length >= 90 && clauseMatch[1].length < fullText.length) {
       return {

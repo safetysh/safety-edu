@@ -74,18 +74,18 @@ export const OPS_TIER_SPECS: Record<OpsScaleTier, OpsTierSpec> = {
   0: {
     tier: 0,
     name: 'compact',
-    h2Px: 12.6,
-    overviewPx: 12.0,
-    overviewLh: 1.34,
-    bodyPx: 10.6,
-    bodyLh: 1.36,
-    metaPx: 9.4,
-    sloganPx: 13.4,
-    bodyPyPx: 8,
-    secGapPx: 8,
-    subGapPx: 5,
-    cardPadPx: 6,
-    rowPyPx: 4,
+    h2Px: 12.4,
+    overviewPx: 11.8,
+    overviewLh: 1.32,
+    bodyPx: 10.5,
+    bodyLh: 1.34,
+    metaPx: 9.3,
+    sloganPx: 13.0,
+    bodyPyPx: 6,
+    secGapPx: 6,
+    subGapPx: 4,
+    cardPadPx: 5,
+    rowPyPx: 3,
     tbmCheckColClass: 'w-32',
   },
   1: {
@@ -732,9 +732,8 @@ function estimateOpsRequiredAndAvailHeight(
 
   // 6. Section 04: 5-Minute TBM Checklist (Universal accented header + inspector confirmation bar)
   const showCompactTop3 =
-    isReconstruction &&
-    input.hasCrossProcess &&
     tier === 0 &&
+    (input.hasCrossProcess || input.showTbmSignTable) &&
     !input.isTbmEdited &&
     input.tbmItems.length > 3;
   const visibleTbm = showCompactTop3 ? input.tbmItems.slice(0, 3) : input.tbmItems;
