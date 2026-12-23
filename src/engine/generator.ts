@@ -1262,6 +1262,38 @@ function splitRestVerbatim(rest: string, title: string): [string, string] {
   return [cleaned, `${title} 재해 발생`];
 }
 
+function balanceVerbatimTriple(
+  cleaned: string,
+  triple: [string, string, string]
+): [string, string, string] {
+  const maxLen = Math.max(triple[0].length, triple[1].length, triple[2].length);
+  if (cleaned.length <= 210 || maxLen <= 135) {
+    return triple;
+  }
+  const s1 = findSafeSplitOutsideParens(
+    cleaned,
+    Math.floor(cleaned.length / 3),
+    Math.max(24, Math.floor(cleaned.length * 0.22)),
+    Math.floor(cleaned.length * 0.45),
+    true
+  );
+  const s2 = findSafeSplitOutsideParens(
+    cleaned,
+    Math.floor((cleaned.length * 2) / 3),
+    Math.max(s1 + 24, Math.floor(cleaned.length * 0.55)),
+    Math.floor(cleaned.length * 0.82),
+    true
+  );
+  if (s1 > 20 && s2 > s1 + 20 && s2 < cleaned.length - 16) {
+    return [
+      cleaned.slice(0, s1).trim(),
+      cleaned.slice(s1, s2).trim(),
+      cleaned.slice(s2).trim(),
+    ];
+  }
+  return triple;
+}
+
 function splitVerbatimClausesFast(
   txt: string,
   title: string,
@@ -1281,7 +1313,7 @@ function splitVerbatimClausesFast(
       const p1 = m[1].trim();
       const rest = m[2].trim();
       const [p2, p3] = splitRestVerbatim(rest, title);
-      return [p1, p2, p3];
+      return balanceVerbatimTriple(cleaned, [p1, p2, p3]);
     }
   }
   // Allow action-clause split for medium-length cases (>= 52 chars) so Step 2/3 stay verbatim instead of boilerplate
@@ -1296,7 +1328,7 @@ function splitVerbatimClausesFast(
     ) {
       const p1 = m1[1].trim();
       const [p2, p3] = splitRestVerbatim(m1[2].trim(), title);
-      return [p1, p2, p3];
+      return balanceVerbatimTriple(cleaned, [p1, p2, p3]);
     }
   }
   if (cleaned.length > 85) {
@@ -1310,7 +1342,7 @@ function splitVerbatimClausesFast(
     if (split1 > 16 && split1 < cleaned.length - 24) {
       const p1 = cleaned.slice(0, split1).trim();
       const [p2, p3] = splitRestVerbatim(cleaned.slice(split1).trim(), title);
-      return [p1, p2, p3];
+      return balanceVerbatimTriple(cleaned, [p1, p2, p3]);
     }
   }
   return [cleaned, `사고유형: ${title}`, '작업 전 위험요인 점검 및 핵심 방호조치 필수'];

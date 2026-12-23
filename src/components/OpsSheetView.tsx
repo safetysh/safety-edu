@@ -1431,7 +1431,10 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
   const renderSection04TbmChecklist = () => {
     const tbmSectionNo = hasCrossProcess ? '04' : '03';
     const showCompactTop3 =
-      isReconstruction && hasCrossProcess && scaleTier === 0 && !isTbmEdited && c.tbm_checklist.length > 3;
+      scaleTier === 0 &&
+      (hasCrossProcess || Boolean(siteInfo.showTbmSignTable)) &&
+      !isTbmEdited &&
+      c.tbm_checklist.length > 3;
     const visibleTbmItems = showCompactTop3 ? c.tbm_checklist.slice(0, 3) : c.tbm_checklist;
     const isManyRows = visibleTbmItems.length >= 6;
     const tbmFontPx = isManyRows
