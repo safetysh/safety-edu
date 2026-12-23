@@ -23,11 +23,40 @@ from pathlib import Path
 #    - construction_processes.json (626 official rows: 6 project types, 51 trades, 169 sub-processes)
 # ---------------------------------------------------------------------------
 _KOSHA_REF_CACHE = None
+_ACTIVE_LEGAL_GROUPS_CACHE = None
 
 
 def _norm_ref_key(text):
     s = re.sub(r"^\d+(?:\.\d+)*\s*", "", (text or "").strip())
     return re.sub(r"[\s·•,/()\[\]\-]+", "", s).lower()
+
+
+def _get_active_legal_groups(data_dir=None):
+    """Loads and caches exact legal group keys present in `public/data/refs_legal.json`."""
+    global _ACTIVE_LEGAL_GROUPS_CACHE
+    if _ACTIVE_LEGAL_GROUPS_CACHE is not None and data_dir is None:
+        return _ACTIVE_LEGAL_GROUPS_CACHE
+
+    candidates = []
+    if data_dir:
+        candidates.append(Path(data_dir) / "refs_legal.json")
+    here = Path(__file__).resolve().parent
+    candidates.append(here.parent / "public" / "data" / "refs_legal.json")
+    candidates.append(Path.cwd() / "public" / "data" / "refs_legal.json")
+
+    groups = frozenset()
+    for p in candidates:
+        if p.exists():
+            try:
+                doc = json.loads(p.read_text(encoding="utf-8"))
+                groups = frozenset((doc.get("groups") or {}).keys())
+                break
+            except Exception:
+                continue
+
+    if data_dir is None:
+        _ACTIVE_LEGAL_GROUPS_CACHE = groups
+    return groups
 
 
 def load_kosha_ref_master(ref_dir=None):
@@ -57,7 +86,11 @@ def load_kosha_ref_master(ref_dir=None):
         "con_trades_norm": {},
         "con_subs_norm": {},
         "con_sub_to_trade": {},
+        "ind_codes_by_norm": {},
+        "ind_d2_by_norm": {},
+        "ind_d2_list": [],
         "mach_by_name": {},
+        "mach_by_norm": {},
         "mfg_only_mach_terms": set(),
         "con_only_mach_terms": set(),
         "svc_only_mach_terms": set(),
@@ -102,6 +135,27 @@ def load_kosha_ref_master(ref_dir=None):
     data["machinery_count"] = len(mach_items)
     data["construction_processes_count"] = len(con_items)
 
+    # Index official KSIC/KOSHA industry_codes (232 rows)
+    seen_d2 = set()
+    for row in ind_items:
+        d1 = (row.get("업종대분류코드명") or "").strip()
+        d2 = (row.get("업종중분류코드명") or "").strip()
+        c_nm = (row.get("업종코드명") or "").strip()
+        if c_nm:
+            data["ind_codes_by_norm"][_norm_ref_key(c_nm)] = {
+                "d1": d1,
+                "d2": d2,
+                "name": c_nm,
+            }
+        if d2:
+            nk_d2 = _norm_ref_key(d2)
+            if nk_d2 not in data["ind_d2_by_norm"]:
+                data["ind_d2_by_norm"][nk_d2] = {"d1": d1, "d2": d2}
+            if (d1, d2) not in seen_d2:
+                seen_d2.add((d1, d2))
+                data["ind_d2_list"].append((d1, d2))
+
+    # Index official KOSHA construction_processes (626 rows)
     for row in con_items:
         tr = (row.get("공종명") or "").strip()
         sb = (row.get("세부공정명") or "").strip()
@@ -113,20 +167,30 @@ def load_kosha_ref_master(ref_dir=None):
             if tr:
                 data["con_sub_to_trade"][nk] = tr
 
+    # Index official KOSHA industry_machinery (730 rows)
     mach_inds = defaultdict(set)
     for row in mach_items:
         name = (row.get("기계설비명") or "").strip()
         d1 = (row.get("업종대분류") or "").strip()
+        d2 = (row.get("업종중분류") or "").strip()
+        d3 = (row.get("업종소분류") or "").strip()
+        eng_name = (row.get("기계설비영문명") or "").strip()
         if not name:
             continue
         mapped_ind = "건설현장" if "건설" in d1 else ("제조업" if "제조" in d1 else "서비스업")
-        mach_inds[name].add(mapped_ind)
-        data["mach_by_name"].setdefault(name, []).append({
+        entry = {
+            "name": name,
+            "eng_name": eng_name,
             "industry": mapped_ind,
             "d1": d1,
-            "d2": (row.get("업종중분류") or "").strip(),
-            "d3": (row.get("업종소분류") or "").strip(),
-        })
+            "d2": d2,
+            "d3": d3,
+        }
+        mach_inds[name].add(mapped_ind)
+        data["mach_by_name"].setdefault(name, []).append(entry)
+        nk_m = _norm_ref_key(name)
+        if nk_m:
+            data["mach_by_norm"].setdefault(nk_m, []).append(entry)
 
     for name, inds in mach_inds.items():
         if len(name) < 3:
@@ -151,7 +215,15 @@ def _map_official_machinery_to_equip_group(eq_text, full_text, industry):
     # 0) Exact normalized match from periodically learned KOSHA API vocabulary
     nk_eq = _norm_ref_key(eq_text)
     if nk_eq and nk_eq in ref.get("learned_mach_to_eq", {}):
-        return ref["learned_mach_to_eq"][nk_eq]
+        mapped = ref["learned_mach_to_eq"][nk_eq]
+        if (
+            nk_eq == "롤러"
+            and mapped == "construction_machinery"
+            and industry != "건설현장"
+            and not re.search(r"도로|포장|아스콘|다짐|진동\s*롤러|타이어\s*롤러|로드\s*롤러", full_text)
+        ):
+            return "mixer_machine_tool"
+        return mapped
     target = f"{eq_text} {full_text}"
     # Curated official KOSHA machinery names -> canonical 29 equip_group mapping
     if re.search(r"양망기|어선\s*양망|권양기|캡스턴|윈치", target):
@@ -257,6 +329,304 @@ def match_official_construction_process(rec, eq_grp):
             return tr, sb
 
     return ("작업환경", "작업환경 (조명)") if eq_grp == "general_facility" else ("안전가시설작업", "개구부")
+
+
+_SIF_MFG_SVC_TO_KSIC = {
+    "기계기구·금속·비금속광물제품제조업": ("제조업", "금속 가공제품 제조업; 기계 및 가구 제외"),
+    "금속제련업": ("제조업", "1차 금속 제조업"),
+    "화학및고무제품제조업": ("제조업", "화학물질 및 화학제품 제조업; 의약품 제외"),
+    "의약품·화장품·연탄·석유제품제조업": ("제조업", "의료용 물질 및 의약품 제조업"),
+    "선박건조및수리업": ("제조업", "기타 운송장비 제조업"),
+    "식료품제조업": ("제조업", "식료품 제조업"),
+    "목재및종이제품제조업": ("제조업", "목재 및 나무제품 제조업; 가구 제외"),
+    "출판·인쇄·제본업": ("제조업", "인쇄 및 기록매체 복제업"),
+    "섬유및섬유제품제조업": ("제조업", "섬유제품 제조업; 의복 제외"),
+    "전기기계기구·정밀기구·전자제품제조업": ("제조업", "전기장비 제조업"),
+    "수제품및기타제품제조업": ("제조업", "기타 제품 제조업"),
+    "시설관리및사업지원서비스업": ("사업시설 관리, 사업 지원 및 임대 서비스업(74~76)", "사업시설 관리 및 조경 서비스업"),
+    "도소매·음식·숙박업": ("도매 및 소매업", "소매업; 자동차 제외"),
+    "철도·항공·창고·운수관련서비스업": ("운수 및 창고업", "창고 및 운송관련 서비스업"),
+    "육상및수상운수업": ("운수 및 창고업", "육상 운송 및 파이프라인 운송업"),
+    "통신업": ("정보통신업", "우편 및 통신업"),
+    "임업": ("농업, 임업 및 어업", "임업"),
+    "농업": ("농업, 임업 및 어업", "농업"),
+    "어업": ("농업, 임업 및 어업", "어업"),
+    "부동산업및임대업": ("부동산업", "부동산업"),
+    "전문·보건·교육·여가관련서비스업": ("보건업 및 사회복지 서비스업", "보건업"),
+    "전기가스증기수도사업": ("전기, 가스, 증기 및 공기 조절 공급업", "전기, 가스, 증기 및 공기 조절 공급업"),
+    "국가및지방자치단체의사업": ("공공 행정, 국방 및 사회보장 행정(84)", "공공 행정, 국방 및 사회보장 행정"),
+    "금융및보험업": ("금융 및 보험업", "금융업"),
+    "기타의각종사업": ("협회 및 단체, 수리 및 기타 개인 서비스업", "기타 개인 서비스업"),
+    "석회석·금속·비금속광업및기타광업": ("광업", "비금속광물 광업; 연료용 제외"),
+}
+
+
+def _match_official_mfg_svc_process_with_source(rec, eq_grp, rf_cat):
+    """
+    Maps a manufacturing or service record to official KSIC/KOSHA `(p1, p2, sub_process, source)`
+    combining `industry_codes.json`, `industry_machinery.json`, SIF `p1/p2/p3`, and `eq_grp`/`rf_cat`.
+    Always returns non-empty `(p1, p2, sub_process, source)`.
+    """
+    ref = load_kosha_ref_master()
+    ind = rec.get("industry", "제조업")
+    eq = ((rec.get("sif_meta") or {}).get("orgtNm") or rec.get("equipment") or "").strip()
+    wt = (rec.get("work_type") or "").strip()
+    sp = (rec.get("sub_process") or "").strip()
+    ti = (rec.get("title") or "").strip()
+    ov = (rec.get("overview_raw") or "").strip()
+    full = f"{eq} {ti} {ov}"
+
+    meta = rec.get("sif_meta") or {}
+    raw_p1 = (meta.get("sifLclsfNm") or rec.get("p1") or "").strip()
+    raw_p2 = (meta.get("sifMclsfNm") or rec.get("p2") or "").strip()
+    raw_p3 = (meta.get("sifSclsfNm") or rec.get("p3") or "").strip()
+
+    # 1) Match official `industry_machinery.json` entry (exact normalized name or parenthesized token)
+    mach_entry = None
+    mach_cands = []
+    if eq and eq not in ("분류 불가", "분류불능", "기타", "해당없음"):
+        mach_cands.append(eq)
+        for m in re.finditer(r"\(([^()]{2,20})\)", eq):
+            mach_cands.append(m.group(1).strip())
+    for cand in mach_cands:
+        nk = _norm_ref_key(cand)
+        if not nk:
+            continue
+        entries = ref.get("mach_by_norm", {}).get(nk) or []
+        if entries:
+            preferred = [e for e in entries if e.get("industry") == ind]
+            mach_entry = preferred[0] if preferred else entries[0]
+            break
+
+    def _verify_ksic(d1_cand, d2_cand):
+        nk_d2 = _norm_ref_key(d2_cand)
+        if nk_d2 and nk_d2 in ref.get("ind_d2_by_norm", {}):
+            found = ref["ind_d2_by_norm"][nk_d2]
+            return found["d1"], found["d2"], True
+        return d1_cand, d2_cand, False
+
+    p1_std, p2_std = "", ""
+    used_sources = []
+
+    # 2) Prefer SIF official p2 mapped cleanly to KSIC industry_codes
+    if raw_p2:
+        p2_clean = re.sub(r"\s+", "", raw_p2)
+        if p2_clean in _SIF_MFG_SVC_TO_KSIC:
+            d1_k, d2_k = _SIF_MFG_SVC_TO_KSIC[p2_clean]
+            p1_std, p2_std, ok = _verify_ksic(d1_k, d2_k)
+            used_sources.append("industry_codes+sif_official" if ok else "sif_official")
+        elif raw_p2 in _SIF_MFG_SVC_TO_KSIC:
+            d1_k, d2_k = _SIF_MFG_SVC_TO_KSIC[raw_p2]
+            p1_std, p2_std, ok = _verify_ksic(d1_k, d2_k)
+            used_sources.append("industry_codes+sif_official" if ok else "sif_official")
+        else:
+            p1_std, p2_std = raw_p1 or ind, raw_p2
+            used_sources.append("sif_official")
+
+    # 3) Refine/fill using matched official industry_machinery entry
+    if mach_entry:
+        used_sources.append("industry_machinery")
+        if not p2_std:
+            m_d2_clean = re.sub(r"\s+", "", mach_entry.get("d2") or "")
+            if m_d2_clean in _SIF_MFG_SVC_TO_KSIC:
+                d1_k, d2_k = _SIF_MFG_SVC_TO_KSIC[m_d2_clean]
+                p1_std, p2_std, ok = _verify_ksic(d1_k, d2_k)
+                if ok:
+                    used_sources.append("industry_codes")
+            else:
+                p1_std = mach_entry.get("d1") or ind
+                p2_std = mach_entry.get("d2") or ""
+
+    # 4) Fallback KSIC classification from record context (`eq_grp`, `rf_cat`, `overview_raw`)
+    if not p2_std:
+        if ind == "제조업":
+            if re.search(r"조선|선박|블록|도크|선체", full):
+                d1_k, d2_k = ("제조업", "기타 운송장비 제조업")
+            elif re.search(r"화학|고무|플라스틱|사출|석유|정유|의약|화장품|신너|시너|유기용제|반응기", full):
+                d1_k, d2_k = ("제조업", "화학물질 및 화학제품 제조업; 의약품 제외")
+            elif re.search(r"식료품|식품|도축|제빵|제과|사료|음료|육가공|양조", full):
+                d1_k, d2_k = ("제조업", "식료품 제조업")
+            elif re.search(r"목재|제재|합판|제지|종이|골판지|펄프", full):
+                d1_k, d2_k = ("제조업", "목재 및 나무제품 제조업; 가구 제외")
+            elif re.search(r"인쇄|출판|제본", full):
+                d1_k, d2_k = ("제조업", "인쇄 및 기록매체 복제업")
+            elif re.search(r"반도체|전자|전기|배터리|이차전지|전선|변압기|디스플레이", full):
+                d1_k, d2_k = ("제조업", "전기장비 제조업")
+            elif re.search(r"섬유|염색|방직|직물|의류|봉제", full):
+                d1_k, d2_k = ("제조업", "섬유제품 제조업; 의복 제외")
+            elif re.search(r"제철|제강|주물|제련|용광로|철강", full):
+                d1_k, d2_k = ("제조업", "1차 금속 제조업")
+            elif re.search(r"시멘트|레미콘|콘크리트\s*제품|석재|유리|요업", full):
+                d1_k, d2_k = ("제조업", "비금속 광물제품 제조업")
+            elif eq_grp in ("press_forming", "mixer_machine_tool", "conveyor_rotary", "overhead_hoist", "crane_rigging"):
+                d1_k, d2_k = ("제조업", "금속 가공제품 제조업; 기계 및 가구 제외")
+            else:
+                d1_k, d2_k = ("제조업", "기타 제품 제조업")
+        else:
+            if eq_grp == "forestry_agri" or re.search(r"벌목|임업|수목|조경|예초", full):
+                if re.search(r"농장|축사|트랙터|경운기|콤바인|양돈|농업|비닐하우스", full):
+                    d1_k, d2_k = ("농업, 임업 및 어업", "농업")
+                elif re.search(r"어선|양식|어업|수산", full):
+                    d1_k, d2_k = ("농업, 임업 및 어업", "어업")
+                else:
+                    d1_k, d2_k = ("농업, 임업 및 어업", "임업")
+            elif eq_grp == "waste_crusher" or re.search(r"폐기물|재활용|환경미화|쓰레기|하수|분뇨|정화조", full):
+                d1_k, d2_k = ("수도, 하수 및 폐기물 처리, 원료 재생업", "폐기물 수집, 운반, 처리 및 원료 재생업")
+            elif eq_grp == "kitchen_food" or re.search(r"음식점|식당|주방|조리|급식|호텔|숙박", full):
+                d1_k, d2_k = ("숙박 및 음식점업", "음식점 및 주점업")
+            elif eq_grp == "motorcycle_delivery" or re.search(r"배달|퀵서비스|택배|물류|창고|상하차|화물|운수|항만|부두|버스|트레일러", full):
+                d1_k, d2_k = ("운수 및 창고업", "창고 및 운송관련 서비스업")
+            elif eq_grp == "vehicle_hydraulic_repair" or re.search(r"정비소|카센터|공업사|자동차\s*정비|타이어", full):
+                d1_k, d2_k = ("협회 및 단체, 수리 및 기타 개인 서비스업", "자동차 및 모터사이클 수리업")
+            elif eq_grp in ("elevator_lift", "hanging_scaffold", "ladder") or re.search(r"아파트|빌딩|건물관리|시설관리|경비|청소|미화|주차설비", full):
+                d1_k, d2_k = ("사업시설 관리, 사업 지원 및 임대 서비스업(74~76)", "사업시설 관리 및 조경 서비스업")
+            elif eq_grp == "electrical" or re.search(r"발전소|변전소|전력|가스|상수도", full):
+                d1_k, d2_k = ("전기, 가스, 증기 및 공기 조절 공급업", "전기, 가스, 증기 및 공기 조절 공급업")
+            elif re.search(r"마트|도소매|판매|백화점|편의점|상가", full):
+                d1_k, d2_k = ("도매 및 소매업", "소매업; 자동차 제외")
+            elif re.search(r"병원|요양|의료|보건|복지", full):
+                d1_k, d2_k = ("보건업 및 사회복지 서비스업", "보건업")
+            else:
+                d1_k, d2_k = ("협회 및 단체, 수리 및 기타 개인 서비스업", "기타 개인 서비스업")
+        p1_std, p2_std, ok = _verify_ksic(d1_k, d2_k)
+        used_sources.append("industry_codes" if ok else "taxonomy_canonical")
+
+    # 5) Determine non-empty standardized sub_process
+    sp_std = sp or raw_p3 or wt
+    if not sp_std:
+        sp_std = "제조 공정 설비 작업" if ind == "제조업" else "서비스 시설 유지·현장 지원"
+
+    # Deduplicate source provenance label
+    ordered_srcs = []
+    for s in used_sources:
+        for part in s.split("+"):
+            if part and part not in ordered_srcs:
+                ordered_srcs.append(part)
+    src_label = "+".join(ordered_srcs) if ordered_srcs else "taxonomy_canonical"
+    return p1_std or ind, p2_std or wt or ind, sp_std, src_label
+
+
+def match_official_mfg_svc_process(rec, eq_grp, rf_cat):
+    """Returns standardized `(p1, p2, sub_process)` for 제조업 / 서비스업 records."""
+    p1_std, p2_std, sp_std, _ = _match_official_mfg_svc_process_with_source(rec, eq_grp, rf_cat)
+    return p1_std, p2_std, sp_std
+
+
+_VAGUE_EQUIP_LABELS = frozenset({"", "분류 불가", "분류불능", "기타", "해당없음"})
+
+
+def infer_auxiliary_equip_group(rec, primary_eq_grp):
+    """
+    Precision auxiliary equipment-group inference for `general_facility` or vague raw `equipment`
+    ("분류 불가" / "분류불능" / "기타") WITHOUT modifying any Read-Only verbatim fact field.
+
+    Returns `(eq_grp, evidence_or_reason)`:
+    - When safely upgraded to a specific canonical eq_grp (!= "general_facility"):
+      returns `(inferred_eq_grp, "<source>:<matched_token>")`.
+    - When safely uninferrable (stays "general_facility"):
+      returns `("general_facility", reason_code)` where reason_code is one of
+      `NO_MACHINERY_MENTION`, `VAGUE_RAW_OVERVIEW`, `NON_STANDARD_OBJECT`.
+    """
+    ref = load_kosha_ref_master()
+    raw_eq = ((rec.get("sif_meta") or {}).get("orgtNm") or rec.get("equipment") or "").strip()
+    ti = (rec.get("title") or "").strip()
+    ov = (rec.get("overview_raw") or "").strip()
+    hw = (rec.get("high_risk_work") or "").strip()
+    hf = (rec.get("hazard_factor") or "").strip()
+    hz = (rec.get("hazard_type") or "").strip()
+
+    # Guard: Pure heat-illness / heatstroke collapses without equipment failure stay general_facility
+    if (
+        hz == "이상온도·온열질환"
+        or (
+            re.search(r"온열질환|열사병|일사병|열탈진|폭염|혹서기", f"{hz} {ti} {ov}")
+            and not re.search(r"떨어|추락|끼임|깔림|감전|화재|폭발|질식|붕괴", hz)
+        )
+    ):
+        return "general_facility", "NO_MACHINERY_MENTION"
+
+    # Guard: Boilerplate notice or empty/ultra-short overview cannot support reliable inference
+    if len(ov) < 20 or re.search(r"중대[해재]재사례입니다|안전보건활동에\s*참고하시기", ov):
+        return "general_facility", "VAGUE_RAW_OVERVIEW"
+
+    # 1) Learned SIF co-occurrence consensus (strictly for non-vague equipment labels)
+    if raw_eq and raw_eq not in _VAGUE_EQUIP_LABELS:
+        ck = f"{_norm_ref_key(raw_eq)}|{_norm_ref_key(hz)}"
+        co_eq = ref.get("learned_sif_cooccur", {}).get(ck)
+        if co_eq and co_eq != "general_facility":
+            return co_eq, f"sif_cooccur:{raw_eq}|{hz}"
+
+    # 2) Learned official machinery dictionary lookup on exact raw_eq or parenthesized sub-label
+    if raw_eq and raw_eq not in _VAGUE_EQUIP_LABELS:
+        m_cands = [raw_eq]
+        for m in re.finditer(r"\(([^()]{2,20})\)", raw_eq):
+            inner = m.group(1).strip()
+            if inner not in ("기타", "해당없음", "분류 불가", "분류불능", "탄산가스통", "윤활액"):
+                m_cands.append(inner)
+        learned_mach = ref.get("learned_mach_to_eq") or {}
+        for cand in m_cands:
+            nk = _norm_ref_key(cand)
+            if nk and nk in learned_mach and learned_mach[nk] != "general_facility":
+                return learned_mach[nk], f"learned_mach:{cand}"
+
+    # 3) Traceable token rules grounded on overview_raw + title + equipment (+ non-corrupted hf/hw)
+    #    Note: skip short 1-token `hf` strings that are known column-shift artifacts (require len >= 14).
+    safe_hf = hf if (len(hf) >= 14 and not re.search(r"^[가-힣]{2}\s+[가-힣]{2,4}시$", hf)) else ""
+    base_txt = f"{raw_eq} {ti} {ov}"
+    aux_txt = f"{base_txt} {hw} {safe_hf}"
+
+    aux_rules = [
+        ("electrical", r"전신주|변압기|특별고압|특고압|고압배선|피뢰기|배전반|분전반|배전실|활선|충전부|고압선|감전", base_txt, "overview"),
+        ("hanging_scaffold", r"달비계|달대비계|곤돌라|외벽에?\s*로프를?\s*타고|로프를\s*타고\s*내려", base_txt, "overview"),
+        ("awp", r"고소작업대|고소작업차|스카이차|시저형", base_txt, "overview"),
+        ("ladder", r"사다리(?!차)", base_txt, "overview"),
+        ("elevator_lift", r"승강기|엘리베이터(?!\s*피트)|무빙워크|에스컬레이터|기계식\s*주차|주차설비", base_txt, "overview"),
+        ("vehicle_hydraulic_repair", r"자동차\s*리프트|차량\s*리프트|유압\s*잭|정비\s*리프트|하부\s*(?:수리|정비)", base_txt, "overview"),
+        ("forklift", r"지게차|오더\s*피커|리치\s*스[태텍]커", base_txt, "overview"),
+        ("overhead_hoist", r"천장\s*크레인|천정\s*크레인|호이스트(?!카)|체인블록|윈치", base_txt, "overview"),
+        ("crane_rigging", r"타워\s*크레인|이동식\s*크레인|카고\s*크레인|크레인|줄걸이|슬링", base_txt, "overview"),
+        ("excavator", r"굴착기|굴삭기|백호우", base_txt, "overview"),
+        ("construction_machinery", r"항타기|불도저|로더|로우더|펌프카|천공기|착암기|아스팔트\s*피니셔|진동롤러", base_txt, "overview"),
+        ("excavation_shoring", r"흙막이|굴착\s*사면|토사\s*붕괴|석축|옹벽\s*붕괴|채석장.{0,24}원석|원석.{0,12}넘어", base_txt, "overview"),
+        ("press_forming", r"프레스|사출\s*성형기|사출기|절곡기|전단기|단조기|다이캐스팅", base_txt, "overview"),
+        ("conveyor_rotary", r"컨베이어|동력\s*롤러|이송\s*벨트", base_txt, "overview"),
+        ("waste_crusher", r"파쇄기|분쇄기|선별기|압축진개|진개차|폐기물\s*압축", base_txt, "overview"),
+        (
+            "mixer_machine_tool",
+            r"드릴링\s*기계|(?<!철재\s)(?<!보관\s)(?<!적재\s)(?<!창고\s)선반(?!\s*(?:상단|위|에\s*올라|에서))|밀링|연삭기|둥근톱|자동포장기|원심기|압착식?\s*탈수기|연신기|핀세터기|스크류\s*펌프|오버레이머신|산업용\s*드럼\s*세탁|스위퍼기계|혼합기|교반기|회전하는\s*롤러",
+            base_txt,
+            "overview",
+        ),
+        ("cargo_vehicle", r"화물차|덤프트럭|트레일러|골프장용\s*카트|택시|차량.{0,12}사이|후진하는\s*.{0,10}차|버스\s*유리", base_txt, "overview"),
+        ("forestry_agri", r"벌목|벌도목|예초작업|예초기|풀베기|나무에\s*올라|가지치기|전지작업|수목\s*정리|가로수|모래살포기|트랙터|경운기|콤바인", base_txt, "overview"),
+        ("steel_structure", r"철골\s*구조물|철구조물|H형강|H빔|트러스|데크플레이트", base_txt, "overview"),
+        ("roof_skylight", r"채광창|선라이트|슬레이트|지붕\s*(?:위|패널|보수|교체|철거|공사)", base_txt, "overview"),
+        ("confined_space", r"정화조|집수정|맨홀|저장탱크|반응조|밀폐공간|질식|산소\s*결핍", base_txt, "overview"),
+        ("hot_work_fire", r"용접|용단|가열로|용해로|화재|폭발|유증기|불티", base_txt, "overview"),
+        ("kitchen_food", r"주방|조리실|육절기|세절기|국솥|튀김기|반죽기", base_txt, "overview"),
+        ("edge_opening", r"환기구.{0,15}(?:덮개|아래)|그레이팅|천장\s*(?:상부|위|석고보드)|옥상.{0,48}(?:추락|떨어|난간)|발코니.{0,20}(?:떨어|추락)|캐노피\s*상부", base_txt, "overview"),
+        ("system_scaffold", r"시스템\s*비계|강관\s*비계|외부\s*비계", aux_txt, "situation_aux"),
+        ("mobile_scaffold", r"이동식\s*비계|말비계", aux_txt, "situation_aux"),
+    ]
+    for target_eg, pat, hay, src_tag in aux_rules:
+        m = re.search(pat, hay)
+        if m:
+            tok = re.sub(r"\s+", " ", m.group(0)).strip()[:24]
+            # Avoid wrongly turning a pure multi-case summary line into one narrow machine
+            if re.search(r"^\s*1\.\s+.+\s+2\.\s+", ov) and target_eg not in ("electrical",):
+                continue
+            return target_eg, f"{src_tag}:{tok}"
+
+    # 4) Residual classification when safely NOT inferrable
+    if re.search(r"^\s*1\.\s+.+\s+2\.\s+", ov):
+        return "general_facility", "VAGUE_RAW_OVERVIEW"
+    if re.search(
+        r"계단|바닥|복도|화장실|침대|연석|주차방지턱|수조|물탱크|배수탱크|저수지|연못|하천|수문|어선|관리선|배를\s*타|안벽|옹벽|방호벽|화단|목재|동력문|셔터문|표지석|탄산가스통|PET병|윤활조|방음벽|번지점프|락카|의자|덕트|리어카|마대자루|현수막|실외기|냉각탑|배관|호스|암석|암반|구덩이|공연장|동바리|벽체|유리|선반",
+        ov,
+    ):
+        return "general_facility", "NON_STANDARD_OBJECT"
+    return "general_facility", "NO_MACHINERY_MENTION"
+
 
 
 # ---------------------------------------------------------------------------
@@ -1283,8 +1653,9 @@ def resolve_trade_group(rec, eq_grp, p1="", p2=""):
 
 def resolve_legal_group(rec, eq_grp, rf_cat):
     """
-    Canonical 24-group Legal SSoT Key matching `public/data/refs_legal.json` keys 1:1
-    (18 existing keys preserved 100% + 6 new dedicated high-precision groups).
+    Canonical Legal SSoT Key matching `public/data/refs_legal.json` keys 1:1.
+    Safely routes optional split groups ONLY when the exact key exists in
+    `_get_active_legal_groups()`; otherwise falls back to existing canonical groups.
     API-First Priority: Primary lethal hazards (electrocution, asphyxiation/toxic gas,
     fire/explosion) always take precedence over secondary process/equipment labels.
     """
@@ -1292,81 +1663,107 @@ def resolve_legal_group(rec, eq_grp, rf_cat):
     wt = rec.get("work_type", "")
     hz = (rec.get("hazard_type") or "").strip()
     full = f"{rec.get('equipment', '')} {rec.get('title', '')} {rec.get('overview_raw', '')}"
+    active_groups = _get_active_legal_groups()
+
+    def _safe_group(preferred, fallback):
+        if active_groups:
+            if preferred in active_groups:
+                return preferred
+            if fallback in active_groups:
+                return fallback
+        return fallback
+
+    def _ensure_active(candidate):
+        if active_groups and candidate not in active_groups:
+            if ind == "건설현장" and "철골·지붕 고소 작업" in active_groups:
+                return "철골·지붕 고소 작업"
+            if ind == "제조업" and "고소작업대·설비 보수" in active_groups:
+                return "고소작업대·설비 보수"
+            if "건물 시설관리·조명 교체" in active_groups:
+                return "건물 시설관리·조명 교체"
+            return next(iter(sorted(active_groups)))
+        return candidate
 
     # Priority 0 (API Lethal Hazards): Electrocution > Asphyxiation > Fire/Explosion
     if rf_cat == "RF_ELECTRIC_ARC_SHOCK" or "감전" in hz:
         if ind == "서비스업" and re.search(r"조명|전등|형광등|시설관리|건물관리", full):
-            return "건물 시설관리·조명 교체"
-        return "전기·활선·설비 작업"
+            return _ensure_active("건물 시설관리·조명 교체")
+        return _ensure_active("전기·활선·설비 작업")
     if rf_cat == "RF_CONFINED_GAS_ASPHYX" or re.search(r"질식|산소\s*결핍", hz):
-        return "화학물질·밀폐탱크 작업" if ind == "제조업" else "밀폐공간·양생 작업"
+        return _ensure_active("화학물질·밀폐탱크 작업" if ind == "제조업" else "밀폐공간·양생 작업")
     if rf_cat == "RF_FIRE_EXPLOSION_VAPOR" or re.search(r"화재|폭발", hz):
         if eq_grp == "electrical":
-            return "전기·활선·설비 작업"
+            return _ensure_active("전기·활선·설비 작업")
         if eq_grp == "kitchen_food":
-            return "주방·조리실 화상/절단 작업"
-        return "화기·용접·폭발 작업"
+            return _ensure_active("주방·조리실 화상/절단 작업")
+        return _ensure_active("화기·용접·폭발 작업")
     if eq_grp == "electrical":
         if ind == "서비스업" and re.search(r"조명|전등|형광등|시설관리|건물관리", full):
-            return "건물 시설관리·조명 교체"
-        return "전기·활선·설비 작업"
+            return _ensure_active("건물 시설관리·조명 교체")
+        return _ensure_active("전기·활선·설비 작업")
 
     # Dedicated high-precision equipment / work-type legal groups
     if eq_grp == "elevator_lift":
-        return "승강기·리프트·주차설비 작업"
+        return _ensure_active("승강기·리프트·주차설비 작업")
     if eq_grp == "forestry_agri" or wt == "임업·벌목·조경·농축산 작업":
-        return "임업·벌목·조경 작업"
+        return _ensure_active("임업·벌목·조경 작업")
     if eq_grp == "overhead_hoist" or wt == "천장크레인·호이스트 양중 작업":
-        return "천장크레인·호이스트 작업"
+        return _ensure_active("천장크레인·호이스트 작업")
     if wt == "철거·해체 작업":
-        return "철거·해체 작업"
+        return _ensure_active("철거·해체 작업")
     if eq_grp == "formwork_shoring" or wt == "거푸집·동바리·철근 콘크리트 작업":
-        return "거푸집·동바리·철근 작업"
+        return _ensure_active("거푸집·동바리·철근 작업")
     if eq_grp == "hot_work_fire" or wt == "화기·용접·가열설비 작업":
-        return "화기·용접·폭발 작업"
+        return _ensure_active("화기·용접·폭발 작업")
 
-    # Existing 18 canonical legal groups
+    # Existing canonical legal groups + safe split candidates
     if eq_grp in ("system_scaffold", "hanging_scaffold"):
-        return "시스템·강관·외부 비계 작업"
+        return _ensure_active("시스템·강관·외부 비계 작업")
     if eq_grp == "mobile_scaffold":
-        return "이동식 비계·사다리 작업"
+        return _ensure_active("이동식 비계·사다리 작업")
     if eq_grp == "ladder":
         if ind == "서비스업" and re.search(r"조명|전등|형광등|led|시설관리|건물관리", full, re.I):
-            return "건물 시설관리·조명 교체"
-        return "이동식 비계·사다리 작업"
+            return _ensure_active("건물 시설관리·조명 교체")
+        return _ensure_active("이동식 비계·사다리 작업")
     if eq_grp == "awp":
-        return "고소작업대·설비 보수"
-    if eq_grp in ("roof_skylight", "steel_structure", "edge_opening"):
-        return "철골·지붕 고소 작업"
+        return _ensure_active("고소작업대·설비 보수")
+    if eq_grp == "roof_skylight":
+        return _ensure_active(_safe_group("지붕·채광창·슬레이트 작업", "철골·지붕 고소 작업"))
+    if eq_grp in ("steel_structure", "edge_opening"):
+        return _ensure_active("철골·지붕 고소 작업")
     if eq_grp == "vehicle_hydraulic_repair":
-        return "차량·기계 정비·유압 작업"
+        return _ensure_active("차량·기계 정비·유압 작업")
     if eq_grp == "crane_rigging":
-        return "타워크레인·양중 작업"
+        return _ensure_active("타워크레인·양중 작업")
     if eq_grp == "forklift":
-        return "물류창고 상하차·지게차 작업" if ind == "서비스업" else "지게차·물류 하역 작업"
+        return _ensure_active("물류창고 상하차·지게차 작업" if ind == "서비스업" else "지게차·물류 하역 작업")
     if eq_grp == "motorcycle_delivery":
-        return "배달·이륜차 운행 작업"
+        return _ensure_active("배달·이륜차 운행 작업")
     if eq_grp == "cargo_vehicle":
-        return "화물차·트레일러·운반차량 작업"
-    if eq_grp in ("excavator", "construction_machinery", "excavation_shoring"):
-        return "굴착·가시설 토목 작업"
+        return _ensure_active("화물차·트레일러·운반차량 작업")
+    if eq_grp in ("excavator", "construction_machinery"):
+        return _ensure_active(_safe_group("굴착기·건설기계 작업", "굴착·가시설 토목 작업"))
+    if eq_grp == "excavation_shoring":
+        return _ensure_active("굴착·가시설 토목 작업")
     if eq_grp == "press_forming":
-        return "프레스·절곡·전단기 작업"
+        return _ensure_active("프레스·절곡·전단기 작업")
     if eq_grp == "waste_crusher":
-        return "폐기물 파쇄·압축기 작업"
-    if eq_grp in ("conveyor_rotary", "mixer_machine_tool"):
-        return "컨베이어·회전체 점검/청소"
+        return _ensure_active("폐기물 파쇄·압축기 작업")
+    if eq_grp == "mixer_machine_tool":
+        return _ensure_active(_safe_group("공작기계·혼합기·절삭 가공 작업", "컨베이어·회전체 점검/청소"))
+    if eq_grp == "conveyor_rotary":
+        return _ensure_active("컨베이어·회전체 점검/청소")
     if eq_grp == "confined_space":
-        return "화학물질·밀폐탱크 작업" if ind == "제조업" else "밀폐공간·양생 작업"
+        return _ensure_active("화학물질·밀폐탱크 작업" if ind == "제조업" else "밀폐공간·양생 작업")
     if eq_grp == "kitchen_food":
-        return "주방·조리실 화상/절단 작업"
+        return _ensure_active("주방·조리실 화상/절단 작업")
 
     # Clean fallback by industry
     if ind == "건설현장":
-        return "철골·지붕 고소 작업"
+        return _ensure_active("철골·지붕 고소 작업")
     if ind == "제조업":
-        return "고소작업대·설비 보수"
-    return "건물 시설관리·조명 교체"
+        return _ensure_active("고소작업대·설비 보수")
+    return _ensure_active("건물 시설관리·조명 교체")
 
 
 # ---------------------------------------------------------------------------
@@ -1487,6 +1884,8 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
     """
     sif_by_ind_rf = defaultdict(list)
     industry_moved = 0
+    aux_upgraded_from_gf = 0
+    aux_vague_evidence_tagged = 0
 
     for rec in records:
         st = rec.get("source_type", "CASE")
@@ -1521,6 +1920,30 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
             rec["equipment"] = eq
 
         eq_grp = resolve_equip_group(new_ind, orig_wt, eq, ti, ov, hz, hw, orig_pr)
+
+        # Clear stale auxiliary metadata before fresh evaluation (idempotent)
+        rec.pop("eq_inferred_from", None)
+        rec.pop("eq_inferred_evidence", None)
+        rec.pop("eq_residual_reason", None)
+
+        raw_eq_stripped = eq.strip()
+        is_vague_raw_eq = raw_eq_stripped in ("분류 불가", "분류불능", "기타")
+        if eq_grp == "general_facility" or is_vague_raw_eq:
+            aux_eq, aux_info = infer_auxiliary_equip_group(rec, eq_grp)
+            if eq_grp == "general_facility":
+                if aux_eq and aux_eq != "general_facility":
+                    eq_grp = aux_eq
+                    rec["eq_inferred_from"] = "overview_situation_aux"
+                    rec["eq_inferred_evidence"] = aux_info
+                    aux_upgraded_from_gf += 1
+                else:
+                    rec["eq_residual_reason"] = aux_info
+            elif aux_eq and aux_eq != "general_facility":
+                # Keep primary eq_grp intact while recording traceable auxiliary evidence
+                rec["eq_inferred_from"] = "overview_situation_aux"
+                rec["eq_inferred_evidence"] = aux_info
+                aux_vague_evidence_tagged += 1
+
         rf_cat = resolve_risk_factor(hz, eq_grp, ti, ov, hf, eq)
         new_wt = resolve_work_type_granular(new_ind, eq_grp, rf_cat, rec)
 
@@ -1530,6 +1953,9 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
             rec["process"] = f"{new_ind} · {new_wt}"
 
         sp, p1, p2, p3 = resolve_sub_process(rec, eq_grp, rf_cat)
+        sp = (sp or "").strip()
+        if not sp:
+            sp = new_wt or EQUIP_GROUP_LABEL.get(eq_grp, "일반·부대 작업")
         tg = resolve_trade_group(rec, eq_grp, p1, p2)
         lg = resolve_legal_group(rec, eq_grp, rf_cat)
 
@@ -1544,6 +1970,10 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
             rec["p2"] = p2
         if p3:
             rec["p3"] = p3
+
+        if new_ind in ("제조업", "서비스업") and not rec.get("sub_process"):
+            _, _, sp_std = match_official_mfg_svc_process(rec, eq_grp, rf_cat)
+            rec["sub_process"] = sp_std
 
         if st == "SIF":
             rec["measure_source"] = "kosha_sif_official"
@@ -1750,6 +2180,8 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
             "construction_official_sub_pct": round((con_sub_aligned / con_total * 100), 1) if con_total else 0.0,
         },
         "industry_reclassified": industry_moved,
+        "aux_upgraded_from_general_facility": aux_upgraded_from_gf,
+        "aux_vague_evidence_tagged": aux_vague_evidence_tagged,
         "sif_indexed": sum(len(v) for v in sif_by_ind_rf.values()),
         "fatality_total": fat_total,
         "fatality_sif_matched": fat_matched,
@@ -1775,19 +2207,74 @@ def build_taxonomy_index_payload(records, updated_at, match_stats, shard_stats):
     ms_counts = Counter()
     source_counts = Counter()
 
+    # Auxiliary equipment inference telemetry
+    aux_upgraded_total = 0
+    aux_upgraded_vague = 0
+    aux_residual_reasons = Counter()
+    aux_vague_total = 0
+    aux_vague_resolved = 0
+    aux_vague_residual_gf = 0
+
+    # Standard 3-tier process tree: ind -> wt -> trade -> sub_process -> (count, official_source)
+    std_wt_totals = defaultdict(Counter)
+    std_wt_trades = defaultdict(lambda: defaultdict(lambda: defaultdict(lambda: {"count": 0, "official_ref": "", "subs": Counter(), "sub_sources": {}})))
+
     for r in records:
         ind = r.get("industry", "건설현장")
         wt = r.get("work_type", "")
-        sp = r.get("sub_process", wt)
+        sp = (r.get("sub_process") or "").strip() or wt
         tg = r.get("trade_grp", "")
+        eg = r.get("eq_grp", "general_facility")
+        rf = r.get("rf_cat", "RF_DROWNING_OTHER")
+
         by_ind_wt_sp[ind][wt][sp] += 1
         if tg:
             by_ind_tg[ind][tg] += 1
-        eq_counts[r.get("eq_grp", "general_facility")] += 1
-        rf_counts[r.get("rf_cat", "RF_DROWNING_OTHER")] += 1
+        eq_counts[eg] += 1
+        rf_counts[rf] += 1
         lg_counts[r.get("legal_grp", "")] += 1
         ms_counts[r.get("measure_source", "equip_standard")] += 1
         source_counts[r.get("source_type", "CASE")] += 1
+
+        # Auxiliary equipment inference summary
+        raw_eq_s = ((r.get("sif_meta") or {}).get("orgtNm") or r.get("equipment") or "").strip()
+        is_vague = raw_eq_s in ("분류 불가", "분류불능", "기타")
+        if r.get("eq_inferred_from") == "overview_situation_aux":
+            aux_upgraded_total += 1
+            if is_vague:
+                aux_upgraded_vague += 1
+        if eg == "general_facility":
+            rr = r.get("eq_residual_reason") or "NO_MACHINERY_MENTION"
+            aux_residual_reasons[rr] += 1
+        if is_vague:
+            aux_vague_total += 1
+            if eg != "general_facility":
+                aux_vague_resolved += 1
+            else:
+                aux_vague_residual_gf += 1
+
+        # Standard process tree (all 3 industries)
+        std_wt_totals[ind][wt] += 1
+        if ind == "건설현장":
+            tr_off, sb_off = match_official_construction_process(r, eg)
+            trade_name = tr_off or tg or "일반·가설·기타 건설공사"
+            sub_name = sp or sb_off or wt
+            official_ref = f"construction_processes:{tr_off}" if tr_off else f"taxonomy_canonical:{trade_name}"
+            official_source = "construction_processes" if (tr_off or sb_off) else "taxonomy_canonical"
+        else:
+            p1_std, p2_std, sp_std, src_lbl = _match_official_mfg_svc_process_with_source(r, eg, rf)
+            trade_name = p2_std or tg or p1_std
+            sub_name = sp or sp_std or wt
+            official_ref = f"industry_codes:{p1_std}>{p2_std}" if "industry_codes" in src_lbl else f"{src_lbl}:{trade_name}"
+            official_source = src_lbl
+
+        slot = std_wt_trades[ind][wt][trade_name]
+        slot["count"] += 1
+        if not slot["official_ref"]:
+            slot["official_ref"] = official_ref
+        slot["subs"][sub_name] += 1
+        if sub_name not in slot["sub_sources"]:
+            slot["sub_sources"][sub_name] = official_source
 
     process_tree = {}
     for ind, wt_map in by_ind_wt_sp.items():
@@ -1801,9 +2288,55 @@ def build_taxonomy_index_payload(records, updated_at, match_stats, shard_stats):
                 ],
             }
 
+    standard_process_tree = {}
+    for ind in ("건설현장", "제조업", "서비스업"):
+        if ind not in std_wt_totals:
+            continue
+        standard_process_tree[ind] = {}
+        for wt, wt_total in std_wt_totals[ind].most_common():
+            trade_entries = []
+            for t_name, slot in sorted(std_wt_trades[ind][wt].items(), key=lambda kv: -kv[1]["count"]):
+                sub_entries = [
+                    {
+                        "name": s_name,
+                        "count": s_cnt,
+                        "official_source": slot["sub_sources"].get(s_name, "taxonomy_canonical"),
+                    }
+                    for s_name, s_cnt in slot["subs"].most_common()
+                ]
+                trade_entries.append({
+                    "name": t_name,
+                    "count": slot["count"],
+                    "official_ref": slot["official_ref"],
+                    "sub_processes": sub_entries,
+                })
+            standard_process_tree[ind][wt] = {
+                "total": wt_total,
+                "trades": trade_entries,
+            }
+
     trade_groups = {
         ind: [{"name": name, "count": cnt} for name, cnt in cnts.most_common()]
         for ind, cnts in by_ind_tg.items()
+    }
+
+    ms_dict = match_stats or {}
+    aux_equipment_inference = {
+        "upgraded_count": aux_upgraded_total,
+        "upgraded_from_general_facility": ms_dict.get("aux_upgraded_from_general_facility", aux_upgraded_total),
+        "vague_evidence_tagged": ms_dict.get("aux_vague_evidence_tagged", 0),
+        "upgraded_from_vague_equipment": aux_upgraded_vague,
+        "residual_general_facility_count": eq_counts.get("general_facility", 0),
+        "residual_reasons": {
+            "NO_MACHINERY_MENTION": aux_residual_reasons.get("NO_MACHINERY_MENTION", 0),
+            "VAGUE_RAW_OVERVIEW": aux_residual_reasons.get("VAGUE_RAW_OVERVIEW", 0),
+            "NON_STANDARD_OBJECT": aux_residual_reasons.get("NON_STANDARD_OBJECT", 0),
+        },
+        "vague_equipment_summary": {
+            "total": aux_vague_total,
+            "inferred_success": aux_vague_resolved,
+            "residual_general_facility": aux_vague_residual_gf,
+        },
     }
 
     return {
@@ -1815,6 +2348,7 @@ def build_taxonomy_index_payload(records, updated_at, match_stats, shard_stats):
             "by_measure_source": dict(ms_counts),
         },
         "sif_fatality_matching": match_stats,
+        "aux_equipment_inference": aux_equipment_inference,
         "equipment_groups": [
             {"id": gid, "label": glabel, "count": eq_counts.get(gid, 0)}
             for gid, glabel in EQUIP_GROUP_DEFS
@@ -1830,5 +2364,6 @@ def build_taxonomy_index_payload(records, updated_at, match_stats, shard_stats):
             if k
         ],
         "process_tree": process_tree,
+        "standard_process_tree": standard_process_tree,
         "shards": shard_stats,
     }
