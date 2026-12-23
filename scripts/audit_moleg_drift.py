@@ -6,8 +6,9 @@ Detects numeric & mandatory-obligation conflicts (regulatory drift) between auth
 산업안전보건기준에 관한 규칙 statutory text (`public/data/refs_legal.json` `laws_by_id`, or live
 국가법령정보센터 `eflaw` API with `--live` + `LAW_OC`) and three downstream safety content targets:
   1. `src/engine/generator.ts` (`EQUIPMENT_PRIORITY_GUIDES` preventive_measures / tbm / ox / slogan)
-  2. `public/data/refs_legal.json` (`guides_by_no`, `notices_by_id`)
-  3. `public/data/db_*.json` (`m_dict` preventive measure texts)
+  2. `src/data/compositeHazardMatrix.ts` (`right`, `note`, `question`, `answers`, `tbm_supplement`, excluding `wrong:`)
+  3. `public/data/refs_legal.json` (`guides_by_no`, `notices_by_id`)
+  4. `public/data/db_*.json` (`m_dict` preventive measure texts)
 
 Security:
   - Never prints, logs, or writes raw values of `LAW_OC`, `DATA_GO_KR_API_KEY`, `KOSHA_API_KEY`, etc.
@@ -455,6 +456,123 @@ def extract_generator_guides(generator_path: str) -> List[Dict[str, str]]:
     return entries
 
 
+def extract_composite_matrix_entries(matrix_path: str) -> List[Dict[str, str]]:
+    """
+    Extracts non-wrong text segments from `src/data/compositeHazardMatrix.ts`:
+      - `right`, `note`, `question`, `answers`, `tbm_supplement`
+      - (Also handles `RF_DYNAMIC_OVERLAYS` entries if they use those fields,
+        while strictly excluding `wrong:` deliberate negative O·X examples.)
+    """
+    with open(matrix_path, "r", encoding="utf-8") as f:
+        lines = f.readlines()
+
+    entries: List[Dict[str, str]] = []
+    in_block = False
+    brace_depth = 0
+    current_block = ""
+    current_key = "unknown"
+    in_array_field: Optional[str] = None
+    array_bracket_depth = 0
+
+    block_start_re = re.compile(
+        r"export\s+const\s+(RF_DYNAMIC_OVERLAYS|COMPOSITE_HAZARD_PROFILES)\b"
+    )
+    overlay_key_re = re.compile(r"^\s*(RF_[A-Z0-9_]+)\s*:\s*\{")
+    profile_key_re = re.compile(r"^\s*['\"]([^'\"]+::[^'\"]+)['\"]\s*:\s*\{")
+    single_field_re = re.compile(r"^\s*(right|note|question)\s*:\s*(.+)")
+    array_field_re = re.compile(r"^\s*(answers|tbm_supplement)\s*:\s*\[(.*)")
+    str_literal_re = re.compile(r"['\"]((?:\\.|[^'\"\\]){2,})['\"]")
+
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if not in_block:
+            m_blk = block_start_re.search(line)
+            if m_blk and "{" in line:
+                # Find the opening brace of the object initializer (after `=`)
+                eq_pos = line.find("=")
+                if eq_pos != -1 and "{" in line[eq_pos:]:
+                    in_block = True
+                    current_block = m_blk.group(1)
+                    current_key = current_block
+                    brace_depth = line[eq_pos:].count("{") - line[eq_pos:].count("}")
+                    in_array_field = None
+                    array_bracket_depth = 0
+            continue
+
+        # Update brace depth before skipping comments? Only count non-comment lines safely
+        if stripped.startswith("//") or stripped.startswith("/*") or stripped.startswith("*"):
+            continue
+
+        # Track closing of the exported object block
+        next_brace_depth = brace_depth + line.count("{") - line.count("}")
+
+        # Inside an object entry at depth 1 (opening new entry -> depth becomes 2)
+        if brace_depth == 1:
+            m_prof = profile_key_re.match(line)
+            m_ov = overlay_key_re.match(line)
+            if m_prof:
+                current_key = m_prof.group(1)
+            elif m_ov:
+                current_key = m_ov.group(1)
+
+        # Deliberately skip negative `wrong:` O·X examples
+        if not stripped.startswith("wrong:"):
+            if in_array_field:
+                for m_str in str_literal_re.finditer(line):
+                    txt = m_str.group(1).strip()
+                    if txt:
+                        entries.append({
+                            "target": "compositeHazardMatrix.ts",
+                            "item_id": f"{current_block}.{current_key}.{in_array_field}",
+                            "line": str(i + 1),
+                            "text": txt,
+                        })
+                array_bracket_depth += line.count("[") - line.count("]")
+                if array_bracket_depth <= 0:
+                    in_array_field = None
+                    array_bracket_depth = 0
+            else:
+                m_single = single_field_re.match(line)
+                if m_single:
+                    field_name = m_single.group(1)
+                    rest = m_single.group(2)
+                    for m_str in str_literal_re.finditer(rest):
+                        txt = m_str.group(1).strip()
+                        if txt:
+                            entries.append({
+                                "target": "compositeHazardMatrix.ts",
+                                "item_id": f"{current_block}.{current_key}.{field_name}",
+                                "line": str(i + 1),
+                                "text": txt,
+                            })
+                else:
+                    m_arr = array_field_re.match(line)
+                    if m_arr:
+                        field_name = m_arr.group(1)
+                        rest = m_arr.group(2)
+                        for m_str in str_literal_re.finditer(rest):
+                            txt = m_str.group(1).strip()
+                            if txt:
+                                entries.append({
+                                    "target": "compositeHazardMatrix.ts",
+                                    "item_id": f"{current_block}.{current_key}.{field_name}",
+                                    "line": str(i + 1),
+                                    "text": txt,
+                                })
+                        depth_delta = 1 + rest.count("[") - rest.count("]")
+                        if depth_delta > 0:
+                            in_array_field = field_name
+                            array_bracket_depth = depth_delta
+
+        brace_depth = next_brace_depth
+        if brace_depth <= 0:
+            in_block = False
+            in_array_field = None
+            array_bracket_depth = 0
+
+    return entries
+
+
 def extract_refs_entries(refs_data: Dict[str, Any]) -> List[Dict[str, str]]:
     entries: List[Dict[str, str]] = []
     for gno, g in (refs_data.get("guides_by_no") or {}).items():
@@ -811,7 +929,7 @@ def render_markdown_report(report: Dict[str, Any]) -> str:
         "",
         f"- **실행 시각:** {report['generated_at']}",
         f"- **모드:** `{report['mode']}`",
-        f"- **스캔 대상 건수:** {report['scanned_entries']:,}건 (generator={report['target_counts']['generator']}, refs_legal={report['target_counts']['refs_legal']}, db_mdict={report['target_counts']['db_mdict']})",
+        f"- **스캔 대상 건수:** {report['scanned_entries']:,}건 (generator={report['target_counts']['generator']}, composite_matrix={report['target_counts'].get('composite_matrix', 0)}, refs_legal={report['target_counts']['refs_legal']}, db_mdict={report['target_counts']['db_mdict']})",
         f"- **탐지된 드리프트(상충):** **{report['drift_count']}건**",
     ]
     if report.get("moleg_meta"):
@@ -871,6 +989,7 @@ def run_audit(
     data_dir = os.path.join(repo_root, "public", "data")
     refs_path = os.path.join(data_dir, "refs_legal.json")
     generator_path = os.path.join(repo_root, "src", "engine", "generator.ts")
+    composite_path = os.path.join(repo_root, "src", "data", "compositeHazardMatrix.ts")
 
     if not os.path.exists(refs_path):
         print(f"ERROR: 법령 참조 파일을 찾을 수 없습니다: {refs_path}", file=sys.stderr)
@@ -912,9 +1031,10 @@ def run_audit(
     thresholds = _extract_thresholds_from_laws(laws_for_audit)
 
     gen_entries = extract_generator_guides(generator_path) if os.path.exists(generator_path) else []
+    composite_entries = extract_composite_matrix_entries(composite_path) if os.path.exists(composite_path) else []
     refs_entries = extract_refs_entries(refs_data)
     db_entries = extract_db_mdict_entries(data_dir)
-    all_entries = gen_entries + refs_entries + db_entries
+    all_entries = gen_entries + composite_entries + refs_entries + db_entries
 
     findings, rule_hits = audit_entries_against_thresholds(all_entries, thresholds)
 
@@ -928,6 +1048,7 @@ def run_audit(
         "fixture_changes": fixture_changes,
         "target_counts": {
             "generator": len(gen_entries),
+            "composite_matrix": len(composite_entries),
             "refs_legal": len(refs_entries),
             "db_mdict": len(db_entries),
         },
@@ -953,8 +1074,9 @@ def run_audit(
         required_fixture_rules = {"DRIFT-R42-LADDER", "DRIFT-R13-GUARDRAIL", "DRIFT-R619-2-CONFINED"}
         missing_rules = sorted(required_fixture_rules - detected_rules)
         print(
-            f"[TEST-FIXTURE] 가상 개정={len(fixture_changes)}건 | 탐지 드리프트={len(findings)}건 | "
-            f"탐지 규칙={sorted(detected_rules)} | 누락 규칙={missing_rules}"
+            f"[TEST-FIXTURE] 가상 개정={len(fixture_changes)}건 | 스캔={len(all_entries):,}건 "
+            f"(generator={len(gen_entries)}, composite_matrix={len(composite_entries)}, refs={len(refs_entries)}, m_dict={len(db_entries)}) | "
+            f"탐지 드리프트={len(findings)}건 | 탐지 규칙={sorted(detected_rules)} | 누락 규칙={missing_rules}"
         )
         for ch in fixture_changes:
             print(f"  * {ch}")
@@ -977,7 +1099,7 @@ def run_audit(
 
     print(
         f"[MOLEG DRIFT AUDIT] mode={mode} | scanned={len(all_entries):,} "
-        f"(generator={len(gen_entries)}, refs={len(refs_entries)}, m_dict={len(db_entries)}) | "
+        f"(generator={len(gen_entries)}, composite_matrix={len(composite_entries)}, refs={len(refs_entries)}, m_dict={len(db_entries)}) | "
         f"rules={len(rule_hits)} | drift_count={len(findings)}"
     )
     if live_law_diffs:

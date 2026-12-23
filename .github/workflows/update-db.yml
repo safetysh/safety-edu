@@ -16,6 +16,8 @@ jobs:
   update-db:
     permissions:
       contents: write
+      issues: write
+      pull-requests: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -36,32 +38,149 @@ jobs:
           LAW_OC: ${{ secrets.LAW_OC }}
         run: python scripts/update_kosha_db.py
 
-      - name: Audit MOLEG Current Laws (when LAW_OC is configured)
+      - name: Audit/Sync MOLEG Laws & Run Statutory Drift Audit
+        id: moleg_drift
         env:
           LAW_OC: ${{ secrets.LAW_OC }}
         run: |
+          set +e
           if [ -n "$LAW_OC" ]; then
-            python scripts/update_kosha_db.py --audit-moleg-laws
+            python scripts/update_kosha_db.py --audit-moleg-laws | tee /tmp/moleg_audit.log
+            AUDIT_EC=${PIPESTATUS[0]}
+            if [ "$AUDIT_EC" -eq 0 ] && grep -Eq '변경=[1-9][0-9]*조' /tmp/moleg_audit.log; then
+              echo "MOLEG law amendment detected — running --sync-moleg-laws."
+              python scripts/update_kosha_db.py --sync-moleg-laws
+            fi
+            python scripts/audit_moleg_drift.py --live --strict \
+              --report-json /tmp/moleg_drift.json \
+              --report-md /tmp/moleg_drift.md
+            DRIFT_EC=$?
           else
-            echo "LAW_OC not configured — skipping live MOLEG eflaw diff check."
+            echo "LAW_OC not configured — running offline MOLEG drift audit."
+            python scripts/audit_moleg_drift.py --strict \
+              --report-json /tmp/moleg_drift.json \
+              --report-md /tmp/moleg_drift.md
+            DRIFT_EC=$?
           fi
+          echo "exit_code=${DRIFT_EC}" >> "$GITHUB_OUTPUT"
+          exit 0
 
       - name: Learn All 9 APIs Vocabulary & Strict Fail-Closed Alignment Audit
         run: python scripts/learn_from_kosha_api.py --strict-audit
 
+      - name: Front-to-Back Coherence Audit (Strict Gate)
+        id: coherence
+        run: |
+          set +e
+          python scripts/audit_coherence.py --strict \
+            --report-json /tmp/coherence.json \
+            --report-md /tmp/coherence.md
+          COH_EC=$?
+          echo "exit_code=${COH_EC}" >> "$GITHUB_OUTPUT"
+          exit 0
+
       - name: Verify DB Integrity Gate
         run: python scripts/verify_db_integrity.py --compare-git-ref HEAD
 
-      - name: Commit updated DB shards
+      - name: Generate Weekly Auto-Learning Feedback Report
+        id: feedback
+        if: always()
+        run: |
+          python scripts/ci_feedback_report.py \
+            --coherence-json /tmp/coherence.json \
+            --drift-json /tmp/moleg_drift.json \
+            --out-json /tmp/feedback.json \
+            --out-md /tmp/feedback.md \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Upload Feedback & Audit Reports Artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: weekly-feedback-reports-${{ github.run_number }}
+          path: |
+            /tmp/feedback.json
+            /tmp/feedback.md
+            /tmp/coherence.json
+            /tmp/coherence.md
+            /tmp/moleg_drift.json
+            /tmp/moleg_drift.md
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upsert Cumulative Weekly Feedback GitHub Issue
+        if: always() && steps.feedback.outputs.triggered == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ISSUE_TITLE="[주간 자동학습 피드백] 미매핑 용어·텍스트 드리프트·규정 정합성 리포트"
+          ISSUE_LABEL="auto-learning-feedback"
+          gh label create "$ISSUE_LABEL" --color "FBCA04" --description "주간 자동학습 피드백 임계치 초과 리포트" 2>/dev/null || true
+          ISSUE_NUM=$(gh issue list --state open --label "$ISSUE_LABEL" --limit 50 --json number,title --jq ".[] | select(.title == \"$ISSUE_TITLE\") | .number" | head -n 1)
+          if [ -n "$ISSUE_NUM" ]; then
+            gh issue edit "$ISSUE_NUM" --body-file /tmp/feedback.md
+            echo "Updated cumulative feedback issue #${ISSUE_NUM}."
+          else
+            gh issue create --title "$ISSUE_TITLE" --label "$ISSUE_LABEL" --body-file /tmp/feedback.md
+            echo "Created cumulative feedback issue."
+          fi
+
+      - name: Commit updated DB shards or open Draft PR when feedback triggered
         continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TRIGGERED: ${{ steps.feedback.outputs.triggered }}
+          DRIFT_EC: ${{ steps.moleg_drift.outputs.exit_code }}
+          COHERENCE_EC: ${{ steps.coherence.outputs.exit_code }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -A public/data/
-          if ! git diff --staged --quiet; then
-            git commit -m "chore: 공단 통합 재해·SIF·사망속보 DB 자동 업데이트"
-            git pull --rebase
-            git push
+          REVIEW_CHANGES=$(git status --porcelain -- public/data/kosha_ref/learned_taxonomy.json public/data/refs_legal.json)
+          if [ "$TRIGGERED" = "true" ] && [ -n "$REVIEW_CHANGES" ]; then
+            PR_BRANCH="auto/weekly-taxonomy-feedback"
+            PR_TITLE="chore(auto-feedback): 주간 자동학습 임계치 초과 변경분 검토 요청"
+            git checkout -B "$PR_BRANCH"
+            git add -A public/data/
+            if ! git diff --staged --quiet; then
+              git commit -m "chore: 주간 자동학습 피드백 임계치 초과 변경분 (Draft 검토 대기)"
+              git fetch origin "$PR_BRANCH" 2>/dev/null || true
+              git push --force-with-lease origin "$PR_BRANCH"
+              PR_NUM=$(gh pr list --state open --head "$PR_BRANCH" --json number --jq '.[0].number // empty')
+              if [ -n "$PR_NUM" ]; then
+                gh pr edit "$PR_NUM" --body-file /tmp/feedback.md
+                echo "Updated Draft PR #${PR_NUM}."
+              else
+                gh pr create --draft --base main --head "$PR_BRANCH" --title "$PR_TITLE" --body-file /tmp/feedback.md
+                echo "Created Draft PR on ${PR_BRANCH}."
+              fi
+            fi
+          elif [ "${DRIFT_EC:-1}" = "0" ] && [ "${COHERENCE_EC:-1}" = "0" ]; then
+            git add -A public/data/
+            if ! git diff --staged --quiet; then
+              git commit -m "chore: 공단 통합 재해·SIF·사망속보 DB 자동 업데이트"
+              git pull --rebase
+              git push
+            fi
+          else
+            echo "Skipping direct push to main because audit gate failed (drift=${DRIFT_EC:-1}, coherence=${COHERENCE_EC:-1})."
+          fi
+
+      - name: Final Fail-Closed Audit Gate
+        if: always()
+        env:
+          DRIFT_EC: ${{ steps.moleg_drift.outputs.exit_code }}
+          COHERENCE_EC: ${{ steps.coherence.outputs.exit_code }}
+        run: |
+          echo "drift_exit_code=${DRIFT_EC:-1}, coherence_exit_code=${COHERENCE_EC:-1}"
+          if [ "${DRIFT_EC:-1}" != "0" ]; then
+            echo "::error::MOLEG statutory drift audit failed (exit_code=${DRIFT_EC:-1})."
+            exit 1
+          fi
+          if [ "${COHERENCE_EC:-1}" != "0" ]; then
+            echo "::error::Front-to-Back coherence audit failed (exit_code=${COHERENCE_EC:-1})."
+            exit 1
           fi
 
   deploy:

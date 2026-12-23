@@ -5,6 +5,8 @@ import { REPO_ROOT, runProductionBuild, startPreviewServer } from './lib/server.
 import { AuditContext, runScenario } from './lib/monitors.mjs';
 import { writeAuditReports } from './lib/report.mjs';
 import { DAILY_SCENARIOS } from './scenarios/index.mjs';
+import { scenario01InitialLoad } from './scenarios/01-initial-load.mjs';
+import { scenario12StratifiedRegression } from './scenarios/12-stratified-regression.mjs';
 import { runDeepAudit } from './deep/deep-audit.mjs';
 
 function parseArgs(argv) {
@@ -12,8 +14,33 @@ function parseArgs(argv) {
   for (const arg of argv.slice(2)) {
     if (arg === '--mode=deep' || arg === 'deep') mode = 'deep';
     if (arg === '--mode=daily' || arg === 'daily') mode = 'daily';
+    if (arg === '--mode=stratified' || arg === 'stratified') mode = 'stratified';
   }
   return { mode };
+}
+
+function resolveChromiumExecutablePath() {
+  try {
+    const defaultPath = chromium.executablePath();
+    if (defaultPath && fs.existsSync(defaultPath)) {
+      return undefined;
+    }
+  } catch {
+    // Ignore and fall back to system Chromium/Chrome candidates
+  }
+  const candidates = [
+    process.env.PLAYWRIGHT_CHROME_PATH,
+    '/usr/bin/google-chrome',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ].filter(Boolean);
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      console.log(`[E2E] Playwright bundled Chromium not found — using fallback: ${candidate}`);
+      return candidate;
+    }
+  }
+  return undefined;
 }
 
 async function main() {
@@ -41,7 +68,9 @@ async function main() {
       reportDir,
     });
 
+    const executablePath = resolveChromiumExecutablePath();
     browser = await chromium.launch({
+      ...(executablePath ? { executablePath } : {}),
       headless: !headed,
       slowMo: headed ? 400 : 0,
       args: ['--no-sandbox', '--disable-dev-shm-usage'],
@@ -58,7 +87,12 @@ async function main() {
     const detachMonitors = ctx.attachPageMonitors(page);
 
     try {
-      for (const scenario of DAILY_SCENARIOS) {
+      const scenariosToRun =
+        mode === 'stratified'
+          ? [scenario01InitialLoad, scenario12StratifiedRegression]
+          : DAILY_SCENARIOS;
+
+      for (const scenario of scenariosToRun) {
         await runScenario(ctx, page, scenario);
       }
 
