@@ -57,6 +57,7 @@ import {
   countActiveTaxonomyFilters,
   countPrecisionSubFilters,
   getEquipGroupLabel,
+  getIndustryProcessAxisLabels,
   getRiskFactorLabel,
   hasActiveTaxonomyFilter,
   matchesTaxonomyFilter,
@@ -289,8 +290,13 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
   );
 
   const basicFacets = useMemo(
-    () => computeTaxonomyFacets(basicScopedCases, taxonomyFilter, 30),
+    () => computeTaxonomyFacets(basicScopedCases, taxonomyFilter),
     [basicScopedCases, taxonomyFilter]
+  );
+
+  const basicAxisLabels = useMemo(
+    () => getIndustryProcessAxisLabels(industry),
+    [industry]
   );
 
   const basicTaxActiveCount = countPrecisionSubFilters(taxonomyFilter);
@@ -383,9 +389,17 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
   const searchFacets = useMemo(
     () =>
       activeTab === 'search'
-        ? computeTaxonomyFacets(searchFacetBaseCases, effectiveSearchTaxFilter, 35)
+        ? computeTaxonomyFacets(searchFacetBaseCases, effectiveSearchTaxFilter)
         : { equipGroups: [], tradeGroups: [], riskFactors: [], subProcesses: [], matchedCount: 0 },
     [activeTab, searchFacetBaseCases, effectiveSearchTaxFilter]
+  );
+
+  const searchAxisLabels = useMemo(
+    () =>
+      getIndustryProcessAxisLabels(
+        searchIndustryFilter === 'ALL' ? undefined : searchIndustryFilter
+      ),
+    [searchIndustryFilter]
   );
 
   const searchPrecisionActiveCount =
@@ -1355,7 +1369,9 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                       >
                         <span className="inline-flex items-center gap-1.5 min-w-0 text-[12.5px] font-bold text-slate-800">
                           <Filter className="w-3.5 h-3.5 text-orange-700 shrink-0" />
-                          <span className="truncate">정밀 필터 (공종·세부공정·위험요인)</span>
+                          <span className="truncate">
+                            정밀 필터 ({basicAxisLabels.tradeLabel}·{basicAxisLabels.subProcessLabel}·위험요인)
+                          </span>
                         </span>
                         <span className="inline-flex items-center gap-1.5 shrink-0">
                           {basicTaxActiveCount > 0 ? (
@@ -1379,8 +1395,12 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                         <div className="px-3 py-2 flex items-start justify-between gap-2 border-t border-slate-200/80 bg-orange-50/40">
                           <p className="text-[12px] font-semibold text-slate-800 leading-snug keep-all min-w-0">
                             {[
-                              taxonomyFilter.tradeGroup ? `공종: ${taxonomyFilter.tradeGroup}` : '',
-                              taxonomyFilter.subProcess ? `세부공정: ${taxonomyFilter.subProcess}` : '',
+                              taxonomyFilter.tradeGroup
+                                ? `${basicAxisLabels.tradeLabel}: ${taxonomyFilter.tradeGroup}`
+                                : '',
+                              taxonomyFilter.subProcess
+                                ? `${basicAxisLabels.subProcessLabel}: ${taxonomyFilter.subProcess}`
+                                : '',
                               taxonomyFilter.riskFactorCode
                                 ? `위험요인: ${getRiskFactorLabel(taxonomyFilter.riskFactorCode)}`
                                 : '',
@@ -1410,7 +1430,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                         >
                           <div className="space-y-1">
                             <label htmlFor="tax-trade-select" className="block text-[12px] font-bold text-slate-700">
-                              공종 (대분류)
+                              {basicAxisLabels.tradeLabel} (대분류)
                             </label>
                             <div className="relative">
                               <select
@@ -1426,7 +1446,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                                 }
                                 className="w-full min-h-[42px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-2 pr-8 text-base lg:text-[12.5px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                               >
-                                <option value="">전체 공종</option>
+                                <option value="">전체 {basicAxisLabels.tradeLabel}</option>
                                 {basicFacets.tradeGroups.map((opt) => (
                                   <option key={opt.value} value={opt.value}>
                                     {opt.label} ({opt.count.toLocaleString('ko-KR')}건)
@@ -1439,7 +1459,9 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
 
                           <div className="space-y-1">
                             <label htmlFor="tax-subproc-select" className="block text-[12px] font-bold text-slate-700">
-                              세부공정 · 단위작업
+                              {basicAxisLabels.subProcessLabel === '세부공정'
+                                ? '세부공정 · 단위작업'
+                                : basicAxisLabels.subProcessLabel}
                             </label>
                             <div className="relative">
                               <select
@@ -1455,7 +1477,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                                 }
                                 className="w-full min-h-[42px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-2 pr-8 text-base lg:text-[12.5px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                               >
-                                <option value="">전체 세부공정</option>
+                                <option value="">전체 {basicAxisLabels.subProcessLabel}</option>
                                 {basicFacets.subProcesses.map((opt) => (
                                   <option key={opt.value} value={opt.value}>
                                     {opt.label} ({opt.count.toLocaleString('ko-KR')}건)
@@ -1936,7 +1958,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                             }}
                             className="w-full min-h-[38px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                           >
-                            <option value="">공종 (대분류): 전체</option>
+                            <option value="">{searchAxisLabels.tradeLabel} (대분류): 전체</option>
                             {searchFacets.tradeGroups.map((opt) => (
                               <option key={opt.value} value={opt.value}>
                                 {opt.label} ({opt.count.toLocaleString('ko-KR')}건)
@@ -1962,7 +1984,11 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                             }}
                             className="w-full min-h-[38px] lg:min-h-0 appearance-none rounded-md border border-slate-300 bg-white px-2.5 py-1.5 pr-8 text-base lg:text-[11px] font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900 cursor-pointer"
                           >
-                            <option value="">세부공정 · 단위작업: 전체</option>
+                            <option value="">
+                              {searchAxisLabels.subProcessLabel === '세부공정'
+                                ? '세부공정 · 단위작업'
+                                : searchAxisLabels.subProcessLabel}: 전체
+                            </option>
                             {searchFacets.subProcesses.map((opt) => (
                               <option key={opt.value} value={opt.value}>
                                 {opt.label} ({opt.count.toLocaleString('ko-KR')}건)

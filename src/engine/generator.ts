@@ -23,6 +23,7 @@ import {
   hasActiveTaxonomyFilter,
   matchesTaxonomyFilter,
 } from '../data/taxonomyDict';
+import { resolveCompositeHazardContent } from '../data/compositeHazardMatrix';
 import {
   cleanFactualDisplayText,
   isStandardModelCase,
@@ -3386,24 +3387,24 @@ export function parseCasesData(
       { ...timeline[3], detail: cleanFactualDisplayText(timeline[3].detail) || timeline[3].detail },
     ];
 
-    const ox_comparison: [OXComparisonPair, OXComparisonPair] =
-      Array.isArray(entry.ox_comparison) && entry.ox_comparison.length > 0
-        ? [
-            normalizeOxPair(entry.ox_comparison[0]),
-            normalizeOxPair(entry.ox_comparison[1] ?? entry.ox_comparison[0]),
-          ]
-        : eqPriorityGuide
-          ? eqPriorityGuide.ox_comparison
-          : preTpl
-            ? preTpl.ox_comparison
-            : DEFAULT_OX_PAIR;
+    const hasCustomOx = Array.isArray(entry.ox_comparison) && entry.ox_comparison.length > 0;
+    const baseOxComparison: [OXComparisonPair, OXComparisonPair] = hasCustomOx
+      ? [
+          normalizeOxPair((entry.ox_comparison as unknown[])[0]),
+          normalizeOxPair((entry.ox_comparison as unknown[])[1] ?? (entry.ox_comparison as unknown[])[0]),
+        ]
+      : eqPriorityGuide
+        ? eqPriorityGuide.ox_comparison
+        : preTpl
+          ? preTpl.ox_comparison
+          : DEFAULT_OX_PAIR;
 
-    const rawKyt =
-      entry.kyt_quiz && typeof entry.kyt_quiz === 'object'
-        ? (entry.kyt_quiz as Record<string, unknown>)
-        : tpl.kyt_quiz && typeof tpl.kyt_quiz === 'object'
-          ? (tpl.kyt_quiz as Record<string, unknown>)
-          : null;
+    const hasCustomKyt = Boolean(entry.kyt_quiz && typeof entry.kyt_quiz === 'object');
+    const rawKyt = hasCustomKyt
+      ? (entry.kyt_quiz as Record<string, unknown>)
+      : tpl.kyt_quiz && typeof tpl.kyt_quiz === 'object'
+        ? (tpl.kyt_quiz as Record<string, unknown>)
+        : null;
 
     const rawKytAns =
       rawKyt && Array.isArray(rawKyt.answers)
@@ -3435,7 +3436,7 @@ export function parseCasesData(
       uniqueKytAns.push(t);
       if (uniqueKytAns.length >= 3) break;
     }
-    const kyt_quiz = {
+    const baseKytQuiz = {
       question: kytQuestion,
       answers: [
         uniqueKytAns[0] || '작업 전 핵심 방호장치 확인',
@@ -3443,6 +3444,42 @@ export function parseCasesData(
         uniqueKytAns[2] || '필수 개인보호구 착용 점검',
       ] as [string, string, string],
     };
+
+    const hasCustomTbm = Array.isArray(entry.tbm_checklist) && entry.tbm_checklist.length > 0;
+    const hasSifOriginMeasures =
+      sourceType === 'SIF' ||
+      hasOfficialMeasures ||
+      measureSource === 'kosha_sif_official' ||
+      measureSource === 'kosha_sif_matched';
+
+    const compositeHazard =
+      !hasCustomOx ||
+      !hasCustomKyt ||
+      (!hasCustomTbm && (measureSource === 'equip_standard' || tbm_checklist.length < 3))
+        ? resolveCompositeHazardContent(
+            equipGroupVal || eqPriorityGuide?.id || undefined,
+            riskFactorCodeVal || undefined,
+            baseOxComparison,
+            baseKytQuiz,
+            tbm_checklist,
+            hazardType
+          )
+        : null;
+
+    const ox_comparison: [OXComparisonPair, OXComparisonPair] =
+      hasCustomOx || !compositeHazard ? baseOxComparison : compositeHazard.ox_comparison;
+    const kyt_quiz = hasCustomKyt || !compositeHazard ? baseKytQuiz : compositeHazard.kyt_quiz;
+
+    // Preserve all official/matched SIF-synced 5-min TBM items (baseline 7,160+ untouched).
+    // Only supplement with composite matrix TBM items when `equip_standard` or < 3 items.
+    const finalTbmChecklist: string[] =
+      !compositeHazard ||
+      hasCustomTbm ||
+      (hasSifOriginMeasures && tbm_checklist.length >= 3)
+        ? tbm_checklist
+        : measureSource === 'equip_standard' || tbm_checklist.length < 3
+          ? compositeHazard.tbm_checklist
+          : tbm_checklist;
 
     const relatedWorkTypes = Array.isArray(entry.related_work_types)
       ? pickStringArray(entry.related_work_types, undefined)
@@ -3488,6 +3525,12 @@ export function parseCasesData(
     const tradeGroupVal = isV3Format ? lookupDictString(entry.tg) : '';
     const legalGroupKeyVal =
       (isV3Format ? lookupDictString(entry.lg) : '') || (isV3Format && equipGroupVal ? workType : '');
+    const eqInferredFromVal = isV3Format
+      ? lookupDictString(entry.eif) || pickString(entry.eq_inferred_from, undefined, '')
+      : pickString(entry.eq_inferred_from, undefined, '');
+    const eqResidualReasonVal = isV3Format
+      ? lookupDictString(entry.err) || pickString(entry.eq_residual_reason, undefined, '')
+      : pickString(entry.eq_residual_reason, undefined, '');
 
     const hydratedSifMeta: SifMetadata | undefined =
       entry.sif_meta && typeof entry.sif_meta === 'object'
@@ -3528,7 +3571,7 @@ export function parseCasesData(
       direct_causes,
       root_causes,
       preventive_measures,
-      tbm_checklist,
+      tbm_checklist: finalTbmChecklist,
       ox_comparison,
       kyt_quiz,
       worker_slogan:
@@ -3564,6 +3607,10 @@ export function parseCasesData(
       sif_match_ref: typeof entry.sr_id === 'string' ? entry.sr_id : undefined,
       sif_match_score: typeof entry.sc === 'number' ? entry.sc : undefined,
       orig_classification: isV3Format ? lookupDictString(entry.oc) || undefined : undefined,
+      eq_inferred_from: eqInferredFromVal || undefined,
+      eq_residual_reason: eqResidualReasonVal || undefined,
+      composite_hazard_key: compositeHazard?.composite_hazard_key,
+      composite_hazard_source: compositeHazard?.composite_hazard_source,
     });
   }
 
