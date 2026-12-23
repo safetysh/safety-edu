@@ -632,9 +632,10 @@ function findCrossProcessCase(
     // Decision 2 (Same-Industry First -> Cross-Industry Fallback):
     // 1) Prefer same-industry KOSHA API cases sharing equip_group + compatible hazard_type
     // 2) Automatically fall back to cross-industry KOSHA API cases when same-industry has no strong match
+    // Note: Do NOT filter out `primary.id` when building the shared `crossPools` cache;
+    // the selection loop below always skips `cand.id === primary.id`.
     const sameIndustryApi = allCases.filter(
       (c) =>
-        c.id !== primary.id &&
         c.industry === primary.industry &&
         !isStandardModelCase(c) &&
         isCrossHazardCompatible(primary.hazard_type, c.hazard_type)
@@ -648,20 +649,20 @@ function findCrossProcessCase(
     );
 
     const otherApi = index.otherIndustryApi[primary.industry];
-    const crossCompatApi = otherApi.filter(
-      (c) => c.id !== primary.id && isCrossHazardCompatible(primary.hazard_type, c.hazard_type)
+    const crossCompatApi = otherApi.filter((c) =>
+      isCrossHazardCompatible(primary.hazard_type, c.hazard_type)
     );
 
     let effectivePool: AccidentCase[];
-    if (strongSameInd.length > 0) {
+    if (strongSameInd.length >= 2) {
       effectivePool = strongSameInd;
-    } else if (sameIndustryApi.length > 0) {
+    } else if (sameIndustryApi.length >= 2) {
       effectivePool = sameIndustryApi;
-    } else if (crossCompatApi.length > 0) {
+    } else if (crossCompatApi.length >= 2) {
       effectivePool = crossCompatApi;
-    } else if (otherApi.length > 0) {
+    } else if (otherApi.length >= 2) {
       effectivePool = otherApi;
-    } else if (index.otherIndustryFallback[primary.industry].length > 0) {
+    } else if (index.otherIndustryFallback[primary.industry].length >= 2) {
       effectivePool = index.otherIndustryFallback[primary.industry];
     } else {
       effectivePool = allCases;
@@ -734,7 +735,17 @@ function findCrossProcessCase(
       }
     }
 
-    topPool = collected.length > 0 ? collected : effectivePool.slice(0, 30);
+    if (collected.length >= 2) {
+      topPool = collected;
+    } else if (effectivePool.length >= 2) {
+      // Keep top-scoring candidates so skipping `primary.id` never leaves an empty shared pool
+      const rankedIndices = Array.from({ length: effectivePool.length }, (_, i) => i).sort(
+        (a, b) => scores[b] - scores[a]
+      );
+      topPool = rankedIndices.slice(0, 30).map((idx) => effectivePool[idx]);
+    } else {
+      topPool = collected.length > 0 ? collected : effectivePool.slice(0, 30);
+    }
     index.crossPools.set(crossKey, topPool);
   }
 
@@ -760,14 +771,40 @@ function findCrossProcessCase(
   if (fallbackDiffTitle) return fallbackDiffTitle;
   if (fallbackAny) return fallbackAny;
 
-  // Guaranteed non-null fallback in single-shard mode whenever allCases has another distinct case
-  for (let i = 0; i < allCases.length; i++) {
-    const cand = allCases[(startIdx + i) % allCases.length];
-    if (cand.id !== primary.id && (cand.title || '').trim() !== primaryTitleNorm) {
-      return cand;
+  // 5-tier guarded fallback (never jumps straight to unfiltered allCases[0])
+  const pickFromCandidates = (predicate: (c: AccidentCase) => boolean): AccidentCase | null => {
+    let sameEquipMatch: AccidentCase | null = null;
+    let firstDiffTitle: AccidentCase | null = null;
+    let firstAny: AccidentCase | null = null;
+    for (let i = 0; i < allCases.length; i++) {
+      const cand = allCases[(startIdx + i) % allCases.length];
+      if (cand.id === primary.id || !predicate(cand)) continue;
+      if (!firstAny) firstAny = cand;
+      const isDiffTitle = (cand.title || '').trim() !== primaryTitleNorm;
+      if (isDiffTitle && !firstDiffTitle) firstDiffTitle = cand;
+      if (pEqGrp && cand.equip_group === pEqGrp && isDiffTitle) {
+        sameEquipMatch = cand;
+        break;
+      }
     }
-  }
-  return allCases.find((c) => c.id !== primary.id) || null;
+    return sameEquipMatch || firstDiffTitle || firstAny;
+  };
+
+  return (
+    pickFromCandidates(
+      (c) => c.industry === primary.industry && c.hazard_type === primary.hazard_type
+    ) ||
+    pickFromCandidates(
+      (c) =>
+        c.industry === primary.industry &&
+        isCrossHazardCompatible(primary.hazard_type, c.hazard_type)
+    ) ||
+    pickFromCandidates((c) => c.hazard_type === primary.hazard_type) ||
+    pickFromCandidates((c) => isCrossHazardCompatible(primary.hazard_type, c.hazard_type)) ||
+    pickFromCandidates((c) => c.industry === primary.industry) ||
+    allCases.find((c) => c.id !== primary.id) ||
+    null
+  );
 }
 
 function pickNextNonRepeating<T>(
