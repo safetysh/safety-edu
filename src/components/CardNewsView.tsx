@@ -6,6 +6,7 @@ import {
   ResolvedLegalReference,
 } from '../types/safety';
 import { HazardPictogram } from './SafetyVisuals';
+import { ScaledDocumentFrame } from './ScaledDocumentFrame';
 import { getForeignLanguageNativeLabel } from '../data/multilingualMeta';
 import { useMultilingualDict } from '../utils/multilingualLoader';
 import { SEASONAL_RISKS } from '../data/seasonalRisks';
@@ -116,6 +117,9 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
       hasBilingual: Boolean(translations),
       hasSeason: season.id !== 'always',
       hasLegalStrip: Boolean(siteInfo.showPage1LegalSummary && legalRef?.laws.length),
+      measure0Len: (c.preventive_measures[0] || '').length,
+      directCausesCount: c.direct_causes.length,
+      oxCount: c.ox_comparison.length,
     });
   }, [
     c,
@@ -301,37 +305,43 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 justify-items-center">
         {/* CARD 1 */}
-        <div className="w-full max-w-[460px] space-y-2">
+        <div className="w-full max-w-[460px] min-w-0 space-y-2">
           <div className="flex items-center justify-between px-0.5">
             <span className="text-[12px] font-bold text-slate-700">{CARD_SLUGS[0].label}</span>
             {renderCardActionButtons(0)}
           </div>
 
-          <div
-            ref={(el) => {
-              cardRefs.current[0] = el;
-            }}
-            data-card-tier={cardTiers[0]}
-            className={`w-full aspect-square ops-sheet-shadow flex flex-col justify-between overflow-hidden border border-slate-300 keep-all ${
-              inkSaver ? 'bg-white text-slate-950' : 'bg-slate-900 text-white'
-            }`}
+          <ScaledDocumentFrame
+            naturalWidth={460}
+            naturalHeight={460}
+            zoomMode="fit"
+            recalcTrigger={`${c.id}-${cardTiers[0]}-${siteInfo.foreignLanguage}-${siteInfo.seasonRisk}`}
           >
-            <div className="shrink-0">
-              <div className="h-2.5 w-full" style={{ backgroundColor: accentHex }} />
-              {season.id !== 'always' && (
-                <div
-                  className="px-4 py-1.5 flex items-center gap-1.5 text-[10.8px] font-bold text-white"
-                  style={{ backgroundColor: inkSaver ? '#0F172A' : season.badgeBgHex }}
-                >
-                  <CloudAlert className="w-3.5 h-3.5 shrink-0" />
-                  <span>{season.badgeText}</span>
-                </div>
-              )}
-            </div>
-
-            <div className="flex-1 flex flex-col justify-between overflow-hidden"
-              style={{ padding: `${Math.max(12, c1.padPx + 2)}px 22px`, gap: `${c1.gapPx}px` }}
+            <div
+              ref={(el) => {
+                cardRefs.current[0] = el;
+              }}
+              data-card-tier={cardTiers[0]}
+              className={`w-[460px] h-[460px] ops-sheet-shadow flex flex-col justify-between overflow-hidden border border-slate-300 keep-all ${
+                inkSaver ? 'bg-white text-slate-950' : 'bg-slate-900 text-white'
+              }`}
             >
+              <div className="shrink-0">
+                <div className="h-2.5 w-full" style={{ backgroundColor: accentHex }} />
+                {season.id !== 'always' && (
+                  <div
+                    className="px-4 py-1.5 flex items-center gap-1.5 text-[10.8px] font-bold text-white"
+                    style={{ backgroundColor: inkSaver ? '#0F172A' : season.badgeBgHex }}
+                  >
+                    <CloudAlert className="w-3.5 h-3.5 shrink-0" />
+                    <span>{season.badgeText}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex-1 flex flex-col justify-between overflow-hidden"
+                style={{ padding: `${Math.max(8, c1.padPx + (c1.tier === 0 ? 0 : 2))}px 22px`, gap: `${c1.gapPx}px` }}
+              >
               <div className="flex items-start justify-between gap-3 shrink-0">
                 <div className="space-y-1.5 min-w-0">
                   <div
@@ -435,21 +445,28 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
 
             {renderCardFooter(1, true)}
           </div>
+          </ScaledDocumentFrame>
         </div>
 
         {/* CARD 2 */}
-        <div className="w-full max-w-[460px] space-y-2">
+        <div className="w-full max-w-[460px] min-w-0 space-y-2">
           <div className="flex items-center justify-between px-0.5">
             <span className="text-[12px] font-bold text-slate-700">{CARD_SLUGS[1].label}</span>
             {renderCardActionButtons(1)}
           </div>
 
+          <ScaledDocumentFrame
+            naturalWidth={460}
+            naturalHeight={460}
+            zoomMode="fit"
+            recalcTrigger={`${c.id}-${cardTiers[1]}-${siteInfo.foreignLanguage}-${siteInfo.seasonRisk}`}
+          >
           <div
             ref={(el) => {
               cardRefs.current[1] = el;
             }}
             data-card-tier={cardTiers[1]}
-            className="w-full aspect-square ops-sheet-shadow bg-white text-slate-900 flex flex-col justify-between overflow-hidden border border-slate-300 keep-all"
+            className="w-[460px] h-[460px] ops-sheet-shadow bg-white text-slate-900 flex flex-col justify-between overflow-hidden border border-slate-300 keep-all"
           >
             <div className="shrink-0">
               <div
@@ -486,12 +503,15 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
             </div>
 
             <div className="flex-1 flex flex-col justify-between overflow-hidden"
-              style={{ padding: `${Math.max(12, c2.padPx)}px 20px`, gap: `${Math.max(10, c2.gapPx)}px` }}
+              style={{
+                padding: `${Math.max(8, c2.padPx)}px 20px`,
+                gap: `${Math.max(6, c2.gapPx)}px`,
+              }}
             >
               <div
                 data-card-check="true"
-                className="flex-1 min-h-0 rounded-md border border-slate-200 bg-slate-50/90 flex flex-col justify-start space-y-2 overflow-hidden"
-                style={{ padding: `${Math.max(12, c2.padPx + 2)}px 16px` }}
+                className="flex-1 min-h-0 rounded-md border border-slate-200 bg-slate-50/90 flex flex-col justify-start space-y-1.5 overflow-hidden"
+                style={{ padding: `${Math.max(8, c2.padPx + (c2.tier <= 1 ? 0 : 2))}px 16px` }}
               >
                 <p
                   className="font-bold text-slate-600 shrink-0"
@@ -508,9 +528,9 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
               </div>
 
               <div
-                className="flex-1 min-h-0 rounded-md border flex flex-col justify-center space-y-2"
+                className="flex-1 min-h-0 rounded-md border flex flex-col justify-center space-y-1.5"
                 style={{
-                  padding: `${Math.max(12, c2.padPx + 2)}px 16px`,
+                  padding: `${Math.max(8, c2.padPx + (c2.tier <= 1 ? 0 : 2))}px 16px`,
                   backgroundColor: inkSaver ? '#F8FAFC' : sourceBrand.softBgHex,
                   borderColor: inkSaver ? '#334155' : sourceBrand.borderHex,
                 }}
@@ -556,21 +576,28 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
 
             {renderCardFooter(2)}
           </div>
+          </ScaledDocumentFrame>
         </div>
 
         {/* CARD 3 */}
-        <div className="w-full max-w-[460px] space-y-2">
+        <div className="w-full max-w-[460px] min-w-0 space-y-2">
           <div className="flex items-center justify-between px-0.5">
             <span className="text-[12px] font-bold text-slate-700">{CARD_SLUGS[2].label}</span>
             {renderCardActionButtons(2)}
           </div>
 
+          <ScaledDocumentFrame
+            naturalWidth={460}
+            naturalHeight={460}
+            zoomMode="fit"
+            recalcTrigger={`${c.id}-${cardTiers[2]}-${siteInfo.foreignLanguage}-${siteInfo.seasonRisk}`}
+          >
           <div
             ref={(el) => {
               cardRefs.current[2] = el;
             }}
             data-card-tier={cardTiers[2]}
-            className="w-full aspect-square ops-sheet-shadow bg-white text-slate-900 flex flex-col justify-between overflow-hidden border border-slate-300 keep-all"
+            className="w-[460px] h-[460px] ops-sheet-shadow bg-white text-slate-900 flex flex-col justify-between overflow-hidden border border-slate-300 keep-all"
           >
             <div className="shrink-0">
               <div
@@ -600,8 +627,8 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
 
             <div className="flex-1 flex flex-col justify-between overflow-hidden"
               style={{
-                padding: `${Math.max(10, c3.padPx)}px 20px`,
-                gap: `${Math.max(6, c3.gapPx - 2)}px`,
+                padding: `${Math.max(7, c3.padPx - (c3.tier <= 1 ? 1 : 0))}px 20px`,
+                gap: `${Math.max(4, c3.gapPx - 2)}px`,
               }}
             >
               {c.ox_comparison.map((pair, idx) => (
@@ -701,21 +728,28 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
 
             {renderCardFooter(3)}
           </div>
+          </ScaledDocumentFrame>
         </div>
 
         {/* CARD 4 */}
-        <div className="w-full max-w-[460px] space-y-2">
+        <div className="w-full max-w-[460px] min-w-0 space-y-2">
           <div className="flex items-center justify-between px-0.5">
             <span className="text-[12px] font-bold text-slate-700">{CARD_SLUGS[3].label}</span>
             {renderCardActionButtons(3)}
           </div>
 
+          <ScaledDocumentFrame
+            naturalWidth={460}
+            naturalHeight={460}
+            zoomMode="fit"
+            recalcTrigger={`${c.id}-${cardTiers[3]}-${siteInfo.foreignLanguage}-${siteInfo.seasonRisk}`}
+          >
           <div
             ref={(el) => {
               cardRefs.current[3] = el;
             }}
             data-card-tier={cardTiers[3]}
-            className="w-full aspect-square ops-sheet-shadow bg-white text-slate-900 flex flex-col justify-between overflow-hidden border border-slate-300 keep-all"
+            className="w-[460px] h-[460px] ops-sheet-shadow bg-white text-slate-900 flex flex-col justify-between overflow-hidden border border-slate-300 keep-all"
           >
             <div className="shrink-0">
               <div
@@ -745,13 +779,13 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
 
             <div className="flex-1 flex flex-col justify-between overflow-hidden"
               style={{
-                padding: `${Math.max(10, c4.padPx - 1)}px 20px`,
-                gap: `${Math.max(6, c4.gapPx - 3)}px`,
+                padding: `${Math.max(6, c4.padPx - (c4.tier <= 1 ? 2 : 1))}px 20px`,
+                gap: `${Math.max(4, c4.gapPx - 3)}px`,
               }}
             >
               <ul
                 className="flex flex-col shrink-0"
-                style={{ gap: `${Math.max(5, Math.round(c4.gapPx * 0.55))}px` }}
+                style={{ gap: `${Math.max(3, Math.round(c4.gapPx * 0.5))}px` }}
               >
                 {c.tbm_checklist.slice(0, 5).map((item, idx) => (
                   <li
@@ -760,8 +794,8 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                       inkSaver ? 'border-slate-700 bg-white' : 'border-slate-200 bg-slate-50/80'
                     }`}
                     style={{
-                      padding: `${Math.max(5, c4.padPx - 5)}px 10px`,
-                      fontSize: `${Math.max(10.6, c4.bodyPx - 0.5)}px`,
+                      padding: `${Math.max(3, c4.padPx - 5)}px 10px`,
+                      fontSize: `${Math.max(9.8, c4.bodyPx - 0.5)}px`,
                       lineHeight: c4.bodyLh,
                     }}
                   >
@@ -822,13 +856,13 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                     : 'text-white'
                 }`}
                 style={{
-                  padding: `${Math.max(8, c4.padPx - 2)}px 14px`,
+                  padding: `${Math.max(5, c4.padPx - 2)}px 14px`,
                   ...(inkSaver ? {} : { backgroundColor: accentHex }),
                 }}
               >
                 <p
                   className="font-extrabold leading-snug"
-                  style={{ fontSize: `${Math.max(12, c4.sloganPx - 1.2)}px` }}
+                  style={{ fontSize: `${Math.max(11.2, c4.sloganPx - 1.2)}px` }}
                 >
                   “{c.worker_slogan}”
                 </p>
@@ -847,6 +881,7 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
 
             {renderCardFooter(4)}
           </div>
+          </ScaledDocumentFrame>
         </div>
       </div>
     </div>

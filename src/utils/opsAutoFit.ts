@@ -1066,34 +1066,47 @@ export function computeDeterministicCardTiers(input: {
   hasBilingual: boolean;
   hasSeason: boolean;
   hasLegalStrip: boolean;
+  measure0Len?: number;
+  directCausesCount?: number;
+  oxCount?: number;
 }): [CardScaleTier, CardScaleTier, CardScaleTier, CardScaleTier] {
   const b = input.hasBilingual ? 1 : 0;
   const s = input.hasSeason ? 1 : 0;
 
   const c1 = Math.max(
-    1,
+    0,
     Math.min(4, 4 - (input.titleLen > 38 ? 1 : 0) - (input.sloganLen > 38 ? 1 : 0) - b - s)
   ) as CardScaleTier;
 
-  const c2Density = input.overviewLen + input.causeLen;
+  const extraCauseLines = Math.max(0, (input.directCausesCount ?? 3) - 2) * 18;
+  const c2Density = input.overviewLen + input.causeLen + extraCauseLines;
   const c2 = Math.max(
-    1,
-    Math.min(4, 4 - (c2Density > 240 ? 2 : c2Density > 170 ? 1 : 0) - b)
+    0,
+    Math.min(4, 4 - (c2Density > 280 ? 3 : c2Density > 220 ? 2 : c2Density > 155 ? 1 : 0) - b)
   ) as CardScaleTier;
 
+  const m0Len = input.measure0Len ?? 0;
+  const oxDensity = input.oxTotalChars + m0Len + Math.max(0, (input.oxCount ?? 2) - 2) * 40;
   const c3 = Math.max(
-    1,
-    Math.min(4, 4 - (input.oxTotalChars > 240 ? 2 : input.oxTotalChars > 165 ? 1 : 0) - b)
-  ) as CardScaleTier;
-
-  const c4 = Math.max(
-    1,
+    0,
     Math.min(
       4,
       4 -
-        (input.tbmTotalChars > 195 ? 2 : input.tbmTotalChars > 140 ? 1 : 0) -
-        (input.tbmCount > 5 ? 1 : 0) -
+        (oxDensity > 290 ? 3 : oxDensity > 215 ? 2 : oxDensity > 145 ? 1 : 0) -
+        (m0Len > 55 ? 1 : 0) -
+        b
+    )
+  ) as CardScaleTier;
+
+  const c4 = Math.max(
+    0,
+    Math.min(
+      4,
+      4 -
+        (input.tbmTotalChars > 205 ? 3 : input.tbmTotalChars > 160 ? 2 : input.tbmTotalChars > 115 ? 1 : 0) -
+        (input.tbmCount > 4 ? 1 : 0) -
         (input.hasLegalStrip ? 1 : 0) -
+        (input.hasSeason && b ? 1 : 0) -
         b
     )
   ) as CardScaleTier;
