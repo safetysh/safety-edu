@@ -172,22 +172,25 @@ export async function runDeepAudit(page, ctx, globalStartMs) {
 
         const screenOv = await measureA4PagesOverflow(p, 'main');
         const p1 = screenOv.pages[0];
+        const p2 = screenOv.pages[1];
         deepSummary.checkedCount += 1;
 
-        if (p1 && p1.hasOverflow) {
+        const failedPage = p1?.hasOverflow ? p1 : p2?.hasOverflow ? p2 : null;
+        if (failedPage) {
           const snap =
             deepSummary.overflowCases.length < 15
               ? await c.captureScreenshot(p, `deep_overflow_${item.id}`)
               : null;
           deepSummary.overflowCases.push({
             id: item.id,
+            pageNo: failedPage === p2 ? 2 : 1,
             industry: item.industry,
             sourceType: item.sourceType,
             sampleReason: item.sampleReason,
             title: item.title.slice(0, 60),
-            pageOverflowPx: p1.pageOverflowPx,
-            maxInnerOverflowPx: p1.maxInnerOverflowPx,
-            footerClippedPx: p1.footerClippedPx,
+            pageOverflowPx: failedPage.pageOverflowPx,
+            maxInnerOverflowPx: failedPage.maxInnerOverflowPx,
+            footerClippedPx: failedPage.footerClippedPx,
             screenshot: snap,
           });
         }
@@ -211,17 +214,17 @@ export async function runDeepAudit(page, ctx, globalStartMs) {
       if (deepSummary.overflowCases.length > 0) {
         const sampleList = deepSummary.overflowCases
           .slice(0, 5)
-          .map((o) => `${o.id}(inner+${o.maxInnerOverflowPx}px)`)
+          .map((o) => `${o.id}[p${o.pageNo || 1}](inner+${o.maxInnerOverflowPx}px)`)
           .join(', ');
         await api.failWithSnap(
-          `스마트 샘플 ${deepSummary.checkedCount}건 중 ${deepSummary.overflowCases.length}건 A4 1면 넘침 감지: ${sampleList}`,
+          `스마트 샘플 ${deepSummary.checkedCount}건 중 ${deepSummary.overflowCases.length}건 A4 넘침 감지: ${sampleList}`,
           '보통',
           'deep-a4-overflow'
         );
       } else {
         api.assert(
           deepSummary.checkedCount > 0,
-          `스마트 샘플 ${deepSummary.checkedCount}건 A4 1면 넘침 0건 통과`
+          `스마트 샘플 ${deepSummary.checkedCount}건 A4 넘침 0건 통과`
         );
       }
     },
@@ -229,18 +232,22 @@ export async function runDeepAudit(page, ctx, globalStartMs) {
 
   await runScenario(ctx, page, {
     id: 'D02-option-matrix-and-stress',
-    name: '주요 옵션 조합 매트릭스(고밀도 A4) 및 반복 전환 스트레스 테스트',
+    name: '주요 옵션 조합 매트릭스(고밀도 A4 · 6개국어) 및 반복 전환 스트레스 테스트',
     featureGroup: 'Deep 옵션 매트릭스 & 스트레스',
     async fn(p, _c, api) {
       const aside = p.locator('aside');
       await aside.getByRole('button', { name: '제작 설정' }).click();
       await p.waitForTimeout(150);
 
-      api.step('고밀도 옵션 조합 매트릭스 검증 (변주×계절×외국어×서명란×흑백)');
+      api.step('고밀도 옵션 조합 매트릭스 검증 (변주×계절×6개국어×서명란×흑백)');
       const variations = ['reconstruction', 'kyt_quiz', 'ox_compare'];
       const toggles = [
         { season: 'winter', lang: 'vi', sign: true, ink: false },
         { season: 'heatwave', lang: 'en', sign: true, ink: true },
+        { season: 'winter', lang: 'zh', sign: true, ink: false },
+        { season: 'monsoon', lang: 'th', sign: true, ink: false },
+        { season: 'thaw', lang: 'km', sign: true, ink: false },
+        { season: 'heatwave', lang: 'uz', sign: true, ink: false },
         { season: 'always', lang: 'none', sign: false, ink: false },
       ];
 
@@ -254,7 +261,21 @@ export async function runDeepAudit(page, ctx, globalStartMs) {
         .getByRole('switch');
 
       for (const combo of toggles) {
-        await aside.getByRole('button', { name: combo.season === 'winter' ? '동절기' : combo.season === 'heatwave' ? '혹서기' : '상시', exact: true }).click();
+        await aside
+          .getByRole('button', {
+            name:
+              combo.season === 'winter'
+                ? '동절기'
+                : combo.season === 'heatwave'
+                  ? '혹서기'
+                  : combo.season === 'monsoon'
+                    ? '장마철'
+                    : combo.season === 'thaw'
+                      ? '해빙기'
+                      : '상시',
+            exact: true,
+          })
+          .click();
         await p.getByLabel(/외국어 병기/).selectOption(combo.lang);
         if ((await signSwitch.getAttribute('aria-checked')) !== String(combo.sign)) {
           await signSwitch.click();
@@ -265,15 +286,17 @@ export async function runDeepAudit(page, ctx, globalStartMs) {
 
         for (const v of variations) {
           await p.getByLabel('5. 교육 구성 변주 옵션').selectOption(v);
-          await p.waitForTimeout(120);
+          await p.waitForTimeout(160);
           deepSummary.matrixChecks += 1;
           const ov = await measureA4PagesOverflow(p, 'main');
           const p1 = ov.pages[0];
-          if (!p1 || p1.hasOverflow) {
+          const p2 = ov.pages[1];
+          if (!p1 || p1.hasOverflow || p2?.hasOverflow) {
             deepSummary.matrixFailures += 1;
+            const bad = p1?.hasOverflow ? p1 : p2 || p1;
             api.warn(
               `고밀도 조합 A4 넘침(${v}/${combo.season}/${combo.lang}/sign=${combo.sign})`,
-              p1 ? `page ${p1.scrollHeight}/${p1.clientHeight}px, inner +${p1.maxInnerOverflowPx}px` : 'page missing'
+              bad ? `page ${bad.scrollHeight}/${bad.clientHeight}px, inner +${bad.maxInnerOverflowPx}px` : 'page missing'
             );
           }
         }

@@ -3641,11 +3641,14 @@ def build_legal_references_db(service_key, output_dir, secrets, law_oc=None):
         "hierarchy_notice": "※ 기술지원규정(KOSHA GUIDE) 및 고시는 참고 기준이며, 기준 상충 시 반드시 최신 산업안전보건기준에 관한 규칙이 우선 적용됩니다.",
         "stats": {
             "groups_count": len(groups_out),
+            "group_count": len(groups_out),
             "laws_count": len(laws_by_id),
+            "law_count": len(laws_by_id),
             "notices_count": len(notices_by_id),
             "blocked_conflicts_count": total_blocked,
             "guides_catalog_count": len(all_guides),
             "guides_mapped_count": len(guides_by_no),
+            "guide_count": len(guides_by_no),
             "media_mapped_count": total_media,
         },
         "laws_by_id": laws_by_id,
@@ -3836,7 +3839,7 @@ def _compute_verbatim_fact_hash(rec):
 
 def _sync_expanded_24_legal_and_i18n(output_dir):
     """
-    Guarantees all 24 canonical legal/i18n groups (18 existing preserved 100% + 6 new dedicated
+    Guarantees all 25 canonical legal/i18n groups (18 existing preserved 100% + 7 dedicated
     groups) exist in local refs_legal.json & refs_media_i18n.json using ONLY already-verified
     local laws_by_id, guides_by_no, and KOSHA media URLs (0 external API calls).
     """
@@ -3924,9 +3927,19 @@ def _sync_expanded_24_legal_and_i18n(output_dir):
             i18_groups[gkey] = copy.deepcopy(i18_groups[donor])
             added_i18 += 1
 
-    leg.setdefault("stats", {})["group_count"] = len(groups)
-    i18.setdefault("stats", {})["groups_with_i18n"] = len(i18_groups)
-    i18["stats"]["group_count"] = len(i18_groups)
+    leg_stats = leg.setdefault("stats", {})
+    leg_stats["groups_count"] = len(groups)
+    leg_stats["group_count"] = len(groups)
+    leg_stats["laws_count"] = len(laws_by_id)
+    leg_stats["law_count"] = len(laws_by_id)
+    leg_stats["notices_count"] = len(leg.get("notices_by_id", {}))
+    guides_len = len(leg.get("guides_by_no", {}))
+    leg_stats["guides_mapped_count"] = guides_len
+    leg_stats["guide_count"] = guides_len
+
+    i18_stats = i18.setdefault("stats", {})
+    i18_stats["groups_with_i18n"] = len(i18_groups)
+    i18_stats["group_count"] = len(i18_groups)
 
     _atomic_write_json(refs_path, leg)
     _atomic_write_json(i18n_path, i18)
@@ -4089,6 +4102,8 @@ def main():
     )
     parser.add_argument(
         "--audit-laws-moleg",
+        "--audit-moleg-laws",
+        dest="audit_laws_moleg",
         action="store_true",
         help="국가법령정보센터(LAW_OC, eflaw) 최신 현행 조문과 로컬 refs_legal.json을 대조·검증합니다 (읽기 전용).",
     )

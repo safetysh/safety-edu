@@ -175,6 +175,9 @@ def _map_official_machinery_to_equip_group(eq_text, full_text, industry):
         return "confined_space"
     if re.search(r"통신케이블|절연구조물|전신주|전주|고압선", eq_text):
         return "electrical"
+    # Fallback to high-confidence SIF co-occurrence consensus dictionary (when present)
+    if nk_eq and nk_eq in ref.get("learned_sif_cooccur", {}):
+        return ref["learned_sif_cooccur"][nk_eq]
     return None
 
 
@@ -1283,8 +1286,8 @@ def resolve_trade_group(rec, eq_grp, p1="", p2=""):
 
 def resolve_legal_group(rec, eq_grp, rf_cat):
     """
-    Canonical 24-group Legal SSoT Key matching `public/data/refs_legal.json` keys 1:1
-    (18 existing keys preserved 100% + 6 new dedicated high-precision groups).
+    Canonical 25-group Legal SSoT Key matching `public/data/refs_legal.json` keys 1:1
+    (18 existing keys preserved 100% + 7 dedicated high-precision groups).
     API-First Priority: Primary lethal hazards (electrocution, asphyxiation/toxic gas,
     fire/explosion) always take precedence over secondary process/equipment labels.
     """
@@ -1797,7 +1800,7 @@ def build_taxonomy_index_payload(records, updated_at, match_stats, shard_stats):
                 "total": sum(sp_counter.values()),
                 "sub_processes": [
                     {"name": sp, "count": cnt}
-                    for sp, cnt in sp_counter.most_common(25)
+                    for sp, cnt in sp_counter.most_common()
                 ],
             }
 

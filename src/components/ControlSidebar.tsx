@@ -34,7 +34,6 @@ import {
   AccidentCase,
   CustomSiteInfo,
   ForeignLanguageCode,
-  INDUSTRY_WORK_TYPES,
   IndustryType,
   MeasureSourceFilter,
   MetaSummaryData,
@@ -46,9 +45,8 @@ import {
   SourceType,
   TaxonomyFilter,
   VariationOption,
-  normalizeWorkTypeForIndustry,
 } from '../types/safety';
-import { FOREIGN_LANGUAGE_OPTIONS } from '../data/multilingualDict';
+import { FOREIGN_LANGUAGE_OPTIONS } from '../data/multilingualMeta';
 import { SEASONAL_RISKS, SEASONAL_RISK_LIST } from '../data/seasonalRisks';
 import {
   EMPTY_TAXONOMY_FILTER,
@@ -91,7 +89,6 @@ function getSearchBody(c: AccidentCase): string {
 
 interface ControlSidebarProps {
   industry: IndustryType;
-  workType: string;
   sourceFilter: SourceFilterTab;
   taxonomyFilter: TaxonomyFilter;
   pinnedCaseId: string | null;
@@ -108,7 +105,6 @@ interface ControlSidebarProps {
   customDbCount: number;
   measurePresets: string[];
   onSelectIndustry: (industry: IndustryType) => void;
-  onSelectWorkType: (workType: string) => void;
   onChangeSourceFilter: (tab: SourceFilterTab) => void;
   onChangeTaxonomyFilter: (next: TaxonomyFilter) => void;
   onPinCase: (caseItem: AccidentCase, onApplied?: () => void) => void;
@@ -166,7 +162,6 @@ function getCaseShortBadge(item: AccidentCase): { label: string; color: string }
 
 export const ControlSidebar: React.FC<ControlSidebarProps> = ({
   industry,
-  workType,
   sourceFilter,
   taxonomyFilter,
   pinnedCaseId,
@@ -183,7 +178,6 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
   customDbCount,
   measurePresets,
   onSelectIndustry,
-  onSelectWorkType,
   onChangeSourceFilter,
   onChangeTaxonomyFilter,
   onPinCase,

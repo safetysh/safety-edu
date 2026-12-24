@@ -8,7 +8,8 @@ import {
   TaxonomyFilter,
 } from '../types/safety';
 import { GenerationHistoryState, generateEducationMaterial } from '../engine/generator';
-import { getCaseTranslations, getForeignLanguageNativeLabel } from '../data/multilingualDict';
+import { getForeignLanguageNativeLabel } from '../data/multilingualMeta';
+import { loadMultilingualDict } from './multilingualLoader';
 import {
   fitFactualOverviewForA4,
   formatSourceHeaderBadge,
@@ -165,6 +166,8 @@ export async function exportWeeklyPackagePptx(
   const siteLabel = siteInfo.siteName.trim() || '현장명 미기재';
   const instructorLabel = siteInfo.instructorName.trim() || '관리감독자';
   const langLabel = getForeignLanguageNativeLabel(siteInfo.foreignLanguage);
+  const multilingualDict =
+    siteInfo.foreignLanguage !== 'none' ? await loadMultilingualDict() : null;
   const totalSlides = 1 + days.length * 2;
 
   // =========================================================================
@@ -280,7 +283,9 @@ export async function exportWeeklyPackagePptx(
     const c = d.material.primaryCase;
     const brand = getSourceBrandStyle(c);
     const accentHex = inkSaver ? '0F172A' : brand.primaryHex.replace('#', '');
-    const translations = getCaseTranslations(c, siteInfo.foreignLanguage);
+    const translations = multilingualDict
+      ? multilingualDict.getCaseTranslations(c, siteInfo.foreignLanguage)
+      : null;
     const overviewFit = fitFactualOverviewForA4(getCaseOverviewVerbatim(c), 0, false, 240);
     const pageA = 2 + idx * 2;
     const pageB = pageA + 1;

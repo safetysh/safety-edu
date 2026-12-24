@@ -405,8 +405,11 @@ export async function normalizeLogoFileToDataUrl(
       compressed: maxEdge > maxLongestEdge || file.size > 150 * 1024,
     };
   } catch {
-    // Graceful fallback for exotic formats only if small enough for localStorage
-    if (!isSvg && !isWebp && file.size <= 300 * 1024) {
+    // Graceful fallback only for raster formats accepted by localPrefs RASTER_DATA_URL_RE
+    const isAllowedRasterFallback =
+      /^image\/(?:png|jpeg|jpg|webp)$/i.test(file.type) ||
+      /\.(?:png|jpe?g|webp)$/i.test(file.name);
+    if (isAllowedRasterFallback && file.size <= 300 * 1024) {
       const dataUrl = await readFileAsDataUrl(file);
       return { dataUrl, convertedToPng: false, compressed: false };
     }

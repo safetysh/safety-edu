@@ -1,8 +1,9 @@
 import { waitFontsReady } from '../lib/monitors.mjs';
+import { measureA4PagesOverflow } from '../lib/validators.mjs';
 
 export const scenario05SeasonalAndI18n = {
   id: 'S05-seasonal-and-i18n',
-  name: '계절·기상 리스크 경고 필터(5종) · 대표 계절재해 바로 적용 · 외국어 병기(7종)',
+  name: '계절·기상 리스크 경고 필터(5종) · 대표 계절재해 바로 적용 · 외국어 병기(7종 · A4 넘침)',
   featureGroup: '계절 경고 & 다국어',
   async fn(page, _ctx, api) {
     const aside = page.locator('aside');
@@ -65,11 +66,22 @@ export const scenario05SeasonalAndI18n = {
       ]) {
         await langSelect.selectOption(code);
         await waitFontsReady(page);
-        await page.waitForTimeout(200);
+        await page.waitForTimeout(300);
         const opsText = await opsSheet.innerText();
         api.assert(
           opsText.includes(nativeLabel),
           `외국어 병기「${code}」(${nativeLabel}) 선택 시 OPS에 병기 표기 반영`
+        );
+        const ov = await measureA4PagesOverflow(page, 'main');
+        const p1 = ov.pages[0];
+        api.assert(
+          Boolean(p1) && !p1.hasOverflow,
+          `외국어 병기「${code}」A4 1면 넘침 0건`,
+          p1
+            ? {
+                detail: `page ${p1.scrollHeight}/${p1.clientHeight}px, inner +${p1.maxInnerOverflowPx}px, footer +${p1.footerClippedPx}px`,
+              }
+            : undefined
         );
       }
     } finally {

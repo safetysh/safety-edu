@@ -139,18 +139,64 @@ export const scenario10ExportsPrintClipboard = {
     await aside.getByRole('button', { name: 'OPS (A4)' }).click();
     await page.waitForTimeout(150);
 
-    api.step('자체 JSON DB 업로드 UI 의도적 비노출 정책 확인');
-    let jsonUiFound = false;
-    for (const tabName of ['제작 설정', '사례 검색', '출력 옵션']) {
-      await aside.getByRole('button', { name: new RegExp(tabName) }).click();
-      await page.waitForTimeout(100);
-      const jsonInputCount = await page.locator('input[type="file"][accept*="json"]').count();
-      if (jsonInputCount > 0) {
-        jsonUiFound = true;
-        break;
-      }
-    }
+    api.step('사업장 자체 사고사례 JSON 병합 아코디언 · 유효 업로드 · 오류 차단 검증');
+    await aside.getByRole('button', { name: /출력 옵션/ }).click();
+    await page.waitForTimeout(150);
+    const jsonAccordionBtn = aside.getByRole('button', { name: /사업장 자체 사고사례 JSON 병합/ });
+    await jsonAccordionBtn.waitFor({ state: 'visible', timeout: 3000 });
+    await jsonAccordionBtn.click();
+    await page.waitForTimeout(150);
+    const jsonFileInput = aside.locator('input[type="file"][accept*="json"]');
+    api.assert(
+      (await jsonFileInput.count()) === 1,
+      '출력 옵션 아코디언 확장 시 자체 사고사례 JSON 업로드 입력 노출'
+    );
+
+    const beforeAccordionText = await jsonAccordionBtn.innerText();
+    const beforeCustomMatch = beforeAccordionText.match(/자체 추가\s*(\d+)건/);
+    const beforeCustomCount = beforeCustomMatch ? Number(beforeCustomMatch[1]) : 0;
+
+    // Upload valid 1-case JSON payload (in-memory buffer)
+    const validCustomJson = JSON.stringify([
+      {
+        id: 'E2E-CUSTOM-001',
+        industry: '건설현장',
+        work_type: '이동식 비계·사다리 작업',
+        hazard_type: '떨어짐',
+        title: 'E2E 자체 아차사고 테스트 사례',
+        overview_raw: 'E2E 검증용 자체 사고사례 입력 테스트입니다. 작업발판 고정 상태를 사전 확인했습니다.',
+        occurred_date: '2026-12-20',
+        equipment: '이동식 비계',
+      },
+    ]);
+    await jsonFileInput.setInputFiles({
+      name: 'e2e_valid_case.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(validCustomJson, 'utf-8'),
+    });
+    await page.waitForTimeout(250);
+    const afterAccordionText = await jsonAccordionBtn.innerText();
+    const afterCustomMatch = afterAccordionText.match(/자체 추가\s*(\d+)건/);
+    const afterCustomCount = afterCustomMatch ? Number(afterCustomMatch[1]) : 0;
+    api.assert(
+      afterCustomCount === beforeCustomCount + 1,
+      `유효 자체 JSON 병합 시 자체 추가 건수 증가 (${beforeCustomCount} -> ${afterCustomCount})`,
+      { detail: afterAccordionText.replace(/\n/g, ' ') }
+    );
+
+    // Upload malformed JSON -> graceful error toast, count unchanged
+    await jsonFileInput.setInputFiles({
+      name: 'e2e_broken.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from('{invalid-json', 'utf-8'),
+    });
+    await page.waitForTimeout(250);
+    const bodyAfterInvalid = await page.locator('body').innerText();
+    api.assert(
+      /JSON|오류|형식|실패/.test(bodyAfterInvalid),
+      '잘못된 JSON 업로드 시 오류 안내 토스트 노출 및 앱 정상 유지'
+    );
+    await jsonAccordionBtn.click();
     await aside.getByRole('button', { name: '제작 설정' }).click();
-    api.assert(!jsonUiFound, '자체 JSON 업로드 UI 의도적 비노출 상태 유지 확인');
   },
 };

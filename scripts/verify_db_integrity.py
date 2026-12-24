@@ -2,18 +2,21 @@
 """
 CI & Local Integrity Gate for safetysh/safety-edu Static JSON Databases.
 
-Validates 8 integrity axes:
+Validates 10 integrity axes:
   1. Drop Guard vs previous git ref (--compare-git-ref HEAD): fails on empty or >=15% record drop
   2. Cross-file exact match: 4 shards <-> meta_summary.json <-> taxonomy_index.json
   3. Global ID uniqueness: 4 shards + src/data/seedCases.ts (0 duplicates)
   4. kosha-shard-v4 dict/template integrity (0 OOB, 0 orphans, 0 empty refs)
   5. Verbatim Read-Only hygiene (AGENTS.md §4: 0 HTML tags/entities, 0 newlines, 0 missing SIF od)
-  6. SIF match ref & legal ref integrity (0 dangling sif_match_ref / lg, Tier1 + 4 QR slots)
-  7. refs_media_i18n.json 18/18 legal group completeness
+  6. SIF match ref & legal ref integrity (0 dangling sif_match_ref / lg, Tier1 + 4 QR slots, stats sync)
+  7. refs_media_i18n.json 25/25 legal group completeness
   8. Taxonomy code/label sync (scripts/taxonomy_engine.py <-> src/data/taxonomyDict.ts <-> taxonomy_index.json)
+  9. Verbatim Read-Only SHA-256 immutability vs --compare-git-ref (9 factual fields per shared ID)
+ 10. public/data/kosha_ref/ master DB & learned_taxonomy.json integrity
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -24,6 +27,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "public" / "data"
+REF_DIR = DATA_DIR / "kosha_ref"
 SHARD_NAMES = ("db_con.json", "db_con_sif.json", "db_mfg.json", "db_svc.json")
 
 HTML_TAG_RE = re.compile(r"</?(?:br|p|div|span|b|i|u|strong|em|table|tr|td|a|img|script)\b[^>]*>", re.I)
@@ -66,6 +70,150 @@ def check_drop_guard(meta: dict, compare_ref: str, min_ratio: float, errors: lis
             errors.append(
                 f"[1. Drop Guard] {st} 건수 급감: {c_cnt:,}건 < 직전 {p_cnt:,}건의 {int(min_ratio*100)}%"
             )
+
+
+def _extract_verbatim_hashes_from_shard(shard: dict) -> dict:
+    """Compute SHA-256 over the 9 Read-Only factual fields (identical to update_kosha_db._compute_verbatim_fact_hash)."""
+    s_dict = shard.get("s_dict", [])
+    f_dict = shard.get("f_dict", [])
+    st_map = {"F": "FATALITY", "S": "SIF", "C": "CASE"}
+
+    def get_s(val):
+        if isinstance(val, int) and 0 <= val < len(s_dict):
+            return s_dict[val]
+        return str(val or "")
+
+    def get_f(val):
+        if isinstance(val, int) and 0 <= val < len(f_dict):
+            return f_dict[val]
+        return str(val or "")
+
+    hashes = {}
+    for row in shard.get("cases", []):
+        if not isinstance(row, dict):
+            continue
+        rid = str(row.get("id", ""))
+        if not rid:
+            continue
+        st_raw = row.get("st", "C")
+        st = st_map.get(st_raw, st_raw if st_raw in ("FATALITY", "SIF", "CASE") else "CASE")
+        bn = row.get("bn")
+        if "sr" in row and row["sr"]:
+            source_ref = row["sr"]
+        elif st == "SIF":
+            source_ref = "한국산업안전보건공단 사망사고 고위험요인(SIF) 아카이브"
+        elif st == "FATALITY":
+            source_ref = f"한국산업안전보건공단 사고사망 속보 ({rid.replace('FATAL-', '')})"
+        elif bn:
+            source_ref = f"한국산업안전보건공단 국내재해사례 ({bn})"
+        else:
+            source_ref = ""
+
+        hf_val = get_f(row["hf"]) if "hf" in row else ""
+        ti_val = get_f(row["ti"]) if "ti" in row else hf_val
+        eq_val = get_s(row.get("e"))
+        hw_val = get_s(row["hw"]) if "hw" in row else ""
+
+        sif_meta = None
+        if st == "SIF":
+            if "pt" in row and isinstance(row["pt"], list):
+                p1 = get_s(row["pt"][0]) if len(row["pt"]) > 0 else ""
+                p2 = get_s(row["pt"][1]) if len(row["pt"]) > 1 else ""
+                p3 = get_s(row["pt"][2]) if len(row["pt"]) > 2 else ""
+                sif_meta = {
+                    "sifLclsfNm": p1,
+                    "sifMclsfNm": p2,
+                    "sifSclsfNm": p3,
+                    "orgtNm": eq_val,
+                    "situation": hw_val or None,
+                }
+            elif "p1" in row or "p2" in row or "p3" in row:
+                sif_meta = {
+                    "sifLclsfNm": get_s(row.get("p1")),
+                    "sifMclsfNm": get_s(row.get("p2")),
+                    "sifSclsfNm": get_s(row.get("p3")),
+                    "orgtNm": eq_val,
+                    "situation": hw_val or None,
+                }
+
+        payload = {
+            "id": rid,
+            "source_type": st,
+            "overview_raw": row.get("ov", ""),
+            "hazard_factor": hf_val,
+            "high_risk_work": hw_val,
+            "occurred_date": row.get("od", ""),
+            "source_ref": source_ref,
+            "sif_meta": sif_meta,
+            "title": ti_val,
+        }
+        hashes[rid] = hashlib.sha256(
+            json.dumps(payload, ensure_ascii=False, sort_keys=True).encode("utf-8")
+        ).hexdigest()
+    return hashes
+
+
+def check_verbatim_hashes_vs_git(shards: dict, compare_ref: str, errors: list) -> int:
+    if not compare_ref:
+        return 0
+    prev_hashes = {}
+    for fname in SHARD_NAMES:
+        try:
+            raw = subprocess.check_output(
+                ["git", "-C", str(ROOT), "show", f"{compare_ref}:public/data/{fname}"],
+                stderr=subprocess.DEVNULL,
+                text=True,
+            )
+            prev_hashes.update(_extract_verbatim_hashes_from_shard(json.loads(raw)))
+        except Exception:
+            print(f"  [SKIP] git ref '{compare_ref}'에 이전 {fname} 없음 (원문 해시 대조 건너뜀)")
+            return 0
+
+    cur_hashes = {}
+    for shard in shards.values():
+        cur_hashes.update(_extract_verbatim_hashes_from_shard(shard))
+
+    shared_ids = set(prev_hashes.keys()) & set(cur_hashes.keys())
+    mismatches = sorted(cid for cid in shared_ids if prev_hashes[cid] != cur_hashes[cid])
+    if mismatches:
+        errors.append(
+            f"[9. VerbatimSHA256] 직전({compare_ref}) 대비 원문 Read-Only 해시 불일치 {len(mismatches)}건 (예: {mismatches[:5]})"
+        )
+    return len(shared_ids)
+
+
+def check_kosha_ref_integrity(errors: list):
+    sync_meta_path = REF_DIR / "sync_meta.json"
+    if not sync_meta_path.exists():
+        errors.append("[10. KoshaRef] public/data/kosha_ref/sync_meta.json 미존재")
+        return
+    sync_meta = load_json(sync_meta_path)
+    datasets = sync_meta.get("datasets", {})
+    for ds_name in ("industry_codes", "industry_machinery", "construction_processes"):
+        ds_path = REF_DIR / f"{ds_name}.json"
+        if not ds_path.exists():
+            errors.append(f"[10. KoshaRef] {ds_name}.json 미존재")
+            continue
+        ds_doc = load_json(ds_path)
+        items = ds_doc.get("items")
+        if not isinstance(items, list) or len(items) == 0:
+            errors.append(f"[10. KoshaRef] {ds_name}.json items 비어 있음")
+            continue
+        expected_cnt = datasets.get(ds_name, {}).get("total_count")
+        if expected_cnt is not None and int(expected_cnt) != len(items):
+            errors.append(
+                f"[10. KoshaRef] {ds_name}.json 건수 불일치: items={len(items)} vs sync_meta={expected_cnt}"
+            )
+
+    learned_path = REF_DIR / "learned_taxonomy.json"
+    if not learned_path.exists():
+        errors.append("[10. KoshaRef] learned_taxonomy.json 미존재")
+    else:
+        learned = load_json(learned_path)
+        if not learned.get("version") or not learned.get("sha256"):
+            errors.append("[10. KoshaRef] learned_taxonomy.json version/sha256 누락")
+        if not learned.get("machinery_to_eq_grp"):
+            errors.append("[10. KoshaRef] learned_taxonomy.json machinery_to_eq_grp 비어 있음")
 
 
 def run_checks(compare_ref: str = "", min_ratio: float = 0.85) -> int:
@@ -319,7 +467,21 @@ def run_checks(compare_ref: str = "", min_ratio: float = 0.85) -> int:
     if dirty_legal:
         errors.append(f"[6. LegalHtmlHygiene] refs_legal 본문 HTML/엔티티 잔존 {len(dirty_legal)}건 (예: {dirty_legal[:3]})")
 
-    # 7. refs_media_i18n 18/18 completeness
+    leg_stats = legal.get("stats", {})
+    n_groups = len(legal_group_keys)
+    n_laws = len(laws_map)
+    n_guides = len(guides_map)
+    for k in ("groups_count", "group_count"):
+        if k in leg_stats and leg_stats[k] != n_groups:
+            errors.append(f"[6. LegalStats] refs_legal.stats.{k}={leg_stats[k]} != {n_groups}")
+    for k in ("laws_count", "law_count"):
+        if k in leg_stats and leg_stats[k] != n_laws:
+            errors.append(f"[6. LegalStats] refs_legal.stats.{k}={leg_stats[k]} != {n_laws}")
+    for k in ("guides_mapped_count", "guide_count"):
+        if k in leg_stats and leg_stats[k] != n_guides:
+            errors.append(f"[6. LegalStats] refs_legal.stats.{k}={leg_stats[k]} != {n_guides}")
+
+    # 7. refs_media_i18n 25/25 completeness
     i18n_groups = i18n.get("groups", {})
     missing_i18n = sorted(legal_group_keys - set(i18n_groups.keys()))
     if missing_i18n:
@@ -356,12 +518,19 @@ def run_checks(compare_ref: str = "", min_ratio: float = 0.85) -> int:
     if idx_rf != py_rf:
         errors.append(f"[8. TaxIdxRF] taxonomy_index({len(idx_rf)}) != Python({len(py_rf)})")
 
+    # 9. Verbatim Read-Only SHA-256 immutability vs --compare-git-ref
+    sha_checked = check_verbatim_hashes_vs_git(shards, compare_ref, errors)
+
+    # 10. public/data/kosha_ref/ integrity
+    check_kosha_ref_integrity(errors)
+
     # Report summary
+    sha_label = f" | 원문SHA대조={sha_checked:,}건" if compare_ref else ""
     print(
         f"[DB Integrity Gate] 총={total_all:,}건 | "
         f"FATALITY={by_source['FATALITY']:,} · SIF={by_source['SIF']:,} · CASE={by_source['CASE']:,} | "
         f"SIF매칭={len(fatality_refs):,}건 | 법령={len(legal_group_keys)}그룹 | "
-        f"다국어={len(i18n_groups)}/{len(legal_group_keys)}그룹"
+        f"다국어={len(i18n_groups)}/{len(legal_group_keys)}그룹{sha_label}"
     )
     if warnings:
         for w in warnings:
@@ -371,7 +540,7 @@ def run_checks(compare_ref: str = "", min_ratio: float = 0.85) -> int:
         for e in errors[:30]:
             print(f"  - {e}")
         return 1
-    print("[PASS] 8대 정적 DB 무결성 게이트 전항목 통과 (0 errors)")
+    print("[PASS] 10대 정적 DB 무결성 게이트 전항목 통과 (0 errors)")
     return 0
 
 

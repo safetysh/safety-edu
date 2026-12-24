@@ -3308,11 +3308,17 @@ export function parseCasesData(
             ? [
                 directRaw[0] || `[속보 확인] ${title}`,
                 directRaw[1] || `기인물(${equipmentVal}) 관련 ${hazardType} 위험 통제 필요`,
-                directRaw[2] || '세부 발생원인은 공단·관계기관 조사 결과에 따름',
+                directRaw[2] ||
+                  (measureSource === 'kosha_sif_matched'
+                    ? `${workType} 동종 고위험요인(SIF) 권고 대책 우선 점검 필요`
+                    : '세부 발생원인은 공단·관계기관 조사 결과에 따름'),
               ]
             : [
                 directRaw[0] || `기인물(${equipmentVal}) 관련 ${hazardType} 방호조치 확인 필요`,
-                directRaw[1] || '작업 전 위험요인 사전 점검 및 표준 안전작업절차 준수 필요',
+                directRaw[1] ||
+                  (measureSource === 'kosha_sif_matched'
+                    ? `${workType} 동종 고위험요인(SIF) 권고 대책 연계 점검 필요`
+                    : '작업 전 위험요인 사전 점검 및 표준 안전작업절차 준수 필요'),
                 directRaw[2] || '위험구역 출입 통제 및 작업 특성별 개인보호구 착용 철저',
               ];
 

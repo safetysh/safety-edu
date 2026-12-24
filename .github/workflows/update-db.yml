@@ -41,7 +41,7 @@ jobs:
           LAW_OC: ${{ secrets.LAW_OC }}
         run: |
           if [ -n "$LAW_OC" ]; then
-            python scripts/update_kosha_db.py --audit-moleg-laws
+            python scripts/update_kosha_db.py --audit-laws-moleg
           else
             echo "LAW_OC not configured — skipping live MOLEG eflaw diff check."
           fi
@@ -53,7 +53,6 @@ jobs:
         run: python scripts/verify_db_integrity.py --compare-git-ref HEAD
 
       - name: Commit updated DB shards
-        continue-on-error: true
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -81,9 +80,13 @@ jobs:
       - name: Setup Node & Build App
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 20
+          node-version: 22
       - run: npm install --legacy-peer-deps
+      - run: npm run lint
       - run: npm run build
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3

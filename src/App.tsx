@@ -73,7 +73,6 @@ import {
 } from './utils/localPrefs';
 import { ControlSidebar } from './components/ControlSidebar';
 import { OpsSheetView } from './components/OpsSheetView';
-import { SlideDeckView } from './components/SlideDeckView';
 import {
   EducationConfirmBar,
   EducationConfirmPayload,
@@ -82,8 +81,12 @@ import { ScaledDocumentFrame } from './components/ScaledDocumentFrame';
 import { MobileEditSheet } from './components/MobileEditSheet';
 import { ImageShareFallbackModal } from './components/ImageShareFallbackModal';
 import { buildDeepLinkUrl, parseDeepLinkParams } from './utils/deepLink';
-import { WeeklyPackageDayItem, buildWeeklyTbmPackage } from './utils/weeklyPackage';
+import type { WeeklyPackageDayItem } from './utils/weeklyPackage';
+import { loadMultilingualDict } from './utils/multilingualLoader';
 
+const SlideDeckView = lazy(() =>
+  import('./components/SlideDeckView').then((m) => ({ default: m.SlideDeckView }))
+);
 const OpsReferenceSheetView = lazy(() =>
   import('./components/OpsReferenceSheetView').then((m) => ({ default: m.OpsReferenceSheetView }))
 );
@@ -129,10 +132,11 @@ import {
   normalizeLogoFileToDataUrl,
   triggerBlobDownload,
 } from './utils/exportImage';
-import { getForeignLanguageNativeLabel } from './data/multilingualDict';
+import { getForeignLanguageNativeLabel } from './data/multilingualMeta';
 import { SEASONAL_RISKS } from './data/seasonalRisks';
 import {
   getCaseOverviewVerbatim,
+  getMeasuresSourceCaption,
   getPublicSourceRef,
   getSourceBrandStyle,
   hasOfficialKoshaMeasures,
@@ -459,10 +463,12 @@ export default function App() {
     return () => controller.abort();
   }, []);
 
-  // Lazy-load refs_media_i18n.json ONLY when foreign language bilingual mode is active
-  // so Korean-only mode incurs zero additional network requests or initial load overhead.
+  // Lazy-load refs_media_i18n.json & JS translation dictionary ONLY when foreign language bilingual mode is active
+  // so Korean-only mode incurs zero additional network requests or initial bundle overhead.
   useEffect(() => {
-    if (siteInfo.foreignLanguage === 'none' || mediaI18nDb) return;
+    if (siteInfo.foreignLanguage === 'none') return;
+    void loadMultilingualDict();
+    if (mediaI18nDb) return;
     const controller = new AbortController();
     loadRefsMediaI18n(controller.signal).then((i18n) => {
       if (i18n) setMediaI18nDb(i18n);
@@ -808,7 +814,10 @@ export default function App() {
         const latestAll = getCachedCasesSnapshot(liveStateRef.current.customCases);
         const found = latestAll.find((c) => c.id === stillTarget);
         pendingDeepLinkCaseIdRef.current = null;
-        if (!found) return;
+        if (!found) {
+          showToast('error', '공유 링크의 사례를 찾을 수 없어 기본 추천 사례를 표시합니다.');
+          return;
+        }
         liveStateRef.current.casesDb = latestAll;
         setCasesDb(latestAll);
         setIndustry(found.industry);
@@ -851,21 +860,6 @@ export default function App() {
       } else {
         setIsShardLoading(true);
       }
-    });
-  };
-
-  const handleSelectWorkType = (nextWorkType: string) => {
-    guardCaseSwitch(`「${nextWorkType}」 추천 사례`, () => {
-      setWorkType(nextWorkType);
-      setTaxonomyFilter(EMPTY_TAXONOMY_FILTER);
-      setPinnedCaseId(null);
-      setActiveSlide(0);
-      runGeneration({
-        workType: nextWorkType,
-        taxonomyFilter: EMPTY_TAXONOMY_FILTER,
-        pinnedCaseId: null,
-        isRegenerate: false,
-      });
     });
   };
 
@@ -1552,18 +1546,32 @@ export default function App() {
     return `${industry} · ${sub}`;
   }, [industry, workType, taxonomyFilter.equipGroup]);
 
-  const weeklyDays = useMemo<WeeklyPackageDayItem[]>(() => {
-    if (!weeklyModalOpen && !weeklyPrintDays) return [];
-    return buildWeeklyTbmPackage({
-      allCases: casesDb,
-      industry,
-      workType,
-      sourceFilter,
-      taxonomyFilter,
-      includeCrossProcess: siteInfo.includeCrossProcess,
-      anchorDate: siteInfo.educationDate || getTodayDateString(),
-      seedOffset: weeklySeed,
+  const [weeklyDays, setWeeklyDays] = useState<WeeklyPackageDayItem[]>([]);
+
+  useEffect(() => {
+    if (!weeklyModalOpen && !weeklyPrintDays) {
+      setWeeklyDays((prev) => (prev.length === 0 ? prev : []));
+      return;
+    }
+    let active = true;
+    void import('./utils/weeklyPackage').then(({ buildWeeklyTbmPackage }) => {
+      if (!active) return;
+      setWeeklyDays(
+        buildWeeklyTbmPackage({
+          allCases: casesDb,
+          industry,
+          workType,
+          sourceFilter,
+          taxonomyFilter,
+          includeCrossProcess: siteInfo.includeCrossProcess,
+          anchorDate: siteInfo.educationDate || getTodayDateString(),
+          seedOffset: weeklySeed,
+        })
+      );
     });
+    return () => {
+      active = false;
+    };
   }, [
     weeklyModalOpen,
     weeklyPrintDays,
@@ -2168,7 +2176,6 @@ export default function App() {
               : 'hidden lg:flex'
           }
           industry={industry}
-          workType={workType}
           sourceFilter={sourceFilter}
           taxonomyFilter={taxonomyFilter}
           pinnedCaseId={pinnedCaseId}
@@ -2185,7 +2192,6 @@ export default function App() {
           customDbCount={customCases.length}
           measurePresets={measurePresets}
           onSelectIndustry={handleSelectIndustry}
-          onSelectWorkType={handleSelectWorkType}
           onChangeSourceFilter={handleChangeSourceFilter}
           onChangeTaxonomyFilter={handleChangeTaxonomyFilter}
           onPinCase={handlePinCase}
@@ -2265,11 +2271,7 @@ export default function App() {
                 <>
                   <span className="text-slate-300" aria-hidden="true">·</span>
                   <span className="px-2 py-0.5 rounded bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold">
-                    {hasOfficialKoshaMeasures(effectiveMaterial.primaryCase)
-                      ? '공단 권고안 기반 · 현장 맞춤 편집됨'
-                      : isSifMatchedMeasures(effectiveMaterial.primaryCase)
-                        ? '공단 SIF 권고 기반 · 현장 맞춤 편집됨'
-                        : '표준 가이드 기반 · 현장 맞춤 반영'}
+                    {getMeasuresSourceCaption(effectiveMaterial.primaryCase, true)}
                   </span>
                   <button
                     type="button"
@@ -2676,19 +2678,28 @@ export default function App() {
                 )}
               </div>
             ) : outputFormat === 'slides' ? (
-              <SlideDeckView
-                material={effectiveMaterial}
-                siteInfo={siteInfo}
-                activeSlide={activeSlide}
-                onChangeSlide={setActiveSlide}
-                showKytAnswers={showKytAnswers}
-                onToggleKytAnswers={handleToggleKytAnswers}
-                onUpdateMeasures={handleUpdateMeasures}
-                onResetMeasures={handleResetMeasures}
-                onUpdateTbm={handleUpdateTbm}
-                onResetTbm={handleResetTbm}
-                slideRef={activeSlideRef}
-              />
+              <Suspense
+                fallback={
+                  <div className="py-16 flex items-center gap-2 text-[13px] font-semibold text-slate-500">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>교육용 슬라이드 불러오는 중...</span>
+                  </div>
+                }
+              >
+                <SlideDeckView
+                  material={effectiveMaterial}
+                  siteInfo={siteInfo}
+                  activeSlide={activeSlide}
+                  onChangeSlide={setActiveSlide}
+                  showKytAnswers={showKytAnswers}
+                  onToggleKytAnswers={handleToggleKytAnswers}
+                  onUpdateMeasures={handleUpdateMeasures}
+                  onResetMeasures={handleResetMeasures}
+                  onUpdateTbm={handleUpdateTbm}
+                  onResetTbm={handleResetTbm}
+                  slideRef={activeSlideRef}
+                />
+              </Suspense>
             ) : (
               <Suspense
                 fallback={

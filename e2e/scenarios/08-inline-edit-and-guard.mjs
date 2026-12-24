@@ -55,6 +55,14 @@ export const scenario08InlineEditAndGuard = {
         (await opsSheet.innerText()).includes('현장 추가 안전대책을 입력하세요.'),
         '「대책 추가」 버튼 클릭 시 새 예방대책 항목 추가됨'
       );
+      const addedDeleteBtn = opsSheet.getByRole('button', { name: '대책 삭제' }).last();
+      await addedDeleteBtn.hover().catch(() => {});
+      await addedDeleteBtn.click({ force: true });
+      await page.waitForTimeout(150);
+      api.assert(
+        !(await opsSheet.innerText()).includes('현장 추가 안전대책을 입력하세요.'),
+        '추가한 예방대책 항목「× 대책 삭제」클릭 시 즉시 삭제됨'
+      );
     }
 
     api.step('사례 전환 보호 모달(pendingCaseSwitch): 취소 시 편집 유지, 계속 전환 시 사례 전환');
@@ -72,6 +80,25 @@ export const scenario08InlineEditAndGuard = {
       '전환 확인 모달「취소」 클릭 시 현재 사례 및 편집 내용 보존'
     );
 
+    // Click Confirm -> case switches cleanly
+    await aside.getByRole('button', { name: '다른 사례로 새로운 교육자료 제작' }).click();
+    await guardDialog.waitFor({ state: 'visible', timeout: 3000 });
+    await guardDialog.getByRole('button', { name: '계속 전환' }).click();
+    await page.waitForTimeout(250);
+    api.assert(
+      !(await guardDialog.isVisible().catch(() => false)) &&
+        !(await opsSheet.innerText()).includes('E2E 현장 맞춤 수정 대책'),
+      '전환 확인 모달「계속 전환」 클릭 시 새 사례로 전환'
+    );
+
+    // Re-apply an inline edit so we also verify full restore on the new active case
+    await opsSheet.locator('[title="클릭하여 현장 여건에 맞게 수정·요약"]').first().click();
+    const restoreTextarea = opsSheet.locator('textarea').first();
+    await restoreTextarea.waitFor({ state: 'visible', timeout: 3000 });
+    await restoreTextarea.fill('E2E 복원 검증용 임시 수정 대책');
+    await restoreTextarea.press('Enter');
+    await page.waitForTimeout(200);
+
     // Restore official measures
     const resetMeasureBtn = opsSheet
       .getByRole('button', { name: /원문 복원|권고안 복원|가이드 복원/ })
@@ -81,7 +108,7 @@ export const scenario08InlineEditAndGuard = {
     const restoredText = await opsSheet.innerText();
     const restoredFooter = await opsSheet.locator('footer').innerText();
     api.assert(
-      !restoredText.includes('E2E 현장 맞춤 수정 대책') &&
+      !restoredText.includes('E2E 복원 검증용 임시 수정 대책') &&
         restoredFooter.includes('안전보건 교육자료') &&
         !restoredFooter.includes('현장 맞춤 반영'),
       '「↺ 공단 원문 복원」 클릭 시 원문 내용 및 기본 출처 표기 완전 복원'
@@ -158,9 +185,19 @@ export const scenario08InlineEditAndGuard = {
         api.warn('초장문 사례에서 발췌 버튼 미노출 (글자 수 예산 내 완전문 표시)');
       }
       await aside.getByRole('button', { name: '추천 사례로 전환' }).click().catch(() => {});
+      await page.waitForTimeout(150);
+      if (await guardDialog.isVisible().catch(() => false)) {
+        await guardDialog.getByRole('button', { name: '계속 전환' }).click();
+        await page.waitForTimeout(150);
+      }
     }
     await aside.getByRole('button', { name: '제작 설정' }).click();
     await aside.getByRole('button', { name: /전체 재해사례/ }).click();
+    await page.waitForTimeout(150);
+    if (await guardDialog.isVisible().catch(() => false)) {
+      await guardDialog.getByRole('button', { name: '계속 전환' }).click();
+      await page.waitForTimeout(200);
+    }
     await page.getByLabel('5. 교육 구성 변주 옵션').selectOption('auto');
   },
 };

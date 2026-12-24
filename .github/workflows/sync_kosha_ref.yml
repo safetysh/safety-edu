@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: sync-kosha-ref
@@ -15,6 +15,8 @@ concurrency:
 
 jobs:
   sync-kosha-ref:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -38,7 +40,15 @@ jobs:
           exit 0
 
       - name: Learn & Refresh KOSHA Reference Vocabulary
-        run: python scripts/learn_from_kosha_api.py --ref-only
+        run: |
+          if [ -f "public/data/db_con.json" ]; then
+            python scripts/learn_from_kosha_api.py --strict-audit
+          else
+            python scripts/learn_from_kosha_api.py --ref-only
+          fi
+
+      - name: Verify DB Integrity Gate
+        run: python scripts/verify_db_integrity.py
 
       - name: Commit updated KOSHA reference DBs
         run: |

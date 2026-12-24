@@ -74,14 +74,14 @@ def infer_canonical_eq_grp_from_api_name(name: str, desc: str = "", d1: str = ""
         return ""
     nd = f"{n} {desc or ''}"
 
-    if re.search(r"이륜차|이륜자동차|오토바이|전동\s*킥보드", n):
+    if re.search(r"이륜차|이륜자동차|오토바이|전동\s*킥보드|스쿠터", n):
         return "motorcycle_delivery"
-    if re.search(r"고소작업대|고소작업차|스카이차|시저형|굴절형\s*고소", n):
+    if re.search(r"고소\s*작업대|고소\s*작업차|스카이차|시저형|굴절형\s*고소", n):
         return "awp"
     if re.search(r"엘리베이터\s*피트|승강기\s*피트", n):
         return "edge_opening"
     if re.search(
-        r"승강기|엘리베이터|건설용\s*리프트|일반작업용\s*리프트|화물용\s*리프트|간이\s*리프트|운반용\s*리프트|자재\s*리프트|이삿짐\s*리프트|리프트\(일반작업용\)|기계식\s*주차|주차설비|승강로|에스컬레이터",
+        r"승강기|엘리베이터|건설용\s*리프트|일반작업용\s*리프트|화물용\s*리프트|간이\s*리프트|운반용\s*리프트|자재\s*리프트|이삿짐\s*리프트|계단형\s*리프트|리프트\(일반작업용\)|기계식\s*주차|주차설비|승강로|에스컬레이터",
         n,
     ):
         return "elevator_lift"
@@ -93,7 +93,7 @@ def infer_canonical_eq_grp_from_api_name(name: str, desc: str = "", d1: str = ""
         return "system_scaffold"
     if re.search(r"사다리", n) and not re.search(r"사다리차|고소작업대", n):
         return "ladder"
-    if re.search(r"지게차|오더피커|리치스태커|포크리프트", n):
+    if re.search(r"지게차|오더\s*피커|리치\s*스[태텍]커|포크리프트|톱\s*핸들러|드럼\s*피커", n):
         return "forklift"
     if re.search(r"굴착기|굴삭기|백호우|크램쉘", n):
         return "excavator"
@@ -102,7 +102,7 @@ def infer_canonical_eq_grp_from_api_name(name: str, desc: str = "", d1: str = ""
     if re.search(r"타워\s*크레인|이동식\s*크레인|카고\s*크레인|크레인|슬링|와이어로프|줄걸이|달기구", n):
         return "crane_rigging"
     if re.search(
-        r"항타기|항발기|불도저|스키드로더|로더|그레이더|펌프카|천공기|아스팔트|피니셔|롤러|노면\s*파쇄기|공기\s*압축기|모터그레이더|트렌처|스크레이퍼|다짐기|진동롤러",
+        r"항타기|항발기|불도저|스키드로더|로우?더|그레이더|펌프카|천공기|아스팔트|피니셔|로?울?러|노면\s*파쇄기|쇄석기|파일\s*컷팅기|공기\s*압축기|모터그레이더|트렌처|스크레이퍼|다짐기|진동롤러",
         n,
     ):
         return "construction_machinery"
@@ -110,12 +110,12 @@ def infer_canonical_eq_grp_from_api_name(name: str, desc: str = "", d1: str = ""
         return "press_forming"
     if re.search(r"컨베이어|이송장치|이송\s*벨트|벨트\s*컨베이어|스크류\s*컨베이어", n):
         return "conveyor_rotary"
-    if re.search(r"파쇄기|분쇄기|선별기|압축진개|진개차|폐기물.*압축|재활용.*압축|슈레더|폐기물\s*파쇄", n) and not re.search(
+    if re.search(r"파쇄기|분쇄기|선별기|압축진개|진개차|쓰레기\s*압축기|폐기물.*압축|재활용.*압축|슈레더|세단기|폐기물\s*파쇄", n) and not re.search(
         r"노면\s*파쇄기|조크러셔", n
     ):
         return "waste_crusher"
     if re.search(
-        r"배합기|혼합기|교반기|선반|밀링|연삭기|연마기|압연|롤러기|로봇|절단기|보링|와인더|둥근톱|목재\s*가공|CNC|머시닝|드릴기|태핑|호빙|셰이퍼|슬로터|브로칭|원심기|탈수기|연신기|방적기|직기|편직기|제지|초지기|인쇄기|포장기|충진기|조립기|세척기|권취기|압착기|분체|체질기",
+        r"배합기|혼합기|교반기|선반|밀링|연삭기|연마기|압연|롤러기|로봇|절단기|열\s*컷팅기|보링|와인더|둥근톱|목재\s*가공|CNC|머시닝|드릴기|태핑|호빙|셰이퍼|슬로터|브로칭|원심기|탈수기|연신기|방적기|직기|편직기|제지|초지기|인쇄기|포장기|충진기|조립기|세척기|권취기|압착기|분체|체질기",
         n,
         re.I,
     ):
@@ -130,22 +130,25 @@ def infer_canonical_eq_grp_from_api_name(name: str, desc: str = "", d1: str = ""
         return "steel_structure"
     if re.search(r"단부|개구부|작업발판|슬라브", n):
         return "edge_opening"
-    if re.search(r"배전반|분전반|배전실|변압기|전로|활선|충전부|고압선|수배전|차단기|개폐기|케이블|전신주|전주|전기설비|발전기", n):
+    if re.search(r"배전반|분전반|배전실|변압기|전로|활선|충전부|고압선|수배전|차단기|개폐기|케이블|전신주|전주|전기설비|발전기|무정전\s*전원장치", n):
         return "electrical"
-    if re.search(r"용접|용단|가열로|용해로|소각로|보일러|건조기|열교환기|버너|화덕|로\(|전기로|유도로|열처리로|도장부스|도장설비|압력용기", n):
+    if re.search(r"용접|용단|가열로|용해로|용선로|단조로|소각로|보일러|건조기|열교환기|버너|토치\s*램프|화덕|로\(|전기로|유도로|열처리로|열풍기|도장부스|도장설비|압력용기", n):
         return "hot_work_fire"
     if re.search(r"밀폐공간|저장탱크|반응기|반응조|정화조|집수정|맨홀|저수조|물탱크|오폐수|사일로|저장조|탱크|지하\s*피트|배수조|혼화조", n):
         return "confined_space"
     if re.search(
-        r"화물차|트럭|트레일러|덤프|카고|윙바디|탱크로리|믹서트럭|레미콘|버스|승합차|승용차|철도차량|기관차|열차|견인차|트랙터\s*헤드|특장차|차량",
+        r"화물차|화물자동차|자동차|트럭|트레일러|덤프|카고|윙바디|탱크로리|믹서트럭|레미콘|버스|승합차|승용차|콜밴|택시|카캐리어|트랜스포터|활어차|철도차량|기관차|열차|견인차|트랙터\s*헤드|특장차|차량",
         n,
     ):
         return "cargo_vehicle"
-    if re.search(r"자동차\s*리프트|차량\s*리프트|유압\s*잭|정비\s*리프트", n):
+    if re.search(r"자동차\s*리프트|차량\s*리프트|유압\s*잭|정비\s*리프트|타이어\s*탈착기|휠\s*발란서", n):
         return "vehicle_hydraulic_repair"
-    if re.search(r"벌목|벌도목|예초기|체인톱|기계톱|트랙터|경운기|콤바인|이앙기|방제기|농기계|수확기|사료\s*배합", n):
+    if re.search(
+        r"벌목|벌도목|예초기|체인톱|기계톱|엔진\s*고지톱|유압도끼|자동지타기|전정기|식혈기|타워야더|펠러번처|포워더|휠스키더|트[랙렉]터|경운기|콤바인|이앙기|방제기|농기계|수확기|탈곡기|동력운반차|농약살포기|관리기|사료\s*배합",
+        n,
+    ):
         return "forestry_agri"
-    if re.search(r"주방|조리|육절기|세절기|국솥|튀김기|반죽기|제빵|식품\s*가공|식기세척|오븐|가스레인지", n):
+    if re.search(r"주방|조리|육절기|세절기|국솥|튀김기|반죽기|제빵|식품\s*가공|식기세척|오븐|가스\s*레?인지|가스취사기", n):
         return "kitchen_food"
 
     if desc:
@@ -525,6 +528,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Learn canonical taxonomy dictionaries from all 9 KOSHA/MOLEG APIs.")
     parser.add_argument("--ref-only", action="store_true", help="Only learn from public/data/kosha_ref/*.json")
     parser.add_argument("--strict-audit", action="store_true", help="Fail-Closed: exit 1 if any hard API-vs-DB conflict is detected")
+    parser.add_argument("--dry-run", action="store_true", help="Run learning & audit in-memory without writing learned_taxonomy.json")
     args = parser.parse_args()
 
     payload = build_learned_taxonomy(ref_only=args.ref_only)
@@ -544,7 +548,7 @@ def main() -> int:
     lc = payload["learned_counts"]
     print(
         f"[9종 API 통합 학습 완료] 기계설비={lc['machinery_to_eq_grp']}건 "
-        f"(API관측 +{lc['sif_observed_added']} · SIF공출현 {lc['sif_cooccur_eq_grp']}) · "
+        f"(API관측 +{lc['sif_observed_added']} · SIF공출현 {lc['sif_cooccur_eq_grp']} · 미매핑={lc['unmapped_official_machinery_names']}) · "
         f"건설공종={lc['con_trade_to_work_type']} · 세부공정={lc['con_sub_to_work_type']} · 업종코드={lc['industry_code_to_industry']}"
     )
     print(
@@ -562,7 +566,9 @@ def main() -> int:
             f"비정상URL={lm['invalid_url_or_empty_law_count']}건"
         )
 
-    if prev_sha == new_sha and OUT_PATH.exists():
+    if args.dry_run:
+        print(f"[DRY-RUN] learned_taxonomy.json 쓰기 생략 (sha256={new_sha[:12]}...)")
+    elif prev_sha == new_sha and OUT_PATH.exists():
         print(f"[SKIP] learned_taxonomy.json 변경 없음 (sha256={new_sha[:12]}...)")
     else:
         doc = {

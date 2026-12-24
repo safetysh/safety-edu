@@ -83,8 +83,9 @@ export const scenario09DrawerAndFormats = {
 
     api.step('출력 형식「슬라이드」전환 -> 버튼 & ArrowRight/ArrowLeft 단축키로 1~5장 순회');
     await aside.getByRole('button', { name: '슬라이드', exact: true }).click();
+    await page.getByRole('button', { name: '다음 슬라이드' }).waitFor({ state: 'visible', timeout: 8000 });
     await waitFontsReady(page);
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(150);
 
     // Move 1 -> 2 -> 3 -> 4 -> 5 using ArrowRight & Next button
     await page.keyboard.press('ArrowRight');

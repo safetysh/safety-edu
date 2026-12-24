@@ -18,11 +18,8 @@ import {
 import { CustomSiteInfo, GeneratedMaterial } from '../types/safety';
 import { AccidentMechanismDiagram, HazardPictogram } from './SafetyVisuals';
 import { ScaledDocumentFrame } from './ScaledDocumentFrame';
-import {
-  getCaseTranslations,
-  getForeignLanguageNativeLabel,
-  getSeasonalTranslation,
-} from '../data/multilingualDict';
+import { getForeignLanguageNativeLabel } from '../data/multilingualMeta';
+import { useMultilingualDict } from '../utils/multilingualLoader';
 import { SEASONAL_RISKS } from '../data/seasonalRisks';
 import {
   fitFactualOverviewForA4,
@@ -107,10 +104,15 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
   const dateLabel = siteInfo.educationDate || new Date().toISOString().slice(0, 10);
   const instructorLabel = siteInfo.instructorName.trim() || '________________';
 
-  const translations = getCaseTranslations(c, siteInfo.foreignLanguage);
+  const multilingualDict = useMultilingualDict(siteInfo.foreignLanguage);
+  const translations = multilingualDict
+    ? multilingualDict.getCaseTranslations(c, siteInfo.foreignLanguage)
+    : null;
   const langLabel = getForeignLanguageNativeLabel(siteInfo.foreignLanguage);
   const season = SEASONAL_RISKS[siteInfo.seasonRisk];
-  const seasonTrans = getSeasonalTranslation(siteInfo.seasonRisk, siteInfo.foreignLanguage);
+  const seasonTrans = multilingualDict
+    ? multilingualDict.getSeasonalTranslation(siteInfo.seasonRisk, siteInfo.foreignLanguage)
+    : null;
 
   const slideTier = useMemo(() => {
     const overviewLen = Math.min(250, getCaseOverviewVerbatim(c).length);

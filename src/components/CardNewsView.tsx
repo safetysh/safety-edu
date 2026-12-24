@@ -6,11 +6,8 @@ import {
   ResolvedLegalReference,
 } from '../types/safety';
 import { HazardPictogram } from './SafetyVisuals';
-import {
-  getCaseTranslations,
-  getForeignLanguageNativeLabel,
-  getSeasonalTranslation,
-} from '../data/multilingualDict';
+import { getForeignLanguageNativeLabel } from '../data/multilingualMeta';
+import { useMultilingualDict } from '../utils/multilingualLoader';
 import { SEASONAL_RISKS } from '../data/seasonalRisks';
 import {
   CapturedPngAsset,
@@ -74,10 +71,15 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
       ? sourceBrand.primaryHex
       : theme.primaryHex;
 
-  const translations = getCaseTranslations(c, siteInfo.foreignLanguage);
+  const multilingualDict = useMultilingualDict(siteInfo.foreignLanguage);
+  const translations = multilingualDict
+    ? multilingualDict.getCaseTranslations(c, siteInfo.foreignLanguage)
+    : null;
   const langLabel = getForeignLanguageNativeLabel(siteInfo.foreignLanguage);
   const season = SEASONAL_RISKS[siteInfo.seasonRisk];
-  const seasonTrans = getSeasonalTranslation(siteInfo.seasonRisk, siteInfo.foreignLanguage);
+  const seasonTrans = multilingualDict
+    ? multilingualDict.getSeasonalTranslation(siteInfo.seasonRisk, siteInfo.foreignLanguage)
+    : null;
 
   const siteLabel = siteInfo.siteName.trim()
     ? `현장: ${siteInfo.siteName.trim()}`
