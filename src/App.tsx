@@ -46,6 +46,8 @@ import {
   EMPTY_TAXONOMY_FILTER,
   getEquipGroupLabel,
   getRiskFactorLabel,
+  hasActiveTaxonomyFilter,
+  pruneTaxonomyFilter,
 } from './data/taxonomyDict';
 import {
   GenerationHistoryState,
@@ -107,15 +109,18 @@ const CardNewsView = lazy(() =>
 );
 import {
   LinkedFolderInfo,
+  clearEvidencePhotoDrafts,
   disconnectLinkedFolder,
   generateHistoryRecordId,
   getLinkedFolderInfo,
   isFolderSyncSupported,
+  loadEvidencePhotoDrafts,
   loadLocalEducationHistory,
   mergeHistoryRecords,
   normalizeSiteKey,
   parseImportedHistoryJson,
   pickAndLinkHistoryFolder,
+  saveEvidencePhotoDraft,
   saveLocalEducationHistory,
   sortHistoryRecords,
   syncAllFilesFromLinkedFolder,
@@ -185,8 +190,16 @@ export default function App() {
     () => initialDeepLink.industry ?? '건설현장'
   );
   const [workType, setWorkType] = useState<string>('ALL');
-  const [sourceFilter, setSourceFilter] = useState<SourceFilterTab>('ALL');
-  const [taxonomyFilter, setTaxonomyFilter] = useState<TaxonomyFilter>(EMPTY_TAXONOMY_FILTER);
+  const [sourceFilter, setSourceFilter] = useState<SourceFilterTab>(
+    () => initialDeepLink.sourceFilter ?? 'ALL'
+  );
+  const [taxonomyFilter, setTaxonomyFilter] = useState<TaxonomyFilter>(() => ({
+    ...EMPTY_TAXONOMY_FILTER,
+    equipGroup: initialDeepLink.equipGroup ?? '',
+    tradeGroup: initialDeepLink.tradeGroup ?? '',
+    subProcess: initialDeepLink.subProcess ?? '',
+    riskFactorCode: initialDeepLink.riskFactorCode ?? '',
+  }));
   const [pinnedCaseId, setPinnedCaseId] = useState<string | null>(null);
   const [outputFormat, setOutputFormat] = useState<OutputFormat>(
     () => initialDeepLink.outputFormat ?? 'ops'
@@ -295,14 +308,18 @@ export default function App() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [localData, folderInfo] = await Promise.all([
+      const [localData, folderInfo, photoDrafts] = await Promise.all([
         loadLocalEducationHistory(),
         getLinkedFolderInfo(),
+        loadEvidencePhotoDrafts(),
       ]);
       if (cancelled) return;
       setEducationRecords(localData.records);
       setHistoryDeletedIds(localData.deletedIds);
       setLinkedFolder(folderInfo);
+      if (photoDrafts[0] || photoDrafts[1]) {
+        setEvidencePhotos((prev) => [prev[0] ?? photoDrafts[0], prev[1] ?? photoDrafts[1]]);
+      }
 
       if (folderInfo.connected && folderInfo.permission === 'granted') {
         const synced = await syncAllFilesFromLinkedFolder(
@@ -467,7 +484,7 @@ export default function App() {
   // so Korean-only mode incurs zero additional network requests or initial bundle overhead.
   useEffect(() => {
     if (siteInfo.foreignLanguage === 'none') return;
-    void loadMultilingualDict();
+    void loadMultilingualDict(siteInfo.foreignLanguage);
     if (mediaI18nDb) return;
     const controller = new AbortController();
     loadRefsMediaI18n(controller.signal).then((i18n) => {
@@ -515,10 +532,25 @@ export default function App() {
         snap.isPrimaryStandardModel;
 
       if (needsGeneration) {
+        const scopedForPrune = nextCases.filter((item) => {
+          if (item.industry !== snap.industry) return false;
+          if (snap.sourceFilter === 'ALL') return true;
+          return item.source_type === snap.sourceFilter;
+        });
+        const effectiveTaxFilter = hasActiveTaxonomyFilter(snap.taxonomyFilter)
+          ? pruneTaxonomyFilter(scopedForPrune, snap.taxonomyFilter)
+          : snap.taxonomyFilter;
+        const taxChanged =
+          effectiveTaxFilter.equipGroup !== snap.taxonomyFilter.equipGroup ||
+          effectiveTaxFilter.tradeGroup !== snap.taxonomyFilter.tradeGroup ||
+          effectiveTaxFilter.subProcess !== snap.taxonomyFilter.subProcess ||
+          effectiveTaxFilter.riskFactorCode !== snap.taxonomyFilter.riskFactorCode;
+
         const shouldKeepCurrent =
           Boolean(snap.pinnedCaseId) ||
           (isSameIndustryAsCurrent &&
             !snap.isPrimaryStandardModel &&
+            !taxChanged &&
             (regenSeqRef.current > 0 || (snap.isExactMatch && snap.sourceFilter === 'ALL')));
 
         const fresh = generateEducationMaterial({
@@ -526,7 +558,7 @@ export default function App() {
           industry: snap.industry,
           workType: snap.workType,
           sourceFilter: snap.sourceFilter,
-          taxonomyFilter: snap.taxonomyFilter,
+          taxonomyFilter: effectiveTaxFilter,
           pinnedCaseId: snap.pinnedCaseId,
           variationOption: snap.variationOption,
           includeCrossProcess: snap.includeCrossProcess,
@@ -536,6 +568,10 @@ export default function App() {
         });
 
         if (!cancelled) {
+          if (taxChanged) {
+            liveStateRef.current.taxonomyFilter = effectiveTaxFilter;
+            setTaxonomyFilter(effectiveTaxFilter);
+          }
           liveStateRef.current.history = fresh.nextHistory;
           liveStateRef.current.isExactMatch = fresh.material.isExactMatch;
           liveStateRef.current.primaryIndustry = fresh.material.primaryCase.industry;
@@ -1501,6 +1537,8 @@ export default function App() {
     const shareUrl = buildDeepLinkUrl({
       caseId: effectiveMaterial.primaryCase.id,
       industry: effectiveMaterial.primaryCase.industry,
+      sourceFilter,
+      taxonomyFilter,
       outputFormat,
       variationOption,
       foreignLanguage: siteInfo.foreignLanguage,
@@ -1535,6 +1573,7 @@ export default function App() {
 
   const handleUpdateEvidencePhoto = useCallback((slotIdx: 0 | 1, dataUrl: string | null) => {
     setEvidencePhotos((prev) => (slotIdx === 0 ? [dataUrl, prev[1]] : [prev[0], dataUrl]));
+    void saveEvidencePhotoDraft(slotIdx, dataUrl);
   }, []);
 
   const weeklyScopeLabel = useMemo(() => {
@@ -1773,6 +1812,9 @@ export default function App() {
         const nextRecords = sortHistoryRecords([newRecord, ...educationRecords]);
         await saveLocalEducationHistory(nextRecords, historyDeletedIds);
         setEducationRecords(nextRecords);
+        // Active session single-draft lifecycle: clear temp evidence photos after completion confirm
+        setEvidencePhotos([null, null]);
+        void clearEvidencePhotoDrafts();
 
         // If a PC/company drive folder is linked, perform Read-Merge-Write on {siteName}_안전교육이력.json
         if (linkedFolder.connected) {

@@ -68,10 +68,34 @@ export const scenario13TbmEvidenceSheet = {
       mimeType: 'image/png',
       buffer: Buffer.from(TINY_PNG_BASE64, 'base64'),
     });
-    await page.waitForTimeout(350);
+    await page.waitForTimeout(450);
     const removeBtn = page.getByRole('button', { name: '사진 1 제거' });
     await removeBtn.waitFor({ state: 'visible', timeout: 3000 });
     api.assert(await removeBtn.isVisible(), '유효 PNG 업로드 시 사진 1 미리보기 및 제거 버튼 노출');
+
+    api.step('새로고침 후 IndexedDB 증빙 사진 드래프트 복원 확인');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('main .ops-print-page').first().waitFor({ state: 'visible', timeout: 10000 });
+    await waitFontsReady(page);
+    await page.waitForTimeout(350);
+    await aside.getByRole('button', { name: '제작 설정' }).click();
+    await page.waitForTimeout(150);
+    const evidenceSwitchAfter = aside
+      .locator('label', { hasText: /TBM 증빙 별지 출력/ })
+      .first()
+      .getByRole('switch');
+    await evidenceSwitchAfter.waitFor({ state: 'visible', timeout: 3000 });
+    if ((await evidenceSwitchAfter.getAttribute('aria-checked')) !== 'true') {
+      await evidenceSwitchAfter.click();
+    }
+    await waitFontsReady(page);
+    await page.waitForTimeout(400);
+    const removeBtnAfterReload = page.getByRole('button', { name: '사진 1 제거' });
+    await removeBtnAfterReload.waitFor({ state: 'visible', timeout: 3000 });
+    api.assert(
+      await removeBtnAfterReload.isVisible(),
+      '페이지 새로고침 후 IndexedDB Blob 드래프트에서 사진 1 자동 복원 확인'
+    );
 
     api.step('증빙 별지 PNG 저장 다운로드 실측 검증');
     const pngRes = await captureAndValidateDownload(page, ctx, {
@@ -85,11 +109,15 @@ export const scenario13TbmEvidenceSheet = {
       { detail: pngRes.notes }
     );
 
-    // Remove uploaded photo and disable switch cleanly
-    await removeBtn.click();
-    await page.waitForTimeout(150);
-    if ((await evidenceSwitch.getAttribute('aria-checked')) === 'true') {
-      await evidenceSwitch.click();
+    // Remove uploaded photo -> confirm removed and disable switch cleanly
+    await removeBtnAfterReload.click();
+    await page.waitForTimeout(200);
+    api.assert(
+      (await removeBtnAfterReload.count()) === 0,
+      '사진 1 제거 클릭 시 미리보기 및 드래프트 정리 확인'
+    );
+    if ((await evidenceSwitchAfter.getAttribute('aria-checked')) === 'true') {
+      await evidenceSwitchAfter.click();
       await page.waitForTimeout(150);
     }
   },

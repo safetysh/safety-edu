@@ -17,7 +17,7 @@ import {
   isIosDevice,
   triggerBlobDownload,
 } from '../utils/exportImage';
-import { getPublicSourceRef } from '../utils/textFit';
+import { formatDisplayEquipment, getPublicSourceRef } from '../utils/textFit';
 
 interface TbmEvidenceSheetViewProps {
   material: GeneratedMaterial;
@@ -289,7 +289,7 @@ export const TbmEvidenceSheetView: React.FC<TbmEvidenceSheetViewProps> = React.m
                       금일 교육 주제
                     </th>
                     <td colSpan={3} className="px-2.5 py-2 font-bold text-slate-950 leading-snug">
-                      {c.title} <span className="font-medium text-slate-600">(기인물: {c.equipment})</span>
+                      {c.title} <span className="font-medium text-slate-600" title={formatDisplayEquipment(c, Boolean(siteInfo.showAdminMeta)).titleHint}>(기인물: {formatDisplayEquipment(c, Boolean(siteInfo.showAdminMeta)).label})</span>
                     </td>
                   </tr>
                   <tr>

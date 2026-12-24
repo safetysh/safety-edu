@@ -1,4 +1,5 @@
 import { AccidentCase, SourceBrandStyle, SOURCE_BRAND_STYLES, SourceType } from '../types/safety';
+import { getEquipGroupLabel } from '../data/taxonomyDict';
 
 export interface OverviewFitResult {
   fontSizeCss: string;
@@ -466,4 +467,42 @@ export function isOccurredWithinDays(occurredDate?: string, days = 30): boolean 
   const diffMs = now.getTime() - dt.getTime();
   // Allow slight timezone ahead tolerance (-2 days) up to `days`
   return diffMs >= -2 * 86400_000 && diffMs <= days * 86400_000;
+}
+
+const AMBIGUOUS_EQUIPMENT_RE = /^(?:분류\s*불가|분류불능|원인\s*미상|미상|기타|해당\s*없음)$/i;
+
+export function isAmbiguousEquipment(raw?: string): boolean {
+  const s = (raw || '').trim();
+  return !s || AMBIGUOUS_EQUIPMENT_RE.test(s);
+}
+
+/**
+ * Returns a clean field-friendly equipment label when the raw KOSHA `orgtNm`
+ * is ambiguous (`분류 불가`, `분류불능`, `원인미상`, etc.), WITHOUT ever mutating
+ * the underlying Read-Only `c.equipment` / `c.sif_meta.orgtNm` field.
+ */
+export function formatDisplayEquipment(
+  c: Pick<AccidentCase, 'equipment' | 'equip_group'>,
+  showAdminMeta = false
+): { label: string; titleHint?: string; isSubstituted: boolean } {
+  const raw = (c.equipment || '').trim();
+  if (!isAmbiguousEquipment(raw)) {
+    return { label: raw, isSubstituted: false };
+  }
+  const groupLabel = c.equip_group ? getEquipGroupLabel(c.equip_group) : '';
+  if (!groupLabel) {
+    return { label: raw || '일반 설비', isSubstituted: false };
+  }
+  if (showAdminMeta) {
+    return {
+      label: raw ? `${groupLabel} (원문: ${raw})` : groupLabel,
+      titleHint: raw ? `공단 원문 기인물: ${raw}` : undefined,
+      isSubstituted: true,
+    };
+  }
+  return {
+    label: groupLabel,
+    titleHint: raw ? `공단 원문 기인물: ${raw}` : undefined,
+    isSubstituted: true,
+  };
 }

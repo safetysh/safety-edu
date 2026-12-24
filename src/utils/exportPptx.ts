@@ -10,6 +10,7 @@ import { SEASONAL_RISKS } from '../data/seasonalRisks';
 import {
   fitFactualOverviewForA4,
   formatCrossProcessSummaryVerbatim,
+  formatDisplayEquipment,
   formatDynamicKytQuestion,
   formatSourceHeaderBadge,
   getCaseOverviewVerbatim,
@@ -28,6 +29,29 @@ import {
 } from '../services/legalLoader';
 
 const FONT = 'Malgun Gothic';
+
+function getPptxFontFace(lang: CustomSiteInfo['foreignLanguage']): string {
+  if (lang === 'th') return 'Tahoma';
+  if (lang === 'km') return 'Leelawadee UI';
+  return FONT;
+}
+
+function excerptLawAtBoundary(text: string, maxLen = 355): string {
+  if (text.length <= maxLen + 5) return text;
+  const minCut = Math.floor(maxLen * 0.55);
+  const windowText = text.slice(0, maxLen);
+  const markers = [' ①', ' ②', ' ③', ' ④', ' ⑤', '. ', '다.'];
+  let bestCut = -1;
+  for (const marker of markers) {
+    const idx = windowText.lastIndexOf(marker);
+    if (idx >= minCut) {
+      const candidate = marker.startsWith(' ') ? idx : idx + marker.length;
+      if (candidate > bestCut) bestCut = candidate;
+    }
+  }
+  const cutAt = bestCut >= minCut ? bestCut : maxLen;
+  return `${text.slice(0, cutAt).trimEnd()}… [전문: law.go.kr 확인]`;
+}
 
 function sanitizeFileName(text: string): string {
   return text.replace(/[\\/:*?"<>|\s·]+/g, '_').replace(/_+/g, '_').slice(0, 42);
@@ -73,7 +97,11 @@ export async function downloadSafetyPptx(
   const instructorLabel = siteInfo.instructorName.trim() || '________________';
 
   const multilingualDict =
-    siteInfo.foreignLanguage !== 'none' ? await loadMultilingualDict() : null;
+    siteInfo.foreignLanguage !== 'none'
+      ? await loadMultilingualDict(siteInfo.foreignLanguage)
+      : null;
+  const transFont = getPptxFontFace(siteInfo.foreignLanguage);
+  const displayEquip = formatDisplayEquipment(c, Boolean(siteInfo.showAdminMeta)).label;
   const translations = multilingualDict
     ? multilingualDict.getCaseTranslations(c, siteInfo.foreignLanguage)
     : null;
@@ -317,8 +345,8 @@ export async function downloadSafetyPptx(
 
     slide.addText(
       isMeasuresEdited
-        ? `중점 기인물: ${c.equipment}   |   ${measuresAttributionLabel}`
-        : `중점 기인물: ${c.equipment}`,
+        ? `중점 기인물: ${displayEquip}   |   ${measuresAttributionLabel}`
+        : `중점 기인물: ${displayEquip}`,
       {
         x: 0.55,
         y: 3.22,
@@ -370,11 +398,12 @@ export async function downloadSafetyPptx(
         y: 4.44,
         w: 6.3,
         h: 0.4,
-        fontFace: FONT,
+        fontFace: transFont,
         fontSize: 10.2,
         bold: true,
         color: coverSloganTransColor,
         valign: 'top',
+        fit: 'shrink',
       });
     }
 
@@ -471,8 +500,8 @@ export async function downloadSafetyPptx(
 
     const factBadgePrefix = isOfficialKosha ? '공단 공식 원문' : '표준 교육모델';
     const overviewHeader = fit.isExcerpted
-      ? `[${factBadgePrefix} · 원문 일부 발췌]  기인물: ${c.equipment}`
-      : `[${factBadgePrefix}]  기인물: ${c.equipment}`;
+      ? `[${factBadgePrefix} · 원문 일부 발췌]  기인물: ${displayEquip}`
+      : `[${factBadgePrefix}]  기인물: ${displayEquip}`;
 
     slide.addText(overviewHeader, {
       x: 0.62,
@@ -494,6 +523,7 @@ export async function downloadSafetyPptx(
       fontSize: overviewPt,
       color: '0F172A',
       valign: 'top',
+      fit: 'shrink',
     });
 
     if (c.disclaimer) {
@@ -627,7 +657,7 @@ export async function downloadSafetyPptx(
         valign: 'middle',
       });
 
-      c.ox_comparison.forEach((pair, idx) => {
+      c.ox_comparison.slice(0, 2).forEach((pair, idx) => {
         const yBase = 1.32 + idx * 1.88;
 
         slide.addShape(pptx.ShapeType.rect, {
@@ -658,6 +688,7 @@ export async function downloadSafetyPptx(
           bold: true,
           color: '1E293B',
           valign: 'top',
+          fit: 'shrink',
         });
 
         slide.addShape(pptx.ShapeType.rightArrow, {
@@ -697,6 +728,7 @@ export async function downloadSafetyPptx(
           bold: true,
           color: '1E293B',
           valign: 'top',
+          fit: 'shrink',
         });
 
         slide.addShape(pptx.ShapeType.rect, {
@@ -716,6 +748,7 @@ export async function downloadSafetyPptx(
           fontSize: 9.6,
           color: '475569',
           valign: 'middle',
+          fit: 'shrink',
         });
       });
     } else if (isSif) {
@@ -768,6 +801,7 @@ export async function downloadSafetyPptx(
         bold: true,
         color: '0F172A',
         valign: 'top',
+        fit: 'shrink',
       });
 
       slide.addText('재해유발요인 (Precursor)', {
@@ -789,6 +823,7 @@ export async function downloadSafetyPptx(
         fontSize: 10.5,
         color: '0F172A',
         valign: 'top',
+        fit: 'shrink',
       });
 
       // Right side: Category & O/X contrast
@@ -819,7 +854,7 @@ export async function downloadSafetyPptx(
         color: 'FFFFFF',
         valign: 'middle',
       });
-      slide.addText(`• 공종·업종: ${c.process || c.industry}\n• 핵심 기인물: ${c.equipment}\n• 출처: ${getPublicSourceRef(c)}`, {
+      slide.addText(`• 공종·업종: ${c.process || c.industry}\n• 핵심 기인물: ${displayEquip}\n• 출처: ${getPublicSourceRef(c)}`, {
         x: 5.27,
         y: 1.48,
         w: 4.12,
@@ -828,6 +863,7 @@ export async function downloadSafetyPptx(
         fontSize: 10.2,
         color: '1E293B',
         valign: 'top',
+        fit: 'shrink',
       });
 
       slide.addShape(pptx.ShapeType.rect, {
@@ -857,6 +893,7 @@ export async function downloadSafetyPptx(
         fontSize: 9.8,
         color: 'B91C1C',
         valign: 'top',
+        fit: 'shrink',
       });
       slide.addText(`O  ${c.ox_comparison[0].right}`, {
         x: 5.27,
@@ -868,6 +905,7 @@ export async function downloadSafetyPptx(
         bold: true,
         color: '15803D',
         valign: 'top',
+        fit: 'shrink',
       });
     } else {
       slide.addShape(pptx.ShapeType.rect, {
@@ -898,7 +936,7 @@ export async function downloadSafetyPptx(
         valign: 'middle',
       });
 
-      c.direct_causes.forEach((cause, idx) => {
+      c.direct_causes.slice(0, 3).forEach((cause, idx) => {
         const yPos = 1.52 + idx * 1.1;
         slide.addShape(pptx.ShapeType.rect, {
           x: 0.62,
@@ -927,6 +965,7 @@ export async function downloadSafetyPptx(
           fontSize: 10.2,
           color: '0F172A',
           valign: 'top',
+          fit: 'shrink',
         });
       });
 
@@ -958,17 +997,18 @@ export async function downloadSafetyPptx(
         valign: 'middle',
       });
 
-      c.root_causes.forEach((root, idx) => {
-        const yPos = 1.48 + idx * 0.82;
+      c.root_causes.slice(0, 3).forEach((root, idx) => {
+        const yPos = 1.48 + idx * 0.58;
         slide.addText(`• ${root}`, {
           x: 5.27,
           y: yPos,
           w: 4.12,
-          h: 0.72,
+          h: 0.54,
           fontFace: FONT,
-          fontSize: 10.5,
+          fontSize: 10,
           color: '1E293B',
           valign: 'top',
+          fit: 'shrink',
         });
       });
 
@@ -1067,29 +1107,40 @@ export async function downloadSafetyPptx(
       });
 
       const measureTrans = translations?.measures[idx] ?? null;
-      const hasTransRow = Boolean(measureTrans && count <= 4);
+      const hasTransRow = Boolean(measureTrans);
       slide.addText(measure, {
         x: 1.05,
-        y: hasTransRow ? yPos + 0.05 : yPos + 0.04,
+        y: hasTransRow ? yPos + (count >= 5 ? 0.02 : 0.05) : yPos + 0.04,
         w: leftW - 0.7,
-        h: hasTransRow ? boxH * 0.54 : boxH - 0.08,
+        h: hasTransRow ? boxH * (count >= 5 ? 0.52 : 0.54) : boxH - 0.08,
         fontFace: FONT,
-        fontSize: count >= 5 ? 9.4 : hasTransRow ? 10 : hasFallbackCore ? 10.2 : 11,
+        fontSize:
+          count >= 5
+            ? hasTransRow
+              ? 8.6
+              : 9.4
+            : hasTransRow
+              ? 10
+              : hasFallbackCore
+                ? 10.2
+                : 11,
         bold: true,
         color: '0F172A',
         valign: 'middle',
+        fit: 'shrink',
       });
 
       if (hasTransRow && measureTrans) {
         slide.addText(measureTrans, {
           x: 1.05,
-          y: yPos + boxH * 0.55,
+          y: yPos + boxH * (count >= 5 ? 0.53 : 0.55),
           w: leftW - 0.7,
-          h: boxH * 0.4,
-          fontFace: FONT,
-          fontSize: 8.8,
+          h: boxH * (count >= 5 ? 0.43 : 0.4),
+          fontFace: transFont,
+          fontSize: count >= 5 ? 7.6 : 8.8,
           color: primaryAccentPptx,
           valign: 'top',
+          fit: 'shrink',
         });
       }
     });
@@ -1111,10 +1162,11 @@ export async function downloadSafetyPptx(
         y: 3.99,
         w: leftW - 0.22,
         h: 0.56,
-        fontFace: FONT,
+        fontFace: transFont,
         fontSize: 7.8,
         color: '1E293B',
         valign: 'middle',
+        fit: 'shrink',
       });
     }
 
@@ -1400,11 +1452,12 @@ export async function downloadSafetyPptx(
         y: 4.6,
         w: 3.35,
         h: 0.36,
-        fontFace: FONT,
+        fontFace: transFont,
         fontSize: 8.4,
         bold: true,
         color: 'FDE68A',
         valign: 'top',
+        fit: 'shrink',
       });
     } else if (seasonTrans) {
       slide.addText(seasonTrans, {
@@ -1412,9 +1465,10 @@ export async function downloadSafetyPptx(
         y: 4.68,
         w: 3.35,
         h: 0.28,
-        fontFace: FONT,
+        fontFace: transFont,
         fontSize: 8,
         color: 'CBD5E1',
+        fit: 'shrink',
       });
     }
   }
@@ -1497,10 +1551,7 @@ export async function downloadSafetyPptx(
 
       const primaryLaw = legalRef.laws[0];
       const cleanLawContent = stripStrayHtmlTags(primaryLaw.content);
-      const lawSnippet =
-        cleanLawContent.length > 360
-          ? `${cleanLawContent.slice(0, 355)}… [전문: law.go.kr 확인]`
-          : cleanLawContent;
+      const lawSnippet = excerptLawAtBoundary(cleanLawContent, 355);
       const lawHeader = `${primaryLaw.title}${primaryLaw.latest_amended_date ? ` (최근 개정/신설 ${primaryLaw.latest_amended_date})` : ''}`;
 
       slide.addText(lawHeader, {
@@ -1522,6 +1573,7 @@ export async function downloadSafetyPptx(
         fontSize: 8.2,
         color: '1E293B',
         valign: 'top',
+        fit: 'shrink',
       });
       curY += lawBoxH + 0.14;
     }

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { GeneratedMaterial } from '../types/safety';
 import {
+  formatDisplayEquipment,
   getCaseOverviewVerbatim,
   getMeasuresSourceCaption,
   getPublicSourceRef,
@@ -214,7 +215,7 @@ export const MobileEditSheet: React.FC<MobileEditSheetProps> = ({
                 )}
                 <span>사실 영역 원문 고정 (수정 불가)</span>
               </span>
-              <span className="text-[11px] font-medium text-slate-600 shrink-0">기인물: {c.equipment}</span>
+              <span className="text-[11px] font-medium text-slate-600 shrink-0" title={formatDisplayEquipment(c).titleHint}>기인물: {formatDisplayEquipment(c).label}</span>
             </div>
             <p className="text-slate-700 leading-snug line-clamp-2">{getCaseOverviewVerbatim(c)}</p>
             <p className="text-[10.5px] text-slate-500 truncate">

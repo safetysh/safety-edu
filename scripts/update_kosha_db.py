@@ -2728,7 +2728,7 @@ LEGAL_WORK_GROUPS = [
         "notice_query": "벌목 작업",
         "media_queries": ["벌목 작업", "임업 벌목", "예초기", "조경 작업"],
         "guide_keywords": ["벌목", "예초기", "임업", "작업계획서", "보호구"],
-        "guide_exclude_keywords": ["공기질", "방사선"],
+        "guide_exclude_keywords": ["공기질", "방사선", "강교", "교량", "타워크레인"],
         "guide_preferred_prefixes": ["G", "M", "A"],
     },
     {
@@ -2739,7 +2739,7 @@ LEGAL_WORK_GROUPS = [
         "notice_query": "천장크레인",
         "media_queries": ["천장크레인", "호이스트", "줄걸이", "크레인 인양"],
         "guide_keywords": ["천장크레인", "호이스트", "크레인", "줄걸이", "양중"],
-        "guide_exclude_keywords": ["공기질", "방사선"],
+        "guide_exclude_keywords": ["공기질", "방사선", "타워크레인", "이동식크레인"],
         "guide_preferred_prefixes": ["M", "G", "C"],
     },
     {
@@ -2750,7 +2750,7 @@ LEGAL_WORK_GROUPS = [
         "notice_query": "해체작업",
         "media_queries": ["해체작업", "철거작업", "구조물 해체"],
         "guide_keywords": ["해체", "철거", "추락", "붕괴", "낙하"],
-        "guide_exclude_keywords": ["공기질", "방사선"],
+        "guide_exclude_keywords": ["공기질", "방사선", "선박", "조선", "해양"],
         "guide_preferred_prefixes": ["C", "G", "D"],
     },
     {
@@ -2772,7 +2772,7 @@ LEGAL_WORK_GROUPS = [
         "notice_query": "감전",
         "media_queries": ["감전 예방", "정전작업", "분전반", "활선작업"],
         "guide_keywords": ["감전", "정전", "충전부", "절연", "전기설비"],
-        "guide_exclude_keywords": ["공기질", "방사선"],
+        "guide_exclude_keywords": ["공기질", "방사선", "운반하역", "수직철근", "철근"],
         "guide_preferred_prefixes": ["E", "G", "M"],
     },
     {
@@ -2795,9 +2795,9 @@ LEGAL_WORK_GROUPS = [
         ],
         "law_ids": ["R-151", "R-154", "R-155", "R-159"],
         "notice_query": "리프트",
-        "media_queries": ["승강기", "리프트", "기계식 주차"],
+        "media_queries": ["승강기", "엘리베이터 안전", "리프트 안전", "기계식 주차"],
         "guide_keywords": ["승강기", "리프트", "엘리베이터", "주차설비", "권과방지", "양중"],
-        "guide_exclude_keywords": ["공기질", "방사선", "타워크레인"],
+        "guide_exclude_keywords": ["공기질", "방사선", "타워크레인", "LOTO", "유압"],
         "guide_preferred_prefixes": ["M", "C", "G"],
     },
 ]
@@ -4000,6 +4000,82 @@ def reclassify_local_shards(output_dir):
 
     _sync_expanded_24_legal_and_i18n(output_dir)
     _sync_local_i18n_media_hygiene(output_dir)
+    _sanitize_local_legal_and_i18n_noise(output_dir)
+
+
+def _sanitize_local_legal_and_i18n_noise(output_dir):
+    """
+    Removes verified cross-domain mismatched notices/media from local refs_legal.json
+    WITHOUT fabricating any URLs, preserving orphan=0 and qr_media>=4 invariants.
+    """
+    refs_path = os.path.join(output_dir, REFS_LEGAL_FILENAME)
+    if not os.path.exists(refs_path):
+        return
+    with open(refs_path, "r", encoding="utf-8") as f:
+        leg = json.load(f)
+
+    groups = leg.get("groups", {})
+    notices_by_id = leg.get("notices_by_id", {})
+    removed_notices = 0
+    removed_media = 0
+
+    # 1) 전기·활선·설비 작업: drop unrelated 운반하역 notice & 수직철근 aux media
+    elec = groups.get("전기·활선·설비 작업")
+    if elec:
+        orig_n = elec.get("notice_ids", [])
+        new_n = [nid for nid in orig_n if nid != "N-314DEB9C"]
+        removed_notices += len(orig_n) - len(new_n)
+        elec["notice_ids"] = new_n
+        orig_a = elec.get("aux_media", [])
+        new_a = [m for m in orig_a if m.get("doc_id") != "KOSHA06_32053_1"]
+        removed_media += len(orig_a) - len(new_a)
+        elec["aux_media"] = new_a
+
+    # 2) 철거·해체 작업: drop unrelated 선박구조물건립원 aux media
+    demo = groups.get("철거·해체 작업")
+    if demo:
+        orig_a = demo.get("aux_media", [])
+        new_a = [m for m in orig_a if m.get("doc_id") != "KOSHA06_34947_1"]
+        removed_media += len(orig_a) - len(new_a)
+        demo["aux_media"] = new_a
+
+    # 3) 임업·벌목·조경 작업: replace 강교공사 QR slot with existing verified forestry aux item
+    fore = groups.get("임업·벌목·조경 작업")
+    if fore:
+        qr = fore.get("qr_media", [])
+        aux = fore.get("aux_media", [])
+        has_bridge = any(m.get("doc_id") == "KOSHA06_31790_1" for m in qr)
+        if has_bridge:
+            replacement = next(
+                (m for m in aux if m.get("doc_id") == "KOSHA06_44820_1"),
+                None,
+            )
+            if replacement:
+                fore["qr_media"] = [m for m in qr if m.get("doc_id") != "KOSHA06_31790_1"] + [replacement]
+                fore["aux_media"] = [m for m in aux if m.get("doc_id") != "KOSHA06_44820_1"]
+                removed_media += 1
+
+    # Purge any orphaned notices after removal so verify_db_integrity Check #6 passes
+    used_notices = {nid for g in groups.values() for nid in g.get("notice_ids", [])}
+    for nid in list(notices_by_id.keys()):
+        if nid not in used_notices:
+            del notices_by_id[nid]
+
+    stats = leg.setdefault("stats", {})
+    stats["notices_count"] = len(notices_by_id)
+    stats["groups_count"] = len(groups)
+    stats["group_count"] = len(groups)
+    stats["laws_count"] = len(leg.get("laws_by_id", {}))
+    stats["law_count"] = stats["laws_count"]
+    stats["guides_mapped_count"] = len(leg.get("guides_by_no", {}))
+    stats["guide_count"] = stats["guides_mapped_count"]
+
+    if removed_notices or removed_media:
+        _atomic_write_json(refs_path, leg)
+        print(
+            f"[오매칭 법령·미디어 정제 완료] 제거 고시={removed_notices}건 · 정제 미디어={removed_media}건 "
+            f"(남은 고시={len(notices_by_id)}건)"
+        )
 
 
 def _sync_local_i18n_media_hygiene(output_dir):

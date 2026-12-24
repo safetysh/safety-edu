@@ -167,7 +167,9 @@ export async function exportWeeklyPackagePptx(
   const instructorLabel = siteInfo.instructorName.trim() || '관리감독자';
   const langLabel = getForeignLanguageNativeLabel(siteInfo.foreignLanguage);
   const multilingualDict =
-    siteInfo.foreignLanguage !== 'none' ? await loadMultilingualDict() : null;
+    siteInfo.foreignLanguage !== 'none'
+      ? await loadMultilingualDict(siteInfo.foreignLanguage)
+      : null;
   const totalSlides = 1 + days.length * 2;
 
   // =========================================================================

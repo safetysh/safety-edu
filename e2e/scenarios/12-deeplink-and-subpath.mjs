@@ -56,6 +56,25 @@ export const scenario12DeeplinkAndSubpath = {
       '미존재 딥링크 사례 접속 시 안내 처리 및 기본 화면 정상 유지'
     );
 
+    api.step('사례 ID 없는 필터 전용 딥링크(?ind=건설현장&eg=roof_skylight&rf=RF_FALL_ROOF_SKYLIGHT) 복원 확인');
+    const filterOnlyUrl = `${ctx.baseUrl}/?ind=${encodeURIComponent('건설현장')}&eg=roof_skylight&rf=RF_FALL_ROOF_SKYLIGHT`;
+    await page.goto(filterOnlyUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('main .ops-print-page').first().waitFor({ state: 'visible', timeout: 10000 });
+    await waitFontsReady(page);
+    await page.waitForTimeout(600);
+
+    const equipFilterVal = await page.getByLabel('기인물 기준 1차 분류').inputValue();
+    api.assert(
+      equipFilterVal === 'roof_skylight',
+      `필터 전용 딥링크 eg=roof_skylight 복원 확인 (actual=${equipFilterVal})`
+    );
+    const precisionSummaryBtn = page.getByRole('button', { name: /정밀 필터|위험요인:/ }).first();
+    const precisionText = await precisionSummaryBtn.innerText();
+    api.assert(
+      precisionText.includes('지붕·채광창 파손 추락') || precisionText.includes('위험요인'),
+      `필터 전용 딥링크 rf=RF_FALL_ROOF_SKYLIGHT 복원 확인 (${precisionText.replace(/\s+/g, ' ').trim()})`
+    );
+
     // Reset back to clean base URL
     await page.goto(ctx.baseUrl, { waitUntil: 'domcontentloaded' });
     await page.locator('main .ops-print-page').first().waitFor({ state: 'visible', timeout: 10000 });

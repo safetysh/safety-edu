@@ -1,55 +1,83 @@
 import { useEffect, useState } from 'react';
 import type { ForeignLanguageCode } from '../types/safety';
+import type { ActiveForeignLang } from '../data/multilingualMeta';
+import type { SingleLangTranslator } from '../data/i18nCore';
 
-export type MultilingualDictModule = typeof import('../data/multilingualDict');
+export type MultilingualDictModule = SingleLangTranslator;
 
-let cachedModule: MultilingualDictModule | null = null;
-let inflightPromise: Promise<MultilingualDictModule> | null = null;
+const cache = new Map<ActiveForeignLang, SingleLangTranslator>();
+const inflight = new Map<ActiveForeignLang, Promise<SingleLangTranslator>>();
+
+function importLangModule(lang: ActiveForeignLang): Promise<{ translator: SingleLangTranslator }> {
+  switch (lang) {
+    case 'en':
+      return import('../data/i18n/lang_en');
+    case 'vi':
+      return import('../data/i18n/lang_vi');
+    case 'zh':
+      return import('../data/i18n/lang_zh');
+    case 'th':
+      return import('../data/i18n/lang_th');
+    case 'km':
+      return import('../data/i18n/lang_km');
+    case 'uz':
+      return import('../data/i18n/lang_uz');
+  }
+}
 
 /**
- * Dynamically imports the 6-language offline safety dictionary (~171 KB) only when
- * a foreign language option is actually selected, keeping the Korean initial bundle lean.
+ * Dynamically imports ONLY the requested foreign language chunk (~40-65 kB raw)
+ * instead of the combined 258 kB 6-language dictionary.
  */
-export function loadMultilingualDict(): Promise<MultilingualDictModule> {
-  if (cachedModule) return Promise.resolve(cachedModule);
-  if (inflightPromise) return inflightPromise;
-  inflightPromise = import('../data/multilingualDict')
+export function loadMultilingualDict(lang: ActiveForeignLang): Promise<SingleLangTranslator> {
+  const existing = cache.get(lang);
+  if (existing) return Promise.resolve(existing);
+  const pending = inflight.get(lang);
+  if (pending) return pending;
+
+  const promise = importLangModule(lang)
     .then((mod) => {
-      cachedModule = mod;
-      return mod;
+      cache.set(lang, mod.translator);
+      inflight.delete(lang);
+      return mod.translator;
     })
     .catch((err) => {
-      inflightPromise = null;
+      inflight.delete(lang);
       throw err;
     });
-  return inflightPromise;
+  inflight.set(lang, promise);
+  return promise;
 }
 
-export function getCachedMultilingualDict(): MultilingualDictModule | null {
-  return cachedModule;
+export function getCachedMultilingualDict(
+  foreignLanguage: ForeignLanguageCode
+): SingleLangTranslator | null {
+  if (foreignLanguage === 'none') return null;
+  return cache.get(foreignLanguage) ?? null;
 }
 
 /**
- * Returns the loaded dictionary module when `foreignLanguage !== 'none'`,
+ * Returns the loaded per-language translator when `foreignLanguage !== 'none'`,
  * or `null` immediately for Korean-only mode (triggers zero chunk download).
  */
 export function useMultilingualDict(
   foreignLanguage: ForeignLanguageCode
-): MultilingualDictModule | null {
-  const [mod, setMod] = useState<MultilingualDictModule | null>(() =>
-    foreignLanguage === 'none' ? null : cachedModule
+): SingleLangTranslator | null {
+  const [mod, setMod] = useState<SingleLangTranslator | null>(() =>
+    getCachedMultilingualDict(foreignLanguage)
   );
 
   useEffect(() => {
     if (foreignLanguage === 'none') {
       return;
     }
-    if (cachedModule) {
-      setMod(cachedModule);
+    const cached = cache.get(foreignLanguage);
+    if (cached) {
+      setMod(cached);
       return;
     }
     let active = true;
-    void loadMultilingualDict()
+    void loadMultilingualDict(foreignLanguage)
       .then((loaded) => {
         if (active) setMod(loaded);
       })
@@ -61,5 +89,6 @@ export function useMultilingualDict(
     };
   }, [foreignLanguage]);
 
-  return foreignLanguage === 'none' ? null : mod;
+  if (foreignLanguage === 'none') return null;
+  return mod && mod.lang === foreignLanguage ? mod : null;
 }

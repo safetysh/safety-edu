@@ -48,8 +48,8 @@ export const scenario10ExportsPrintClipboard = {
       triggerFn: () => header.getByRole('button', { name: 'PPTX 다운로드' }).click(),
     });
     api.assert(
-      pptx5.valid && pptx5.slideCount === 5,
-      `PPTX 5장 생성 및 OOXML 시그니처 검증 완료 (${pptx5.sizeBytes}B, ${pptx5.slideCount} slides)`,
+      pptx5.valid && pptx5.slideCount === 5 && pptx5.overflowCount === 0,
+      `PPTX 5장 생성 및 OOXML 시그니처·경계 검증 완료 (${pptx5.sizeBytes}B, ${pptx5.slideCount} slides, overflow=${pptx5.overflowCount})`,
       { detail: pptx5.notes }
     );
 
@@ -92,8 +92,8 @@ export const scenario10ExportsPrintClipboard = {
       triggerFn: () => header.getByRole('button', { name: 'PPTX 다운로드' }).click(),
     });
     api.assert(
-      pptx6.valid && pptx6.slideCount === 6,
-      `2면 별지 포함 PPTX 6장 생성 검증 완료 (${pptx6.sizeBytes}B, ${pptx6.slideCount} slides)`,
+      pptx6.valid && pptx6.slideCount === 6 && pptx6.overflowCount === 0,
+      `2면 별지 포함 PPTX 6장 생성·OOXML 경계 검증 완료 (${pptx6.sizeBytes}B, ${pptx6.slideCount} slides, overflow=${pptx6.overflowCount})`,
       { detail: pptx6.notes }
     );
 

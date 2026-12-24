@@ -24,6 +24,7 @@ import { SEASONAL_RISKS } from '../data/seasonalRisks';
 import {
   fitFactualOverviewForA4,
   formatCrossProcessSummaryVerbatim,
+  formatDisplayEquipment,
   formatDynamicKytQuestion,
   formatSourceHeaderBadge,
   getCaseOverviewVerbatim,
@@ -260,7 +261,7 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                   className={`font-medium ${inkSaver ? 'text-slate-700' : 'text-slate-300'}`}
                   style={{ fontSize: `${Math.min(13.5, s.metaPx + 1)}px` }}
                 >
-                  중점 기인물: <strong className={inkSaver ? 'text-slate-950' : 'text-white'}>{c.equipment}</strong>
+                  중점 기인물: <strong className={inkSaver ? 'text-slate-950' : 'text-white'} title={formatDisplayEquipment(c, Boolean(siteInfo.showAdminMeta)).titleHint}>{formatDisplayEquipment(c, Boolean(siteInfo.showAdminMeta)).label}</strong>
                   {(isMeasuresEdited || siteInfo.showAdminMeta) && (
                     <span
                       data-export-hide={!isMeasuresEdited ? 'true' : undefined}
@@ -406,7 +407,7 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                   )}
                   <span>
                     {isOfficialKosha ? '사고 개요 공단 공식 원문' : '사고 개요 표준 교육모델'} ·
-                    기인물: {c.equipment}
+                    기인물: {formatDisplayEquipment(c, Boolean(siteInfo.showAdminMeta)).label}
                   </span>
                 </span>
                 {overviewFit.isExcerpted && (
@@ -633,7 +634,7 @@ export const SlideDeckView: React.FC<SlideDeckViewProps> = ({
                       <strong>업종·공종:</strong> {c.process || c.industry}
                     </p>
                     <p className="text-slate-700" style={{ fontSize: `${s.bodyPx - 0.8}px`, lineHeight: s.bodyLh }}>
-                      <strong>핵심 기인물:</strong> {c.equipment}
+                      <strong>핵심 기인물:</strong> {formatDisplayEquipment(c, Boolean(siteInfo.showAdminMeta)).label}
                     </p>
                     <p className="text-slate-500" style={{ fontSize: `${s.metaPx}px` }}>
                       {getPublicSourceRef(c)}

@@ -61,6 +61,7 @@ import {
   pruneTaxonomyFilter,
 } from '../data/taxonomyDict';
 import {
+  formatDisplayEquipment,
   formatOccurredDateLabel,
   isOccurredWithinDays,
   isStandardModelCase,
@@ -2063,7 +2064,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                             key={item.id}
                             type="button"
                             onClick={() => handleSelectSearchCase(item)}
-                            title={`${item.industry} · ${item.sub_process || item.work_type} · ${getRiskFactorLabel(item.risk_factor_code) || item.hazard_type} · ${item.equipment} · ${item.title}`}
+                            title={`${item.industry} · ${item.sub_process || item.work_type} · ${getRiskFactorLabel(item.risk_factor_code) || item.hazard_type} · ${formatDisplayEquipment(item, Boolean(siteInfo.showAdminMeta)).label} · ${item.title}`}
                             className={`w-full h-[74px] shrink-0 text-left rounded-lg border px-[10px] py-[7px] flex flex-col justify-center overflow-hidden transition-[color,background-color,border-color,box-shadow] cursor-pointer keep-all ${
                               isSelected
                                 ? 'border-orange-400 border-l-4 border-l-orange-700 bg-orange-50/75'
@@ -2089,7 +2090,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                                   </span>
                                 )}
                                 <span className="text-[10px] font-medium text-slate-600 truncate">
-                                  {item.industry} · {item.hazard_type} · {item.equipment}
+                                  {item.industry} · {item.hazard_type} · {formatDisplayEquipment(item, Boolean(siteInfo.showAdminMeta)).label}
                                 </span>
                               </div>
                               {item.occurred_date && (

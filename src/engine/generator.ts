@@ -25,6 +25,7 @@ import {
 } from '../data/taxonomyDict';
 import {
   cleanFactualDisplayText,
+  isAmbiguousEquipment,
   isStandardModelCase,
 } from '../utils/textFit';
 
@@ -3295,30 +3296,45 @@ export function parseCasesData(
       return synced;
     })();
 
+    const displayEquipLabel = isAmbiguousEquipment(equipmentVal)
+      ? (equipGroupVal ? getEquipGroupLabel(equipGroupVal) : '') || '일반 설비'
+      : equipmentVal;
+
+    const overviewClauses = (() => {
+      if (directRaw.length >= 3 || sourceType === 'SIF' || !overviewVerbatim) return [];
+      const [c1, c2] = splitVerbatimClausesFast(overviewVerbatim, title, workType);
+      return [c1, c2]
+        .map((seg) => cleanFactualDisplayText(seg || '').trim())
+        .filter((seg) => seg.length >= 10 && seg.length <= 75);
+    })();
+
     const direct_causes: [string, string, string] =
       directRaw.length >= 3
         ? [directRaw[0], directRaw[1], directRaw[2]]
         : sourceType === 'SIF'
           ? [
               directRaw[0] || hazardFactorVal || overviewVerbatim,
-              directRaw[1] || (highRiskWorkVal ? `고위험작업·상황: ${highRiskWorkVal}` : `기인물: ${equipmentVal}`),
+              directRaw[1] ||
+                (highRiskWorkVal
+                  ? `고위험작업·상황: ${highRiskWorkVal}`
+                  : `기인물: ${displayEquipLabel}`),
               directRaw[2] || (processVal ? `업종·공종 분류: ${processVal}` : `재해유형: ${hazardType}`),
             ]
           : sourceType === 'FATALITY'
             ? [
-                directRaw[0] || `[속보 확인] ${title}`,
-                directRaw[1] || `기인물(${equipmentVal}) 관련 ${hazardType} 위험 통제 필요`,
+                directRaw[0] || (overviewClauses[0] ? `[속보 원문] ${overviewClauses[0]}` : `[속보 확인] ${title}`),
+                directRaw[1] || `기인물(${displayEquipLabel}) 관련 ${hazardType} 위험 통제 필요`,
                 directRaw[2] ||
                   (measureSource === 'kosha_sif_matched'
                     ? `${workType} 동종 고위험요인(SIF) 권고 대책 우선 점검 필요`
                     : '세부 발생원인은 공단·관계기관 조사 결과에 따름'),
               ]
             : [
-                directRaw[0] || `기인물(${equipmentVal}) 관련 ${hazardType} 방호조치 확인 필요`,
+                directRaw[0] || (overviewClauses[0] ? `[사례 경위] ${overviewClauses[0]}` : `기인물(${displayEquipLabel}) 관련 ${hazardType} 방호조치 확인 필요`),
                 directRaw[1] ||
                   (measureSource === 'kosha_sif_matched'
-                    ? `${workType} 동종 고위험요인(SIF) 권고 대책 연계 점검 필요`
-                    : '작업 전 위험요인 사전 점검 및 표준 안전작업절차 준수 필요'),
+                    ? `기인물(${displayEquipLabel}) · ${workType} SIF 권고 대책 연계 점검 필요`
+                    : `기인물(${displayEquipLabel}) 작업 전 위험요인 점검 및 표준절차 준수 필요`),
                 directRaw[2] || '위험구역 출입 통제 및 작업 특성별 개인보호구 착용 철저',
               ];
 
@@ -3392,7 +3408,7 @@ export function parseCasesData(
       { ...timeline[3], detail: cleanFactualDisplayText(timeline[3].detail) || timeline[3].detail },
     ];
 
-    const ox_comparison: [OXComparisonPair, OXComparisonPair] =
+    const baseOxPair: [OXComparisonPair, OXComparisonPair] =
       Array.isArray(entry.ox_comparison) && entry.ox_comparison.length > 0
         ? [
             normalizeOxPair(entry.ox_comparison[0]),
@@ -3403,6 +3419,34 @@ export function parseCasesData(
           : preTpl
             ? preTpl.ox_comparison
             : DEFAULT_OX_PAIR;
+
+    const ox_comparison: [OXComparisonPair, OXComparisonPair] = (() => {
+      if (Array.isArray(entry.ox_comparison) && entry.ox_comparison.length > 0) {
+        return baseOxPair;
+      }
+      const isSifDerived =
+        measureSource === 'kosha_sif_official' || measureSource === 'kosha_sif_matched';
+      const leadMeasure = (preventive_measures[0] || '').trim();
+      const pair1Norm = baseOxPair[1].right.replace(/[\s·•\-.,()]+/g, '');
+      const leadNorm = leadMeasure.replace(/[\s·•\-.,()]+/g, '');
+      if (
+        isSifDerived &&
+        leadMeasure.length >= 12 &&
+        leadMeasure.length <= 78 &&
+        leadNorm &&
+        leadNorm !== pair1Norm
+      ) {
+        return [
+          {
+            wrong: baseOxPair[0].wrong,
+            right: leadMeasure,
+            note: baseOxPair[0].note,
+          },
+          baseOxPair[1],
+        ];
+      }
+      return baseOxPair;
+    })();
 
     const rawKyt =
       entry.kyt_quiz && typeof entry.kyt_quiz === 'object'
@@ -3419,7 +3463,9 @@ export function parseCasesData(
     const kytQuestion =
       rawKyt && typeof rawKyt.question === 'string' && rawKyt.question.trim()
         ? rawKyt.question.trim()
-        : `“${title}” 유사 작업 시작 전, 반드시 점검해야 할 핵심 안전조치 3가지는?`;
+        : displayEquipLabel && displayEquipLabel !== '일반 설비'
+          ? `“${displayEquipLabel}” ${hazardType} 예방 작업 시작 전, 반드시 점검해야 할 핵심 안전조치 3가지는?`
+          : `“${title}” 유사 작업 시작 전, 반드시 점검해야 할 핵심 안전조치 3가지는?`;
 
     const kytFallbackPool = [
       ...rawKytAns,

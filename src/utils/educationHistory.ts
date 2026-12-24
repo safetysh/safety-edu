@@ -8,9 +8,10 @@ import {
 } from '../types/safety';
 
 const DB_NAME = 'safety_edu_history_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const RECORDS_STORE = 'records';
 const META_STORE = 'meta';
+const EVIDENCE_DRAFTS_STORE = 'evidence_drafts';
 const META_KEY_DELETED_IDS = 'deleted_ids';
 const META_KEY_DIR_HANDLE = 'linked_dir_handle';
 const META_KEY_DIR_NAME = 'linked_dir_name';
@@ -129,6 +130,9 @@ function openHistoryDb(): Promise<IDBDatabase | null> {
         if (!db.objectStoreNames.contains(META_STORE)) {
           db.createObjectStore(META_STORE);
         }
+        if (!db.objectStoreNames.contains(EVIDENCE_DRAFTS_STORE)) {
+          db.createObjectStore(EVIDENCE_DRAFTS_STORE);
+        }
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
@@ -195,11 +199,21 @@ export async function saveLocalEducationHistory(
     const recordsStore = tx.objectStore(RECORDS_STORE);
     const metaStore = tx.objectStore(META_STORE);
 
-    recordsStore.clear();
-    for (const rec of records) {
-      recordsStore.put(rec);
-    }
-    metaStore.put(deletedIds.slice(-MAX_TOMBSTONES), META_KEY_DELETED_IDS);
+    // Incremental upsert synchronously inside onsuccess to guarantee active IDB transaction across all browsers
+    const keysReq = recordsStore.getAllKeys();
+    keysReq.onsuccess = () => {
+      const existingKeys = Array.isArray(keysReq.result) ? keysReq.result : [];
+      const keepIds = new Set(records.map((r) => r.record_id));
+      for (const k of existingKeys) {
+        if (typeof k === 'string' && !keepIds.has(k)) {
+          recordsStore.delete(k);
+        }
+      }
+      for (const rec of records) {
+        recordsStore.put(rec);
+      }
+      metaStore.put(deletedIds.slice(-MAX_TOMBSTONES), META_KEY_DELETED_IDS);
+    };
 
     return await new Promise((resolve) => {
       tx.oncomplete = () => resolve(true);
@@ -208,6 +222,106 @@ export async function saveLocalEducationHistory(
     });
   } catch {
     return false;
+  } finally {
+    db.close();
+  }
+}
+
+function dataUrlToBlobSafe(dataUrl: string): Blob | null {
+  try {
+    const [header, base64] = dataUrl.split(',');
+    if (!header || !base64) return null;
+    const mimeMatch = header.match(/data:([^;]+)/);
+    const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mime });
+  } catch {
+    return null;
+  }
+}
+
+function blobToDataUrl(blob: Blob): Promise<string | null> {
+  return new Promise((resolve) => {
+    try {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(blob);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Loads the active session's 2 temporary TBM evidence photo drafts from IndexedDB Blob storage
+ * (keeps history JSON files lean under the 10MB limit and preserves photos across reloads).
+ */
+export async function loadEvidencePhotoDrafts(): Promise<[string | null, string | null]> {
+  const db = await openHistoryDb();
+  if (!db || !db.objectStoreNames.contains(EVIDENCE_DRAFTS_STORE)) return [null, null];
+  try {
+    const tx = db.transaction([EVIDENCE_DRAFTS_STORE], 'readonly');
+    const store = tx.objectStore(EVIDENCE_DRAFTS_STORE);
+    const [raw0, raw1] = await Promise.all([
+      idbReqToPromise(store.get('slot_0')),
+      idbReqToPromise(store.get('slot_1')),
+    ]);
+    const url0 = raw0 instanceof Blob ? await blobToDataUrl(raw0) : null;
+    const url1 = raw1 instanceof Blob ? await blobToDataUrl(raw1) : null;
+    return [url0, url1];
+  } catch {
+    return [null, null];
+  } finally {
+    db.close();
+  }
+}
+
+export async function saveEvidencePhotoDraft(
+  slotIdx: 0 | 1,
+  dataUrl: string | null
+): Promise<void> {
+  const db = await openHistoryDb();
+  if (!db || !db.objectStoreNames.contains(EVIDENCE_DRAFTS_STORE)) return;
+  try {
+    const tx = db.transaction([EVIDENCE_DRAFTS_STORE], 'readwrite');
+    const store = tx.objectStore(EVIDENCE_DRAFTS_STORE);
+    const key = slotIdx === 0 ? 'slot_0' : 'slot_1';
+    if (!dataUrl) {
+      store.delete(key);
+    } else {
+      const blob = dataUrlToBlobSafe(dataUrl);
+      if (blob) store.put(blob, key);
+    }
+    await new Promise<void>((resolve) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+  } catch {
+    // Non-fatal: UI state remains functional
+  } finally {
+    db.close();
+  }
+}
+
+export async function clearEvidencePhotoDrafts(): Promise<void> {
+  const db = await openHistoryDb();
+  if (!db || !db.objectStoreNames.contains(EVIDENCE_DRAFTS_STORE)) return;
+  try {
+    const tx = db.transaction([EVIDENCE_DRAFTS_STORE], 'readwrite');
+    tx.objectStore(EVIDENCE_DRAFTS_STORE).clear();
+    await new Promise<void>((resolve) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+  } catch {
+    // ignore
   } finally {
     db.close();
   }

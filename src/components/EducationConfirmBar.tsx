@@ -15,6 +15,7 @@ import {
   GeneratedMaterial,
 } from '../types/safety';
 import { LinkedFolderInfo, normalizeSiteKey } from '../utils/educationHistory';
+import { formatDisplayEquipment } from '../utils/textFit';
 
 export interface EducationConfirmPayload {
   siteName: string;
@@ -465,7 +466,7 @@ export const EducationConfirmBar: React.FC<EducationConfirmBarProps> = ({
           >
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 space-y-0.5">
               <p className="text-[11px] font-semibold text-slate-500">
-                확정 대상 교육자료 · {c.industry} · {c.equipment} · {c.hazard_type}
+                확정 대상 교육자료 · {c.industry} · {formatDisplayEquipment(c, Boolean(siteInfo.showAdminMeta)).label} · {c.hazard_type}
                 {material.isCustomEdited ? ' · 현장 맞춤 편집 반영' : ''}
               </p>
               <p className="text-[13px] font-extrabold text-slate-900 leading-snug keep-all">

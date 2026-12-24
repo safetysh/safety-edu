@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { waitFontsReady } from './monitors.mjs';
 
 export function parsePngDimensions(buf) {
@@ -21,6 +22,15 @@ export function parsePngDimensions(buf) {
   return { valid: width > 0 && height > 0, width, height };
 }
 
+function decodeXmlEntities(str) {
+  return str
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
 export function validateZipOrPptx(buf, kind = 'zip') {
   if (!buf || buf.length < 30) {
     return { valid: false, reason: 'Buffer too short for ZIP/PPTX' };
@@ -31,44 +41,114 @@ export function validateZipOrPptx(buf, kind = 'zip') {
   }
   // Check End of Central Directory (PK\x05\x06) near end of buffer
   const tailStart = Math.max(0, buf.length - 65558);
-  let hasEocd = false;
+  let eocdIdx = -1;
   for (let i = buf.length - 22; i >= tailStart; i--) {
     if (buf[i] === 0x50 && buf[i + 1] === 0x4b && buf[i + 2] === 0x05 && buf[i + 3] === 0x06) {
-      hasEocd = true;
+      eocdIdx = i;
       break;
     }
   }
-  if (!hasEocd) {
+  if (eocdIdx === -1) {
     return { valid: false, reason: 'Missing ZIP End of Central Directory signature' };
   }
 
-  // Extract entry names from local file headers (PK\x03\x04)
-  const entries = [];
-  let offset = 0;
-  while (offset + 30 < buf.length) {
-    const idx = buf.indexOf(Buffer.from([0x50, 0x4b, 0x03, 0x04]), offset);
-    if (idx === -1 || idx + 30 > buf.length) break;
-    const nameLen = buf.readUInt16LE(idx + 26);
-    if (nameLen > 0 && nameLen < 256 && idx + 30 + nameLen <= buf.length) {
-      const name = buf.toString('utf-8', idx + 30, idx + 30 + nameLen);
-      entries.push(name);
-    }
-    offset = idx + 30 + nameLen;
+  // Parse Central Directory (handles JSZip bit-3 data descriptors where LFH compSize is 0)
+  const cdCount = buf.readUInt16LE(eocdIdx + 10);
+  const cdOffset = buf.readUInt32LE(eocdIdx + 16);
+  const cdEntries = [];
+  let cdPos = cdOffset;
+  for (let i = 0; i < cdCount && cdPos + 46 <= buf.length; i++) {
+    if (buf.readUInt32LE(cdPos) !== 0x02014b50) break;
+    const method = buf.readUInt16LE(cdPos + 10);
+    const compSize = buf.readUInt32LE(cdPos + 20);
+    const nameLen = buf.readUInt16LE(cdPos + 28);
+    const extraLen = buf.readUInt16LE(cdPos + 30);
+    const commentLen = buf.readUInt16LE(cdPos + 32);
+    const localOff = buf.readUInt32LE(cdPos + 42);
+    const name = buf.toString('utf-8', cdPos + 46, cdPos + 46 + nameLen);
+    cdEntries.push({ name, method, compSize, localOff });
+    cdPos += 46 + nameLen + extraLen + commentLen;
   }
 
+  const entries = cdEntries.map((e) => e.name);
+
   if (kind === 'pptx') {
-    const slideEntries = entries.filter((e) => /^ppt\/slides\/slide\d+\.xml$/.test(e));
+    const slideCdEntries = cdEntries.filter((e) => /^ppt\/slides\/slide\d+\.xml$/.test(e.name));
     const hasContentTypes = entries.includes('[Content_Types].xml');
+
+    let emptySlides = 0;
+    let htmlLeakSlides = 0;
+    let overflowCount = 0;
+    let ooxmlChecked = 0;
+    const overflowDetails = [];
+    const MAX_X_EMU = 9235440; // 10.1" (16:9 slide width 10.0" + 0.1" tolerance)
+    const MAX_Y_EMU = 5234940; // 5.725" (16:9 slide height 5.625" + 0.1" tolerance)
+
+    for (const se of slideCdEntries) {
+      if (se.localOff + 30 > buf.length) continue;
+      const lfhNameLen = buf.readUInt16LE(se.localOff + 26);
+      const lfhExtraLen = buf.readUInt16LE(se.localOff + 28);
+      const dataStart = se.localOff + 30 + lfhNameLen + lfhExtraLen;
+      const dataEnd = dataStart + se.compSize;
+      if (dataEnd > buf.length) continue;
+
+      const compBuf = buf.subarray(dataStart, dataEnd);
+      const xmlBuf = se.method === 8 ? zlib.inflateRawSync(compBuf) : compBuf;
+      const xml = xmlBuf.toString('utf-8');
+      ooxmlChecked += 1;
+
+      const texts = [];
+      const tRe = /<a:t[^>]*>([\s\S]*?)<\/a:t>/g;
+      let tm;
+      while ((tm = tRe.exec(xml)) !== null) {
+        texts.push(decodeXmlEntities(tm[1]));
+      }
+      const joined = texts.join(' ').trim();
+      if (!joined) emptySlides += 1;
+      if (/<\/?(?:div|span|p|br|strong|script)\b/i.test(joined)) {
+        htmlLeakSlides += 1;
+      }
+
+      const spRe =
+        /<p:spPr>[\s\S]*?<a:xfrm[^>]*>[\s\S]*?<a:off\s+x="(-?\d+)"\s+y="(-?\d+)"\/>[\s\S]*?<a:ext\s+cx="(\d+)"\s+cy="(\d+)"\/>/g;
+      let sm;
+      while ((sm = spRe.exec(xml)) !== null) {
+        const x = Number(sm[1]);
+        const y = Number(sm[2]);
+        const cx = Number(sm[3]);
+        const cy = Number(sm[4]);
+        if (x + cx > MAX_X_EMU || y + cy > MAX_Y_EMU) {
+          overflowCount += 1;
+          if (overflowDetails.length < 5) {
+            overflowDetails.push(`${se.name}:(${x + cx},${y + cy})`);
+          }
+        }
+      }
+    }
+
+    const validStructure = hasContentTypes && slideCdEntries.length > 0;
+    const validOoxml = emptySlides === 0 && htmlLeakSlides === 0 && overflowCount === 0;
     return {
-      valid: hasContentTypes && slideEntries.length > 0,
+      valid: validStructure && validOoxml,
       entryCount: entries.length,
-      slideCount: slideEntries.length,
-      entries: slideEntries,
+      slideCount: slideCdEntries.length,
+      entries: slideCdEntries.map((e) => e.name),
+      ooxmlChecked,
+      emptySlides,
+      htmlLeakSlides,
+      overflowCount,
+      overflowDetails,
       reason: !hasContentTypes
         ? 'Missing [Content_Types].xml'
-        : slideEntries.length === 0
+        : slideCdEntries.length === 0
           ? 'No slide XML entries found'
-          : undefined,
+          : emptySlides > 0
+            ? `Empty text in ${emptySlides} slide(s)`
+            : htmlLeakSlides > 0
+              ? `Raw HTML leaked in ${htmlLeakSlides} slide(s)`
+              : overflowCount > 0
+                ? `Slide shape overflow (${overflowCount}): ${overflowDetails.join(', ')}`
+                : undefined,
     };
   }
 
@@ -111,6 +191,7 @@ export async function captureAndValidateDownload(
     height: null,
     slideCount: null,
     entryCount: null,
+    overflowCount: null,
     notes: '',
   };
 
@@ -125,8 +206,11 @@ export async function captureAndValidateDownload(
     record.valid = sizeBytes > 0 && z.valid;
     record.entryCount = z.entryCount ?? null;
     record.slideCount = z.slideCount ?? null;
+    record.overflowCount = z.overflowCount ?? 0;
     if (kind === 'zip') record.notes = `PNG entries: ${z.pngCount ?? 0}`;
-    if (kind === 'pptx') record.notes = `Slides: ${z.slideCount ?? 0}`;
+    if (kind === 'pptx') {
+      record.notes = `Slides: ${z.slideCount ?? 0}, OOXML overflow=${z.overflowCount ?? 0}, empty=${z.emptySlides ?? 0}, htmlLeak=${z.htmlLeakSlides ?? 0}`;
+    }
     if (!z.valid) record.notes = z.reason || `Invalid ${kind.toUpperCase()}`;
   } else if (kind === 'json') {
     try {

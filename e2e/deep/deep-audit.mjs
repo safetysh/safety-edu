@@ -312,6 +312,73 @@ export async function runDeepAudit(page, ctx, globalStartMs) {
         api.assert(true, `옵션 조합 매트릭스 ${deepSummary.matrixChecks}건 모두 A4 넘침 0건`);
       }
 
+      api.step('2면 참고 별지 · 3면 TBM 증빙 별지 활성화 다업종×6개국어 A4 넘침 검증');
+      const appendixSwitch = aside
+        .locator('label', { hasText: '2면 참고 별지 출력' })
+        .first()
+        .getByRole('switch');
+      const evidenceSwitch = aside
+        .locator('label', { hasText: /TBM 증빙 별지 출력/ })
+        .first()
+        .getByRole('switch');
+      if ((await appendixSwitch.getAttribute('aria-checked')) !== 'true') {
+        await appendixSwitch.click();
+      }
+      if ((await evidenceSwitch.getAttribute('aria-checked')) !== 'true') {
+        await evidenceSwitch.click();
+      }
+      await p.waitForTimeout(350);
+
+      const multiPageCases = [
+        { ind: '건설현장', lang: 'none' },
+        { ind: '제조업', lang: 'none' },
+        { ind: '서비스업', lang: 'none' },
+        { ind: '건설현장', lang: 'en' },
+        { ind: '건설현장', lang: 'vi' },
+        { ind: '건설현장', lang: 'zh' },
+        { ind: '건설현장', lang: 'th' },
+        { ind: '건설현장', lang: 'km' },
+        { ind: '건설현장', lang: 'uz' },
+        { ind: '제조업', lang: 'vi' },
+      ];
+      let multiPageChecks = 0;
+      let multiPageFailures = 0;
+      for (const mc of multiPageCases) {
+        await aside.getByRole('button', { name: mc.ind, exact: true }).click();
+        await p.getByLabel(/외국어 병기/).selectOption(mc.lang);
+        await waitFontsReady(p);
+        await p.waitForTimeout(260);
+        const ov3 = await measureA4PagesOverflow(p, 'main');
+        multiPageChecks += 1;
+        const badIdx = ov3.pages.findIndex((pg, idx) => idx < 3 && pg.hasOverflow);
+        if (ov3.pages.length < 3 || badIdx !== -1) {
+          multiPageFailures += 1;
+          const bad = badIdx !== -1 ? ov3.pages[badIdx] : null;
+          api.warn(
+            `2·3면 별지 A4 넘침(${mc.ind}/${mc.lang})`,
+            `pages=${ov3.pages.length}${bad ? `, P${badIdx + 1} ${bad.scrollHeight}/${bad.clientHeight}px inner+${bad.maxInnerOverflowPx}px` : ''}`
+          );
+        }
+      }
+      // Restore switches & language cleanly
+      await p.getByLabel(/외국어 병기/).selectOption('none');
+      if ((await evidenceSwitch.getAttribute('aria-checked')) === 'true') {
+        await evidenceSwitch.click();
+      }
+      if ((await appendixSwitch.getAttribute('aria-checked')) === 'true') {
+        await appendixSwitch.click();
+      }
+      await p.waitForTimeout(200);
+      if (multiPageFailures > 0) {
+        await api.failWithSnap(
+          `2·3면 별지 검증 ${multiPageChecks}건 중 ${multiPageFailures}건 넘침/미렌더링 감지`,
+          '보통',
+          'multipage-a4-overflow'
+        );
+      } else {
+        api.assert(true, `2·3면 별지(참고·증빙) 다업종×6개국어 ${multiPageChecks}건 A4 넘침 0건`);
+      }
+
       api.step('반복 전환 스트레스 테스트 (업종·형식·재생성 20회 연속 전환)');
       const inds = ['건설현장', '제조업', '서비스업'];
       const formats = ['OPS (A4)', '슬라이드', '카드뉴스'];

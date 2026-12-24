@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
@@ -30,6 +31,39 @@ export default defineConfig(() => {
             '<head>',
             `<head>\n    <meta http-equiv="Content-Security-Policy" content="${csp}" />`
           );
+        },
+      },
+      {
+        name: 'inject-sw-build-manifest',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const swPath = path.join(distDir, 'sw.js');
+          const assetsDir = path.join(distDir, 'assets');
+          if (!fs.existsSync(swPath) || !fs.existsSync(assetsDir)) return;
+
+          const allAssets = fs.readdirSync(assetsDir).sort();
+          const coreShellFiles = allAssets
+            .filter((name) =>
+              /^(?:index|vendor-react|vendor-lucide|engine-generator|data-seed|rolldown-runtime)-.*\.(?:js|css)$/i.test(
+                name
+              )
+            )
+            .map((name) => `./assets/${name}`);
+
+          const hash = crypto
+            .createHash('sha256')
+            .update(allAssets.join('|'))
+            .digest('hex')
+            .slice(0, 8);
+          const cacheVersion = `safety-edu-pwa-${hash}`;
+
+          const swSrc = fs.readFileSync(swPath, 'utf-8');
+          const updated = swSrc
+            .replace('__SAFETY_EDU_CACHE_VERSION__', cacheVersion)
+            .replace('/*__BUILD_ASSETS__*/[]', JSON.stringify(coreShellFiles));
+          fs.writeFileSync(swPath, updated, 'utf-8');
         },
       },
       // Copies src/assets into dist/ so root-relative URLs like

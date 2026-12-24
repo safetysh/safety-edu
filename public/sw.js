@@ -1,5 +1,7 @@
 /* Offline-first Service Worker for safetysh/safety-edu (Zero-External-API Static PWA) */
-const CACHE_NAME = 'safety-edu-pwa-v2';
+const RAW_CACHE_VERSION = '__SAFETY_EDU_CACHE_VERSION__';
+const CACHE_NAME =
+  RAW_CACHE_VERSION.startsWith('__') ? 'safety-edu-pwa-dev' : RAW_CACHE_VERSION;
 
 const CORE_PRECACHE_PATHS = [
   './',
@@ -7,6 +9,7 @@ const CORE_PRECACHE_PATHS = [
   './manifest.webmanifest',
   './pwa-icon.svg',
   './pwa-192.png',
+  './pwa-512.png',
   './data/meta_summary.json',
   './data/taxonomy_index.json',
   './data/refs_legal.json',
@@ -14,13 +17,24 @@ const CORE_PRECACHE_PATHS = [
   './data/db_con.json',
 ];
 
+const BUILD_PRECACHE_ASSETS = /*__BUILD_ASSETS__*/[];
+
+function offlineFallbackResponse() {
+  return new Response('', {
+    status: 503,
+    statusText: 'Offline - resource unavailable',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+  });
+}
+
 self.addEventListener('install', (event) => {
+  const precacheList = [...new Set([...CORE_PRECACHE_PATHS, ...BUILD_PRECACHE_ASSETS])];
   event.waitUntil(
     caches
       .open(CACHE_NAME)
       .then((cache) =>
         Promise.allSettled(
-          CORE_PRECACHE_PATHS.map((rel) =>
+          precacheList.map((rel) =>
             cache.add(new Request(rel, { cache: 'reload' })).catch(() => undefined)
           )
         )
@@ -52,7 +66,7 @@ self.addEventListener('fetch', (event) => {
   // Strictly cache same-origin static assets & public/data JSON only (never intercept external portals)
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests: network-first with cached app shell fallback for underground/tunnel offline use
+  // Navigation requests: network-first with cached app shell fallback
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
@@ -63,14 +77,35 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match('./index.html').then((cached) => cached || caches.match('./')))
+        .catch(() =>
+          caches
+            .match('./index.html')
+            .then((cached) => cached || caches.match('./') || offlineFallbackResponse())
+        )
     );
     return;
   }
 
-  // Static JSON shards & Vite hashed assets: Stale-While-Revalidate
+  // Static JSON DB (/data/): Network-First so weekly DB updates appear immediately when online,
+  // falling back cleanly to cache (or 503 Response, never undefined) when offline.
+  if (url.pathname.includes('/data/')) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then((cache) =>
+        fetch(req)
+          .then((res) => {
+            if (res && res.status === 200) {
+              cache.put(req, res.clone()).catch(() => {});
+            }
+            return res;
+          })
+          .catch(() => cache.match(req).then((cached) => cached || offlineFallbackResponse()))
+      )
+    );
+    return;
+  }
+
+  // Hashed Vite assets & static icons: Cache-First with safe 503 fallback on offline miss
   const isCacheableStatic =
-    url.pathname.includes('/data/') ||
     url.pathname.includes('/assets/') ||
     /\.(?:js|css|json|svg|png|woff2|webmanifest)$/i.test(url.pathname);
 
@@ -79,16 +114,15 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.open(CACHE_NAME).then((cache) =>
       cache.match(req).then((cached) => {
-        const networkFetch = fetch(req)
+        if (cached) return cached;
+        return fetch(req)
           .then((res) => {
             if (res && res.status === 200) {
               cache.put(req, res.clone()).catch(() => {});
             }
             return res;
           })
-          .catch(() => cached);
-
-        return cached || networkFetch;
+          .catch(() => offlineFallbackResponse());
       })
     )
   );

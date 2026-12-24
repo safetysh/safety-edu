@@ -21,6 +21,7 @@ import {
 } from '../utils/exportImage';
 import {
   fitFactualOverviewForA4,
+  formatDisplayEquipment,
   formatSourceHeaderBadge,
   getCaseOverviewVerbatim,
   getMeasuresSourceCaption,
@@ -391,7 +392,7 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                     className={`font-semibold ${inkSaver ? 'text-slate-600' : 'text-slate-300'}`}
                     style={{ fontSize: `${Math.max(11.5, c1.metaPx + 0.6)}px` }}
                   >
-                    중점 기인물: {c.equipment} · {c.hazard_type}
+                    중점 기인물: {formatDisplayEquipment(c, Boolean(siteInfo.showAdminMeta)).label} · {c.hazard_type}
                   </p>
                 )}
               </div>
@@ -496,7 +497,7 @@ export const CardNewsView: React.FC<CardNewsViewProps> = ({
                   className="font-bold text-slate-600 shrink-0"
                   style={{ fontSize: `${c2.metaPx}px` }}
                 >
-                  기인물: {c.equipment}
+                  기인물: {formatDisplayEquipment(c, Boolean(siteInfo.showAdminMeta)).label}
                 </p>
                 <p
                   className="text-slate-900 font-medium"

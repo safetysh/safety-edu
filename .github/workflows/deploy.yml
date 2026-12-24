@@ -28,7 +28,9 @@ jobs:
           python-version: '3.11'
 
       - name: Verify DB Integrity Gate
-        run: python scripts/verify_db_integrity.py
+        run: |
+          python scripts/verify_db_integrity.py
+          python scripts/learn_from_kosha_api.py --dry-run --strict-audit
 
       - name: Setup Node.js 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4

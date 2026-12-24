@@ -30,6 +30,7 @@ import { SEASONAL_RISKS } from '../data/seasonalRisks';
 import {
   fitFactualOverviewForA4,
   formatCrossProcessSummaryVerbatim,
+  formatDisplayEquipment,
   formatDynamicKytQuestion,
   formatSourceHeaderBadge,
   getCaseOverviewVerbatim,
@@ -382,8 +383,9 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
           <span
             className="font-semibold text-slate-700"
             style={{ fontSize: `${Math.min(11.6, tierSpec.metaPx + 0.4)}px` }}
+            title={formatDisplayEquipment(c, showAdminMeta).titleHint}
           >
-            기인물: {c.equipment}
+            기인물: {formatDisplayEquipment(c, showAdminMeta).label}
           </span>
         </div>
       </div>

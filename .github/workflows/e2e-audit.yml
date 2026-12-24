@@ -42,10 +42,10 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install Korean CJK fonts (Noto Sans CJK)
+      - name: Install Korean CJK and multilingual fonts (Noto)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk fonts-noto-core
           fc-cache -f
 
       - name: Install dependencies (legacy-peer-deps)
