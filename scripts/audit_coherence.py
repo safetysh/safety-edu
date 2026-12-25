@@ -264,6 +264,19 @@ def _fallback_decode_shard(shard: Dict[str, Any]) -> List[Dict[str, Any]]:
             "preventive_measures": pm,
             "measure_source": ms_map.get(row.get("ms", ""), "kosha_sif_official" if st == "SIF" else "equip_standard"),
         }
+        for dst_key, src_key in (
+            ("eq_sub_grp", "esg"),
+            ("eq_part", "ep"),
+            ("sub_process_detail", "spd"),
+            ("task_action", "ta"),
+            ("cause_mechanism", "cm"),
+            ("mapping_tier", "mt"),
+            ("fallback_reason", "fr"),
+        ):
+            if src_key in row:
+                v = get_s(row[src_key])
+                if v:
+                    rec[dst_key] = v
         out.append(rec)
     return out
 
@@ -299,6 +312,94 @@ def _load_composite_matrix_coverage(repo_root: Path) -> Dict[str, Any]:
         }
     except Exception:
         return {"present": False, "path": "src/data/compositeHazardMatrix.ts", "entries": 0}
+
+
+_SUBTYPE_REQUIRED_KEYWORDS: Dict[str, Tuple[str, ...]] = {
+    "roof_skylight:채광창(밟음·교체)": ("채광창", "덮개", "안전발판", "선라이트"),
+    "edge_opening:바닥·승강로·피트 개구부": ("개구부", "덮개", "울타리", "안전난간", "추락방호망"),
+}
+
+
+def _load_fine_hazard_overrides_coverage(repo_root: Path, bucket_keys: Set[str]) -> Dict[str, Any]:
+    path = repo_root / "src" / "data" / "fineHazardOverrides.ts"
+    total_buckets = len(bucket_keys) or 45
+    if not path.exists():
+        return {
+            "present": False,
+            "path": "src/data/fineHazardOverrides.ts",
+            "covered": 0,
+            "total_buckets": total_buckets,
+            "coverage_pct": 0.0,
+        }
+    try:
+        txt = path.read_text(encoding="utf-8")
+        # Support canonical `eq_grp::eq_sub_grp` (FINE_HAZARD_OVERRIDES) and `eq_grp:eq_sub_grp`
+        raw_pairs = re.findall(r"['\"]([a-z_]+):{1,2}([^'\"]+)['\"]", txt)
+        raw_keys = {f"{eg}:{esg}" for eg, esg in raw_pairs}
+        matched = raw_keys & bucket_keys if bucket_keys else raw_keys
+        covered = len(matched)
+        return {
+            "present": True,
+            "path": "src/data/fineHazardOverrides.ts",
+            "covered": covered,
+            "total_buckets": total_buckets,
+            "coverage_pct": round((covered / total_buckets * 100), 1) if total_buckets else 0.0,
+            "raw_keys": len(raw_keys),
+            "bytes": len(txt.encode("utf-8")),
+        }
+    except Exception:
+        return {
+            "present": False,
+            "path": "src/data/fineHazardOverrides.ts",
+            "covered": 0,
+            "total_buckets": total_buckets,
+            "coverage_pct": 0.0,
+        }
+
+
+def _check_fine_measure_alignment(rec: Dict[str, Any]) -> Tuple[bool, bool, str]:
+    """
+    Checks subtype-level measure compatibility and keyword alignment for a fine record.
+    Returns `(is_conflict_free, is_keyword_aligned, issue_code)`.
+    """
+    eg = (rec.get("eq_grp") or "").strip()
+    esg = (rec.get("eq_sub_grp") or "").strip()
+    pm = rec.get("preventive_measures") or []
+    ms = (rec.get("measure_source") or "equip_standard").strip()
+    if not esg or not pm:
+        return True, bool(ms in ("kosha_sif_official", "kosha_sif_matched") and len(pm) >= 2), ""
+
+    esg_key = f"{eg}:{esg}"
+    pm_comp = re.sub(r"\s+", "", " ".join(pm))
+    target_comp = re.sub(
+        r"\s+",
+        "",
+        f"{rec.get('equipment', '')} {rec.get('title', '')} {rec.get('overview_raw', '')}",
+    )
+
+    if esg_key == "awp:시저형(수직/실내)":
+        if ("아웃트리거" in pm_comp or "아우트리거" in pm_comp) and not any(
+            k in target_comp for k in ("아웃트리거", "아우트리거")
+        ):
+            return False, False, "SCISSOR_OUTRIGGER_LEAK"
+    elif esg_key == "crane_rigging:타워크레인":
+        if ("아웃트리거" in pm_comp or "아우트리거" in pm_comp) and not any(
+            k in target_comp for k in ("아웃트리거", "아우트리거")
+        ):
+            return False, False, "TOWER_OUTRIGGER_LEAK"
+    elif esg_key == "mixer_machine_tool:산업용 로봇":
+        if ("둥근톱" in pm_comp or "목재" in pm_comp) and not any(
+            k in target_comp for k in ("둥근톱", "목재")
+        ):
+            return False, False, "ROBOT_SAW_LEAK"
+    elif esg_key == "mixer_machine_tool:목재·둥근톱":
+        if "로봇" in pm_comp and "로봇" not in target_comp:
+            return False, False, "SAW_ROBOT_LEAK"
+
+    req_kws = _SUBTYPE_REQUIRED_KEYWORDS.get(esg_key)
+    if req_kws:
+        return True, any(k in pm_comp for k in req_kws), ""
+    return True, (ms in ("kosha_sif_official", "kosha_sif_matched") and len(pm) >= 2), ""
 
 
 def _check_group_hard_integrity(
@@ -539,6 +640,18 @@ def run_audit(
     by_industry: Dict[str, List[float]] = defaultdict(list)
     by_legal_grp: Dict[str, List[float]] = defaultdict(list)
     by_bucket: Dict[Tuple[str, str, str, str], List[float]] = defaultdict(list)
+    by_mapping_tier: Dict[str, List[float]] = defaultdict(list)
+    by_eq_sub_grp: Dict[str, Dict[str, Any]] = defaultdict(
+        lambda: {
+            "scores": [],
+            "measure_linked": 0,
+            "conflict_free": 0,
+            "aligned": 0,
+            "incompatible": 0,
+            "issue_types": Counter(),
+        }
+    )
+    subtype_incompatible_total = 0
 
     hard_conflict_records: List[Dict[str, Any]] = []
     hard_conflict_types: Counter = Counter()
@@ -556,10 +669,31 @@ def run_audit(
         lg = rec.get("legal_grp") or rec.get("work_type") or "<empty>"
         eg = rec.get("eq_grp") or "unknown"
         hz = rec.get("hazard_type") or "unknown"
+        mt = (rec.get("mapping_tier") or "parent_fallback").strip() or "parent_fallback"
+        esg = (rec.get("eq_sub_grp") or "").strip()
 
         by_industry[ind].append(score)
         by_legal_grp[lg].append(score)
         by_bucket[(ind, eg, hz, lg)].append(score)
+        by_mapping_tier[mt].append(score)
+
+        if esg:
+            esg_key = f"{eg}:{esg}"
+            slot = by_eq_sub_grp[esg_key]
+            slot["scores"].append(score)
+            pm = rec.get("preventive_measures") or []
+            ms = (rec.get("measure_source") or "equip_standard").strip()
+            if ms in ("kosha_sif_official", "kosha_sif_matched") and len(pm) >= 2:
+                slot["measure_linked"] += 1
+            is_cf, is_aligned, issue_code = _check_fine_measure_alignment(rec)
+            if is_cf:
+                slot["conflict_free"] += 1
+            else:
+                slot["incompatible"] += 1
+                slot["issue_types"][issue_code] += 1
+                subtype_incompatible_total += 1
+            if is_aligned:
+                slot["aligned"] += 1
 
         if conflicts:
             for c in conflicts:
@@ -617,6 +751,32 @@ def run_audit(
         for k, vals in sorted(by_legal_grp.items(), key=lambda kv: sum(kv[1]) / len(kv[1]))
     }
 
+    tier_summary = {
+        t: {
+            "count": len(by_mapping_tier.get(t, [])),
+            "avg_score": round(sum(by_mapping_tier[t]) / len(by_mapping_tier[t]), 2) if by_mapping_tier.get(t) else 0.0,
+            "warn_count": sum(1 for v in by_mapping_tier.get(t, []) if v < warn_threshold),
+        }
+        for t in ("fine", "parent_fallback", "ambiguous_deferred")
+    }
+    fine_bucket_summary = {
+        esg_key: {
+            "count": len(slot["scores"]),
+            "avg_score": round(sum(slot["scores"]) / len(slot["scores"]), 2) if slot["scores"] else 0.0,
+            "measure_linked_count": slot["measure_linked"],
+            "measure_linked_pct": round(slot["measure_linked"] / len(slot["scores"]) * 100, 1) if slot["scores"] else 0.0,
+            "conflict_free_pct": round(slot["conflict_free"] / len(slot["scores"]) * 100, 1) if slot["scores"] else 0.0,
+            "alignment_rate_pct": round(slot["aligned"] / len(slot["scores"]) * 100, 1) if slot["scores"] else 0.0,
+            "incompatible_count": slot["incompatible"],
+            "issue_types": dict(slot["issue_types"]),
+        }
+        for esg_key, slot in sorted(
+            by_eq_sub_grp.items(),
+            key=lambda kv: (kv[1]["aligned"] / len(kv[1]["scores"]) if kv[1]["scores"] else 0.0, -len(kv[1]["scores"])),
+        )
+    }
+    fine_overrides_cov = _load_fine_hazard_overrides_coverage(repo_root, set(by_eq_sub_grp.keys()))
+
     lowest_buckets = [
         {
             "industry": bk[0],
@@ -666,6 +826,13 @@ def run_audit(
             "warn_count": len(warn_records),
             "warn_pct": round(len(warn_records) / total_n * 100, 2) if total_n else 0.0,
             "axis_avgs": axis_avgs,
+        },
+        "fine_coherence_summary": {
+            "by_mapping_tier": tier_summary,
+            "eq_sub_grp_bucket_count": len(fine_bucket_summary),
+            "subtype_incompatible_total": subtype_incompatible_total,
+            "fine_hazard_overrides": fine_overrides_cov,
+            "by_eq_sub_grp": fine_bucket_summary,
         },
         "by_industry": ind_summary,
         "by_legal_grp": lg_summary,
@@ -721,6 +888,37 @@ def _render_markdown(report: Dict[str, Any]) -> str:
     for b in report["lowest_buckets_top10"]:
         lines.append(f"| {b['industry']} | `{b['eq_grp']}` | {b['hazard_type']} | {b['legal_grp']} | {b['count']} | {b['avg_score']} | {b['min_score']} |")
     lines.append("")
+
+    fcs = report.get("fine_coherence_summary") or {}
+    if fcs:
+        fho = fcs.get("fine_hazard_overrides") or {}
+        lines.append("## 세분 계층 Coherence & 대책 정합성 요약 (`fine_coherence_summary`)")
+        lines.append(f"- **세분 `eq_sub_grp` 버킷:** {fcs.get('eq_sub_grp_bucket_count', 0)}개")
+        lines.append(f"- **세분 아형 비호환 대책 건수:** {fcs.get('subtype_incompatible_total', 0)}건")
+        lines.append(
+            f"- **세분 오버라이드(`{fho.get('path', 'src/data/fineHazardOverrides.ts')}`):** "
+            + (
+                f"존재 (**{fho.get('covered', 0)} / {fho.get('total_buckets', 45)}**, {fho.get('coverage_pct', 0.0)}%)"
+                if fho.get("present")
+                else f"미존재 (0 / {fho.get('total_buckets', 45)})"
+            )
+        )
+        lines.append("")
+        lines.append("### `mapping_tier`별 평균 점수")
+        lines.append("| mapping_tier | 건수 | 평균 점수 | 경고 건수 |")
+        lines.append("|---|---:|---:|---:|")
+        for tier, st in (fcs.get("by_mapping_tier") or {}).items():
+            lines.append(f"| `{tier}` | {st['count']:,} | {st['avg_score']} | {st['warn_count']:,} |")
+        lines.append("")
+        lines.append("### `eq_sub_grp` 대책 정합률 (하위 10개 버킷)")
+        lines.append("| 세분 버킷 | 건수 | 평균 점수 | SIF연계율 | 비호환0% | 정합률 | 비호환 건수 |")
+        lines.append("|---|---:|---:|---:|---:|---:|---:|")
+        for esg_k, st in list((fcs.get("by_eq_sub_grp") or {}).items())[:10]:
+            lines.append(
+                f"| `{esg_k}` | {st['count']:,} | {st['avg_score']} | {st['measure_linked_pct']}% | "
+                f"{st['conflict_free_pct']}% | {st['alignment_rate_pct']}% | {st['incompatible_count']} |"
+            )
+        lines.append("")
     return "\n".join(lines)
 
 
@@ -745,6 +943,25 @@ def _print_console(report: Dict[str, Any]) -> None:
     )
     print(f"  축별 평균: A={ax['A']}/35 · B={ax['B']}/25 · C={ax['C']}/20 · D={ax['D']}/20")
     print("  업종별 평균:", {k: v["avg_score"] for k, v in report["by_industry"].items()})
+    fcs = report.get("fine_coherence_summary") or {}
+    if fcs:
+        fho = fcs.get("fine_hazard_overrides") or {}
+        print(
+            "  [Fine Coherence] "
+            + f"tiers={ {k: (v['count'], v['avg_score']) for k, v in (fcs.get('by_mapping_tier') or {}).items()} } | "
+            + f"buckets={fcs.get('eq_sub_grp_bucket_count', 0)} | "
+            + f"subtype_incompat={fcs.get('subtype_incompatible_total', 0)} | "
+            + f"fineHazardOverrides={fho.get('covered', 0)}/{fho.get('total_buckets', 45)}"
+            + (" (present)" if fho.get("present") else " (absent)")
+        )
+        low_esg = list((fcs.get("by_eq_sub_grp") or {}).items())[:5]
+        if low_esg:
+            print("  세분 버킷 대책 정합률 (하위 5개):")
+            for esg_k, st in low_esg:
+                print(
+                    f"    - {esg_k}: n={st['count']}, avg={st['avg_score']}, "
+                    f"align={st['alignment_rate_pct']}%, cf={st['conflict_free_pct']}%, incompat={st['incompatible_count']}"
+                )
     print("  법령그룹별 평균 (하위 5개):")
     for lg, st in list(report["by_legal_grp"].items())[:5]:
         print(f"    - {lg}: avg={st['avg_score']} (n={st['count']}, warn={st['warn_count']})")

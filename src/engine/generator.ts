@@ -24,6 +24,7 @@ import {
   matchesTaxonomyFilter,
 } from '../data/taxonomyDict';
 import { resolveCompositeHazardContent } from '../data/compositeHazardMatrix';
+import { resolveFineHazardContent } from '../data/fineHazardOverrides';
 import {
   cleanFactualDisplayText,
   isStandardModelCase,
@@ -3176,6 +3177,19 @@ export function parseCasesData(
 
     const equipGroupVal = isV3Format ? lookupDictString(entry.eg) : '';
     const riskFactorCodeVal = isV3Format ? lookupDictString(entry.rf) : '';
+    const eqSubGrpVal = isV3Format ? lookupDictString(entry.esg) : '';
+    const eqPartVal = isV3Format ? lookupDictString(entry.ep) : '';
+    const subProcessDetailVal = isV3Format ? lookupDictString(entry.spd) : '';
+    const taskActionVal = isV3Format ? lookupDictString(entry.ta) : '';
+    const causeMechanismVal = isV3Format ? lookupDictString(entry.cm) : '';
+    const rawMappingTier = isV3Format ? lookupDictString(entry.mt) : '';
+    const mappingTierVal: 'fine' | 'parent_fallback' | 'ambiguous_deferred' | undefined =
+      rawMappingTier === 'fine' ||
+      rawMappingTier === 'parent_fallback' ||
+      rawMappingTier === 'ambiguous_deferred'
+        ? rawMappingTier
+        : undefined;
+    const fallbackReasonVal = isV3Format ? lookupDictString(entry.fr) : '';
 
     const eqPriorityGuide = equipGroupVal
       ? resolveEquipmentProfileFromTaxonomy(
@@ -3503,19 +3517,64 @@ export function parseCasesData(
           )
         : null;
 
-    const ox_comparison: [OXComparisonPair, OXComparisonPair] =
-      hasCustomOx || !compositeHazard ? baseOxComparison : compositeHazard.ox_comparison;
-    const kyt_quiz = hasCustomKyt || !compositeHazard ? baseKytQuiz : compositeHazard.kyt_quiz;
+    const fineOverride =
+      mappingTierVal === 'fine'
+        ? resolveFineHazardContent({
+            eqGrp: equipGroupVal,
+            eqSubGrp: eqSubGrpVal,
+            eqPart: eqPartVal,
+            taskAction: taskActionVal,
+            causeMechanism: causeMechanismVal,
+            mappingTier: mappingTierVal,
+          })
+        : null;
 
-    // Preserve all official/matched SIF-synced 5-min TBM items (baseline 7,160+ untouched).
-    // Only supplement with composite matrix TBM items when `equip_standard` or < 3 items.
+    const fineMeasureApplied = Boolean(
+      fineOverride && (!hasCustomOx || !hasCustomKyt)
+    );
+
+    const ox_comparison: [OXComparisonPair, OXComparisonPair] = hasCustomOx
+      ? baseOxComparison
+      : fineOverride
+        ? fineOverride.ox_comparison
+        : compositeHazard
+          ? compositeHazard.ox_comparison
+          : baseOxComparison;
+    const kyt_quiz = hasCustomKyt
+      ? baseKytQuiz
+      : fineOverride
+        ? fineOverride.kyt_quiz
+        : compositeHazard
+          ? compositeHazard.kyt_quiz
+          : baseKytQuiz;
+
+    // Preserve all official/matched SIF-synced 5-min TBM items (baseline 7,849 untouched, >= 7,836 required).
+    // Only supplement with fine/composite matrix TBM items when `equip_standard` or < 3 items.
     const finalTbmChecklist: string[] =
-      !compositeHazard ||
-      hasCustomTbm ||
-      (hasSifOriginMeasures && tbm_checklist.length >= 3)
+      hasCustomTbm || (hasSifOriginMeasures && tbm_checklist.length >= 3)
         ? tbm_checklist
         : measureSource === 'equip_standard' || tbm_checklist.length < 3
-          ? compositeHazard.tbm_checklist
+          ? fineOverride
+            ? (() => {
+                const merged: string[] = [];
+                const seen = new Set<string>();
+                for (const raw of [
+                  ...fineOverride.tbm_supplement,
+                  ...(compositeHazard ? compositeHazard.tbm_checklist : tbm_checklist),
+                ]) {
+                  const s = String(raw || '').trim();
+                  if (!s) continue;
+                  const norm = s.replace(/[\s·•\-.,()?!]+/g, '');
+                  if (seen.has(norm)) continue;
+                  seen.add(norm);
+                  merged.push(s);
+                  if (merged.length >= 5) break;
+                }
+                return merged.length > 0 ? merged : tbm_checklist;
+              })()
+            : compositeHazard
+              ? compositeHazard.tbm_checklist
+              : tbm_checklist
           : tbm_checklist;
 
     const relatedWorkTypes = Array.isArray(entry.related_work_types)
@@ -3648,6 +3707,14 @@ export function parseCasesData(
       eq_residual_reason: eqResidualReasonVal || undefined,
       composite_hazard_key: compositeHazard?.composite_hazard_key,
       composite_hazard_source: compositeHazard?.composite_hazard_source,
+      eq_sub_grp: eqSubGrpVal || undefined,
+      eq_part: eqPartVal || undefined,
+      sub_process_detail: subProcessDetailVal || undefined,
+      task_action: taskActionVal || undefined,
+      cause_mechanism: causeMechanismVal || undefined,
+      mapping_tier: mappingTierVal,
+      fallback_reason: fallbackReasonVal || undefined,
+      fine_measure_applied: fineMeasureApplied,
     });
   }
 

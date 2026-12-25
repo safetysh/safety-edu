@@ -119,6 +119,22 @@ export interface AccidentCase {
   composite_hazard_key?: string;
   /** Source of composite hazard O·X / KYT / TBM enrichment. */
   composite_hazard_source?: 'explicit_matrix' | 'dynamic_combiner';
+  /** Fine-grained equipment sub-group (kosha-shard-v4 `esg`). */
+  eq_sub_grp?: string;
+  /** Fine-grained equipment component / hazardous part (kosha-shard-v4 `ep`). */
+  eq_part?: string;
+  /** Detailed sub-process label (kosha-shard-v4 `spd`). */
+  sub_process_detail?: string;
+  /** Fine task action verb cluster (kosha-shard-v4 `ta`). */
+  task_action?: string;
+  /** Fine cause mechanism & statutory mapping (kosha-shard-v4 `cm`). */
+  cause_mechanism?: string;
+  /** Fine taxonomy mapping tier (kosha-shard-v4 `mt`). */
+  mapping_tier?: 'fine' | 'parent_fallback' | 'ambiguous_deferred';
+  /** Reason when fine mapping fell back or was deferred (kosha-shard-v4 `fr`). */
+  fallback_reason?: string;
+  /** True when a 45-sub-group fine hazard override was applied in parseCasesData(). */
+  fine_measure_applied?: boolean;
 }
 
 export type MeasureSourceFilter =

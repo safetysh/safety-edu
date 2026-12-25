@@ -469,12 +469,16 @@ def extract_generator_guides(generator_path: str) -> List[Dict[str, str]]:
     return entries
 
 
-def extract_composite_matrix_entries(matrix_path: str) -> List[Dict[str, str]]:
+def extract_composite_matrix_entries(
+    matrix_path: str,
+    target_label: str = "compositeHazardMatrix.ts",
+) -> List[Dict[str, str]]:
     """
-    Extracts non-wrong text segments from `src/data/compositeHazardMatrix.ts`:
+    Extracts non-wrong text segments from `src/data/compositeHazardMatrix.ts` (or
+    `src/data/fineHazardOverrides.ts`):
       - `right`, `note`, `question`, `answers`, `tbm_supplement`
-      - (Also handles `RF_DYNAMIC_OVERLAYS` entries if they use those fields,
-        while strictly excluding `wrong:` deliberate negative O·X examples.)
+      - Also extracts `EQ_PART_TBM_SUPPLEMENTS` string values while strictly excluding
+        `wrong:` deliberate negative O·X examples.
     """
     with open(matrix_path, "r", encoding="utf-8") as f:
         lines = f.readlines()
@@ -488,10 +492,11 @@ def extract_composite_matrix_entries(matrix_path: str) -> List[Dict[str, str]]:
     array_bracket_depth = 0
 
     block_start_re = re.compile(
-        r"export\s+const\s+(RF_DYNAMIC_OVERLAYS|COMPOSITE_HAZARD_PROFILES)\b"
+        r"export\s+const\s+(RF_DYNAMIC_OVERLAYS|COMPOSITE_HAZARD_PROFILES|FINE_HAZARD_OVERRIDES|EQ_PART_TBM_SUPPLEMENTS)\b"
     )
     overlay_key_re = re.compile(r"^\s*(RF_[A-Z0-9_]+)\s*:\s*\{")
     profile_key_re = re.compile(r"^\s*['\"]([^'\"]+::[^'\"]+)['\"]\s*:\s*\{")
+    flat_kv_re = re.compile(r"^\s*['\"]([^'\"]+)['\"]\s*:\s*['\"]((?:\\.|[^'\"\\]){2,})['\"]")
     single_field_re = re.compile(r"^\s*(right|note|question)\s*:\s*(.+)")
     array_field_re = re.compile(r"^\s*(answers|tbm_supplement)\s*:\s*\[(.*)")
     str_literal_re = re.compile(r"['\"]((?:\\.|[^'\"\\]){2,})['\"]")
@@ -529,13 +534,22 @@ def extract_composite_matrix_entries(matrix_path: str) -> List[Dict[str, str]]:
                 current_key = m_ov.group(1)
 
         # Deliberately skip negative `wrong:` O·X examples
-        if not stripped.startswith("wrong:"):
+        if current_block == "EQ_PART_TBM_SUPPLEMENTS" and brace_depth == 1:
+            m_kv = flat_kv_re.match(line)
+            if m_kv:
+                entries.append({
+                    "target": target_label,
+                    "item_id": f"{current_block}.{m_kv.group(1)}",
+                    "line": str(i + 1),
+                    "text": m_kv.group(2).strip(),
+                })
+        elif not stripped.startswith("wrong:"):
             if in_array_field:
                 for m_str in str_literal_re.finditer(line):
                     txt = m_str.group(1).strip()
                     if txt:
                         entries.append({
-                            "target": "compositeHazardMatrix.ts",
+                            "target": target_label,
                             "item_id": f"{current_block}.{current_key}.{in_array_field}",
                             "line": str(i + 1),
                             "text": txt,
@@ -553,7 +567,7 @@ def extract_composite_matrix_entries(matrix_path: str) -> List[Dict[str, str]]:
                         txt = m_str.group(1).strip()
                         if txt:
                             entries.append({
-                                "target": "compositeHazardMatrix.ts",
+                                "target": target_label,
                                 "item_id": f"{current_block}.{current_key}.{field_name}",
                                 "line": str(i + 1),
                                 "text": txt,
@@ -567,7 +581,7 @@ def extract_composite_matrix_entries(matrix_path: str) -> List[Dict[str, str]]:
                             txt = m_str.group(1).strip()
                             if txt:
                                 entries.append({
-                                    "target": "compositeHazardMatrix.ts",
+                                    "target": target_label,
                                     "item_id": f"{current_block}.{current_key}.{field_name}",
                                     "line": str(i + 1),
                                     "text": txt,
@@ -998,7 +1012,7 @@ def render_markdown_report(report: Dict[str, Any]) -> str:
         "",
         f"- **실행 시각:** {report['generated_at']}",
         f"- **모드:** `{report['mode']}`",
-        f"- **스캔 대상 건수:** {report['scanned_entries']:,}건 (generator={report['target_counts']['generator']}, composite_matrix={report['target_counts'].get('composite_matrix', 0)}, refs_legal={report['target_counts']['refs_legal']}, db_mdict={report['target_counts']['db_mdict']})",
+        f"- **스캔 대상 건수:** {report['scanned_entries']:,}건 (generator={report['target_counts']['generator']}, composite_matrix={report['target_counts'].get('composite_matrix', 0)}, fine_overrides={report['target_counts'].get('fine_overrides', 0)}, refs_legal={report['target_counts']['refs_legal']}, db_mdict={report['target_counts']['db_mdict']})",
         f"- **탐지된 드리프트(상충):** **{report['drift_count']}건**",
     ]
     if report.get("moleg_meta"):
@@ -1061,6 +1075,7 @@ def run_audit(
     refs_path = os.path.join(data_dir, "refs_legal.json")
     generator_path = os.path.join(repo_root, "src", "engine", "generator.ts")
     composite_path = os.path.join(repo_root, "src", "data", "compositeHazardMatrix.ts")
+    fine_overrides_path = os.path.join(repo_root, "src", "data", "fineHazardOverrides.ts")
 
     if not os.path.exists(refs_path):
         print(f"ERROR: 법령 참조 파일을 찾을 수 없습니다: {refs_path}", file=sys.stderr)
@@ -1103,9 +1118,14 @@ def run_audit(
 
     gen_entries = extract_generator_guides(generator_path) if os.path.exists(generator_path) else []
     composite_entries = extract_composite_matrix_entries(composite_path) if os.path.exists(composite_path) else []
+    fine_entries = (
+        extract_composite_matrix_entries(fine_overrides_path, target_label="fineHazardOverrides.ts")
+        if os.path.exists(fine_overrides_path)
+        else []
+    )
     refs_entries = extract_refs_entries(refs_data)
     db_entries = extract_db_mdict_entries(data_dir)
-    all_entries = gen_entries + composite_entries + refs_entries + db_entries
+    all_entries = gen_entries + composite_entries + fine_entries + refs_entries + db_entries
 
     findings, rule_hits = audit_entries_against_thresholds(all_entries, thresholds)
 
@@ -1120,6 +1140,7 @@ def run_audit(
         "target_counts": {
             "generator": len(gen_entries),
             "composite_matrix": len(composite_entries),
+            "fine_overrides": len(fine_entries),
             "refs_legal": len(refs_entries),
             "db_mdict": len(db_entries),
         },
@@ -1146,7 +1167,7 @@ def run_audit(
         missing_rules = sorted(required_fixture_rules - detected_rules)
         print(
             f"[TEST-FIXTURE] 가상 개정={len(fixture_changes)}건 | 스캔={len(all_entries):,}건 "
-            f"(generator={len(gen_entries)}, composite_matrix={len(composite_entries)}, refs={len(refs_entries)}, m_dict={len(db_entries)}) | "
+            f"(generator={len(gen_entries)}, composite_matrix={len(composite_entries)}, fine_overrides={len(fine_entries)}, refs={len(refs_entries)}, m_dict={len(db_entries)}) | "
             f"탐지 드리프트={len(findings)}건 | 탐지 규칙={sorted(detected_rules)} | 누락 규칙={missing_rules}"
         )
         for ch in fixture_changes:
@@ -1170,7 +1191,7 @@ def run_audit(
 
     print(
         f"[MOLEG DRIFT AUDIT] mode={mode} | scanned={len(all_entries):,} "
-        f"(generator={len(gen_entries)}, composite_matrix={len(composite_entries)}, refs={len(refs_entries)}, m_dict={len(db_entries)}) | "
+        f"(generator={len(gen_entries)}, composite_matrix={len(composite_entries)}, fine_overrides={len(fine_entries)}, refs={len(refs_entries)}, m_dict={len(db_entries)}) | "
         f"rules={len(rule_hits)} | drift_count={len(findings)}"
     )
     if live_law_diffs:

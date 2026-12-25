@@ -2041,11 +2041,72 @@ def _clean_candidate_measures_for_target(raw_measures, target_full_compact):
     return cleaned
 
 
-def _select_consensus_measures(top_pool, eq_grp, target_compact, target_tokens, hz_t, allow_concise_actionable=False):
-    """Consensus-ranks cleaned SIF official measures and enforces crane & hazard consistency guards."""
+def _eq_parts_overlap(part_a, part_b):
+    """Checks exact match or meaningful token overlap between two fine `eq_part` strings."""
+    a = (part_a or "").strip()
+    b = (part_b or "").strip()
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    toks_a = {t for t in re.split(r"[·,/()\s]+", a) if len(t) >= 2}
+    toks_b = {t for t in re.split(r"[·,/()\s]+", b) if len(t) >= 2}
+    return bool(toks_a & toks_b)
+
+
+def _filter_measure_by_subtype(m_comp, eq_grp, eq_sub_grp, target_compact):
+    """
+    Fine subtype measure compatibility guard & keyword bonus.
+    Returns `(allowed: bool, subtype_bonus: float)`.
+    """
+    if not eq_sub_grp:
+        return True, 0.0
+
+    esg_key = f"{eq_grp}:{eq_sub_grp}"
+    bonus = 0.0
+
+    if esg_key == "awp:시저형(수직/실내)":
+        if ("아웃트리거" in m_comp or "아우트리거" in m_comp) and not any(
+            k in target_compact for k in ("아웃트리거", "아우트리거")
+        ):
+            return False, 0.0
+    elif esg_key == "crane_rigging:타워크레인":
+        if ("아웃트리거" in m_comp or "아우트리거" in m_comp) and not any(
+            k in target_compact for k in ("아웃트리거", "아우트리거")
+        ):
+            return False, 0.0
+    elif esg_key == "mixer_machine_tool:산업용 로봇":
+        if ("둥근톱" in m_comp or "목재" in m_comp) and not any(
+            k in target_compact for k in ("둥근톱", "목재")
+        ):
+            return False, 0.0
+    elif esg_key == "mixer_machine_tool:목재·둥근톱":
+        if "로봇" in m_comp and "로봇" not in target_compact:
+            return False, 0.0
+    elif esg_key == "roof_skylight:채광창(밟음·교체)":
+        if any(k in m_comp for k in ("채광창", "덮개", "안전발판", "선라이트")):
+            bonus = 24.0
+    elif esg_key == "edge_opening:바닥·승강로·피트 개구부":
+        if any(k in m_comp for k in ("개구부", "덮개", "울타리", "안전난간", "추락방호망")):
+            bonus = 22.0
+
+    return True, bonus
+
+
+def _select_consensus_measures(
+    top_pool,
+    eq_grp,
+    target_compact,
+    target_tokens,
+    hz_t,
+    allow_concise_actionable=False,
+    target_eq_sub_grp="",
+):
+    """Consensus-ranks cleaned SIF official measures and enforces crane, subtype & hazard consistency guards."""
     measure_freq = Counter()
     measure_best_text = {}
     measure_weight = defaultdict(float)
+    measure_subtype_bonus = defaultdict(float)
 
     for c_score, cand in top_pool:
         clean_list = _clean_candidate_measures_for_target(cand["measures"], target_compact)
@@ -2055,11 +2116,16 @@ def _select_consensus_measures(top_pool, eq_grp, target_compact, target_tokens, 
                 continue
             if "천장크레인" in m_comp and eq_grp != "overhead_hoist" and "천장크레인" not in target_compact:
                 continue
+            allowed, st_bonus = _filter_measure_by_subtype(m_comp, eq_grp, target_eq_sub_grp, target_compact)
+            if not allowed:
+                continue
             m_key = re.sub(r"[\s·•\-.,()]+", "", m_text)
             measure_freq[m_key] += 1
             if m_key not in measure_best_text or len(m_text) < len(measure_best_text[m_key]):
                 measure_best_text[m_key] = m_text
             measure_weight[m_key] += (c_score / 100.0)
+            if st_bonus > measure_subtype_bonus[m_key]:
+                measure_subtype_bonus[m_key] = st_bonus
 
     if not measure_freq:
         return []
@@ -2071,7 +2137,14 @@ def _select_consensus_measures(top_pool, eq_grp, target_compact, target_tokens, 
         tok_hits = sum(1 for t in target_tokens if t in text_comp)
         action_bonus = 10.0 if _ACTIONABLE_MEASURE_RE.search(text) else 0.0
         concise_bonus = 6.0 if 18 <= len(text) <= 85 else 0.0
-        rank_score = (freq * 28.0) + (measure_weight[m_key] * 10.0) + (tok_hits * 16.0) + action_bonus + concise_bonus
+        rank_score = (
+            (freq * 28.0)
+            + (measure_weight[m_key] * 10.0)
+            + (tok_hits * 16.0)
+            + action_bonus
+            + concise_bonus
+            + measure_subtype_bonus[m_key]
+        )
         ranked_measures.append((rank_score, freq, tok_hits, text))
 
     ranked_measures.sort(key=lambda x: x[0], reverse=True)
@@ -3328,11 +3401,14 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
        `orgtNm`, `occurred_date`, `source_ref`, `sif_meta`, `title`).
     2) Applies conservative industry isolation (`resolve_industry_conservative`), 26 granular
        `work_type`s, 65 canonical `sub_process`es, 27 `legal_grp`s, and 5-axis taxonomy.
-    3) Runs traceable 3-stage SIF official measure cross-matching strictly inside
+    3) Runs Top 14 fine taxonomy parsing & 3-tier fallback gate (was Pass 3) BEFORE building
+       SIF indexes so Pass 2 matching leverages `eq_sub_grp`, `eq_part`, `task_action`, and
+       `cause_mechanism` without mutating parent classification or Read-Only facts.
+    4) Runs traceable 3-stage SIF official measure cross-matching strictly inside
        `(cand["industry"] == ind AND cand["eq_grp"] == eq_grp)` for BOTH `FATALITY` and `CASE`:
-         - Stage 1A: Direct / learned co-occurrence / sub-process high-precision match (`>= 88`)
-         - Stage 1B: Exact `(ind, eq_grp, rf_cat)` bucket consensus match (`>= 2` SIF, score `85`)
-         - Stage 1C: Exact `(ind, eq_grp)` compatible hazard-type guard (`>= 2` SIF, score `82`)
+         - Stage 1A: Direct / learned co-occurrence / sub-process / fine-subtype high-precision match (`>= 88`)
+         - Stage 1B: Exact `(ind, eq_grp, rf_cat)` bucket consensus match (`>= 2` SIF, score `85`+)
+         - Stage 1C: Exact `(ind, eq_grp)` compatible hazard-type guard (`>= 2` SIF, score `82`+)
     """
     sif_by_ind_rf = defaultdict(list)
     sif_by_ind_eq = defaultdict(list)
@@ -3340,6 +3416,7 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
     aux_upgraded_from_gf = 0
     aux_vague_evidence_tagged = 0
 
+    # Pass 1A: Parent classification & SIF official measure deduplication
     for rec in records:
         st = rec.get("source_type", "CASE")
         orig_ind = rec.get("industry", "건설현장")
@@ -3441,35 +3518,82 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
                     dedup_pm.append(m)
             if dedup_pm:
                 rec["preventive_measures"] = dedup_pm
-                entry = {
-                    "id": rec["id"],
-                    "industry": new_ind,
-                    "eq_grp": eq_grp,
-                    "rf_cat": rf_cat,
-                    "trade_grp": tg,
-                    "sub_process": sp,
-                    "eq_norm": re.sub(r"\s+", "", eq.lower()),
-                    "p2": p2,
-                    "p3": p3,
-                    "hw": hw,
-                    "hazard_type": hz,
-                    "tokens": _extract_tokens(f"{eq} {sp} {hf} {ti} {hw} {p2} {p3}"),
-                    "measures": dedup_pm,
-                }
-                sif_by_ind_rf[(new_ind, rf_cat)].append(entry)
-                sif_by_ind_eq[(new_ind, eq_grp)].append(entry)
         else:
             rec["measure_source"] = "equip_standard"
             rec.pop("preventive_measures", None)
             rec.pop("sif_match_ref", None)
             rec.pop("sif_match_score", None)
 
+    # Pass 1B (moved from Pass 3): Top 14 Fine Taxonomy Parsing & 3-Tier Hierarchical Fallback Gate
+    # Runs immediately after Pass 1 parent classification and BEFORE SIF index construction so
+    # Pass 2 can leverage fine attributes while keeping mapping_tier/eq_sub_grp 100% consistent.
+    fine_eval = evaluate_fine_taxonomy_for_records(records)
+    fine_meta = fine_eval["records_meta"]
+    for rec in records:
+        rid = str(rec.get("id") or "")
+        fm = fine_meta.get(rid)
+        if not fm:
+            continue
+        rec["eq_sub_grp"] = fm["eq_sub_grp"]
+        rec["eq_part"] = fm["eq_part"]
+        rec["sub_process_detail"] = fm["sub_process_detail"]
+        rec["task_action"] = fm["task_action"]
+        rec["cause_mechanism"] = fm["cause_mechanism"]
+        rec["mapping_tier"] = fm["mapping_tier"]
+        rec["fallback_reason"] = fm["fallback_reason"]
+        if fm["mapping_tier"] == "ambiguous_deferred":
+            rec["_fine_candidates"] = fm["_fine_candidates"]
+        else:
+            rec.pop("_fine_candidates", None)
+
+    # Pass 1C: Build strict (industry, rf_cat) and (industry, eq_grp) SIF indexes enriched with fine metadata
+    for rec in records:
+        if rec.get("source_type") != "SIF":
+            continue
+        dedup_pm = rec.get("preventive_measures") or []
+        if not dedup_pm:
+            continue
+        new_ind = rec["industry"]
+        eq_grp = rec["eq_grp"]
+        rf_cat = rec["rf_cat"]
+        tg = rec["trade_grp"]
+        sp = rec["sub_process"]
+        p2 = rec.get("p2", "")
+        p3 = rec.get("p3", "")
+        hw = rec.get("high_risk_work", "")
+        hz = rec.get("hazard_type", "")
+        ti = rec.get("title", "")
+        hf = rec.get("hazard_factor", "")
+        eq = (rec.get("sif_meta") or {}).get("orgtNm") or rec.get("equipment") or ""
+        entry = {
+            "id": rec["id"],
+            "industry": new_ind,
+            "eq_grp": eq_grp,
+            "rf_cat": rf_cat,
+            "trade_grp": tg,
+            "sub_process": sp,
+            "eq_norm": re.sub(r"\s+", "", eq.lower()),
+            "p2": p2,
+            "p3": p3,
+            "hw": hw,
+            "hazard_type": hz,
+            "eq_sub_grp": rec.get("eq_sub_grp", ""),
+            "eq_part": rec.get("eq_part", ""),
+            "task_action": rec.get("task_action", ""),
+            "cause_mechanism": rec.get("cause_mechanism", ""),
+            "mapping_tier": rec.get("mapping_tier", "parent_fallback"),
+            "tokens": _extract_tokens(f"{eq} {sp} {hf} {ti} {hw} {p2} {p3}"),
+            "measures": dedup_pm,
+        }
+        sif_by_ind_rf[(new_ind, rf_cat)].append(entry)
+        sif_by_ind_eq[(new_ind, eq_grp)].append(entry)
+
     # Load learned API dictionaries once for Pass 2 synonym/co-occurrence bonuses
     ref_master = load_kosha_ref_master()
     learned_mach = ref_master.get("learned_mach_to_eq") or {}
     learned_cooccur = ref_master.get("learned_sif_cooccur") or {}
 
-    # Pass 2: 3-Stage Same-(industry, eq_grp) SIF -> FATALITY & CASE Official Measure Cross-Matching
+    # Pass 2: Fine-Weighted 3-Stage Same-(industry, eq_grp) SIF -> FATALITY & CASE Official Measure Cross-Matching
     fat_total = 0
     fat_matched = 0
     case_total = 0
@@ -3477,6 +3601,10 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
     stage_1a = 0
     stage_1b = 0
     stage_1c = 0
+    fine_target_total = 0
+    fine_sif_exact_matched = 0
+    fine_sif_part_matched = 0
+    fine_sif_parent_fallback = 0
     fat_scores = []
     all_scores = []
 
@@ -3502,6 +3630,15 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
         target_tokens = _extract_tokens(target_text)
         concrete_eq = eq_grp != "general_facility"
 
+        t_mt = rec.get("mapping_tier", "parent_fallback")
+        t_esg = rec.get("eq_sub_grp", "")
+        t_ep = rec.get("eq_part", "")
+        t_ta = rec.get("task_action", "")
+        t_cm = rec.get("cause_mechanism", "")
+        is_fine_target = bool(t_mt == "fine" and t_esg)
+        if is_fine_target:
+            fine_target_total += 1
+
         # Skip vague catch-all buckets unless strongly grounded by >= 2 specific tokens
         if not concrete_eq and len(target_tokens) < 2:
             continue
@@ -3510,6 +3647,7 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
         top_score = 0
         top_ref_id = ""
         matched_stage = ""
+        matched_fine_tier = ""  # "exact" | "part" | "parent_fallback"
 
         # Strict invariant pool for Stage 1A & 1B: same industry AND exact eq_grp AND exact rf_cat
         same_ir_eq_pool = [
@@ -3517,7 +3655,7 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
             if cand["industry"] == ind and cand["eq_grp"] == eq_grp
         ]
 
-        # ---- Stage 1A: Direct / Co-occurrence / Sub-process High-Precision Match ----
+        # ---- Stage 1A: Direct / Co-occurrence / Sub-process / Fine-Subtype High-Precision Match ----
         if not (rf_cat in ("RF_DROWNING_OTHER", "RF_SLIP_TRIP_FALL") and len(target_tokens) < 2):
             scored_cands = []
             for cand in same_ir_eq_pool:
@@ -3532,7 +3670,12 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
                 same_sp = bool(sp and cand["sub_process"] and sp == cand["sub_process"])
                 same_tg = bool(tg and cand["trade_grp"] and tg == cand["trade_grp"])
 
-                if not (eq_direct or cooccur_confirmed or shared_toks or same_sp):
+                is_esg_exact = bool(is_fine_target and cand.get("eq_sub_grp") == t_esg)
+                is_part_hit = bool(is_fine_target and _eq_parts_overlap(t_ep, cand.get("eq_part", "")))
+                is_ta_exact = bool(is_fine_target and t_ta and cand.get("task_action") == t_ta)
+                is_cm_exact = bool(is_fine_target and t_cm and cand.get("cause_mechanism") == t_cm)
+
+                if not (eq_direct or cooccur_confirmed or shared_toks or same_sp or is_esg_exact or is_part_hit):
                     continue
 
                 score = 83  # exact industry + exact rf_cat + exact eq_grp
@@ -3547,55 +3690,230 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
                 score += min(16, len(shared_toks) * 6)
                 if concrete_eq:
                     score += 2
+                if is_fine_target:
+                    if is_esg_exact:
+                        score += 14
+                    if is_part_hit:
+                        score += 6
+                    if is_ta_exact:
+                        score += 5
+                    if is_cm_exact:
+                        score += 8
 
                 if score >= 88:
-                    scored_cands.append((min(100, score), cand))
+                    scored_cands.append((
+                        min(100, score),
+                        1 if is_esg_exact else 0,
+                        1 if is_part_hit else 0,
+                        1 if is_cm_exact else 0,
+                        1 if is_ta_exact else 0,
+                        cand,
+                    ))
 
             if scored_cands:
-                scored_cands.sort(key=lambda x: x[0], reverse=True)
-                top_pool = scored_cands[:30]
-                cand_chosen = _select_consensus_measures(
-                    top_pool, eq_grp, target_compact, target_tokens, hz_t, allow_concise_actionable=False
-                )
-                if cand_chosen:
-                    chosen = cand_chosen
-                    top_score = top_pool[0][0]
-                    top_ref_id = top_pool[0][1]["id"]
-                    matched_stage = "stage_1a"
+                # Sort by score descending, with `fine_exact` as primary tie-breaker (2nd key)
+                scored_cands.sort(key=lambda x: (x[0], x[1], x[2], x[3], x[4]), reverse=True)
+                target_sub_guard = t_esg if is_fine_target else ""
+
+                if is_fine_target:
+                    fine_exact_cands = [x for x in scored_cands if x[1] == 1]
+                    if fine_exact_cands:
+                        top_exact_pool = [(x[0], x[5]) for x in fine_exact_cands[:30]]
+                        cand_chosen = _select_consensus_measures(
+                            top_exact_pool,
+                            eq_grp,
+                            target_compact,
+                            target_tokens,
+                            hz_t,
+                            allow_concise_actionable=False,
+                            target_eq_sub_grp=target_sub_guard,
+                        )
+                        if cand_chosen:
+                            chosen = cand_chosen
+                            top_score = top_exact_pool[0][0]
+                            top_ref_id = top_exact_pool[0][1]["id"]
+                            matched_stage = "stage_1a"
+                            matched_fine_tier = "exact"
+
+                    if not chosen:
+                        fine_part_cands = [x for x in scored_cands if x[1] == 1 or x[2] == 1]
+                        if fine_part_cands and len(fine_part_cands) > len(fine_exact_cands):
+                            top_part_pool = [(x[0], x[5]) for x in fine_part_cands[:30]]
+                            cand_chosen = _select_consensus_measures(
+                                top_part_pool,
+                                eq_grp,
+                                target_compact,
+                                target_tokens,
+                                hz_t,
+                                allow_concise_actionable=False,
+                                target_eq_sub_grp=target_sub_guard,
+                            )
+                            if cand_chosen:
+                                chosen = cand_chosen
+                                top_score = top_part_pool[0][0]
+                                top_ref_id = top_part_pool[0][1]["id"]
+                                matched_stage = "stage_1a"
+                                matched_fine_tier = "part"
+
+                # Parent (ind, eq_grp, rf_cat) fallback pool (runs for non-fine targets or sparse fine buckets < 2 measures)
+                if not chosen:
+                    top_pool = [(x[0], x[5]) for x in scored_cands[:30]]
+                    cand_chosen = _select_consensus_measures(
+                        top_pool,
+                        eq_grp,
+                        target_compact,
+                        target_tokens,
+                        hz_t,
+                        allow_concise_actionable=False,
+                        target_eq_sub_grp=target_sub_guard,
+                    )
+                    if cand_chosen:
+                        chosen = cand_chosen
+                        top_score = top_pool[0][0]
+                        top_ref_id = top_pool[0][1]["id"]
+                        matched_stage = "stage_1a"
+                        if is_fine_target:
+                            matched_fine_tier = "parent_fallback"
 
         # ---- Stage 1B: Exact (ind, eq_grp, rf_cat) Bucket Consensus Match ----
         if not chosen and concrete_eq and len(same_ir_eq_pool) >= 2:
-            ranked_pool = sorted(
-                same_ir_eq_pool,
-                key=lambda c: (
-                    1 if (sp and c["sub_process"] == sp) else 0,
-                    1 if (tg and c["trade_grp"] == tg) else 0,
-                    len(target_tokens & c["tokens"]),
-                ),
-                reverse=True,
-            )
-            top_pool_1b = [(85, c) for c in ranked_pool[:40]]
-            cand_chosen = _select_consensus_measures(
-                top_pool_1b, eq_grp, target_compact, target_tokens, hz_t, allow_concise_actionable=True
-            )
-            if cand_chosen:
-                chosen = cand_chosen
-                top_score = 85
-                top_ref_id = top_pool_1b[0][1]["id"]
-                matched_stage = "stage_1b"
+            target_sub_guard = t_esg if is_fine_target else ""
+            if is_fine_target:
+                fine_1b_pool = [c for c in same_ir_eq_pool if c.get("eq_sub_grp") == t_esg]
+                if len(fine_1b_pool) >= 2:
+                    ranked_fine_1b = sorted(
+                        fine_1b_pool,
+                        key=lambda c: (
+                            1 if (t_ep and _eq_parts_overlap(t_ep, c.get("eq_part", ""))) else 0,
+                            1 if (t_cm and c.get("cause_mechanism") == t_cm) else 0,
+                            1 if (t_ta and c.get("task_action") == t_ta) else 0,
+                            1 if (sp and c["sub_process"] == sp) else 0,
+                            1 if (tg and c["trade_grp"] == tg) else 0,
+                            len(target_tokens & c["tokens"]),
+                        ),
+                        reverse=True,
+                    )
+                    top_fine_1b = [
+                        (
+                            min(
+                                100,
+                                85
+                                + 14
+                                + (6 if _eq_parts_overlap(t_ep, c.get("eq_part", "")) else 0)
+                                + (5 if (t_ta and c.get("task_action") == t_ta) else 0)
+                                + (8 if (t_cm and c.get("cause_mechanism") == t_cm) else 0),
+                            ),
+                            c,
+                        )
+                        for c in ranked_fine_1b[:40]
+                    ]
+                    cand_chosen = _select_consensus_measures(
+                        top_fine_1b,
+                        eq_grp,
+                        target_compact,
+                        target_tokens,
+                        hz_t,
+                        allow_concise_actionable=True,
+                        target_eq_sub_grp=target_sub_guard,
+                    )
+                    if cand_chosen:
+                        chosen = cand_chosen
+                        top_score = top_fine_1b[0][0]
+                        top_ref_id = top_fine_1b[0][1]["id"]
+                        matched_stage = "stage_1b"
+                        matched_fine_tier = "exact"
+
+            if not chosen:
+                ranked_pool = sorted(
+                    same_ir_eq_pool,
+                    key=lambda c: (
+                        1 if (is_fine_target and c.get("eq_sub_grp") == t_esg) else 0,
+                        1 if (is_fine_target and _eq_parts_overlap(t_ep, c.get("eq_part", ""))) else 0,
+                        1 if (sp and c["sub_process"] == sp) else 0,
+                        1 if (tg and c["trade_grp"] == tg) else 0,
+                        len(target_tokens & c["tokens"]),
+                    ),
+                    reverse=True,
+                )
+                top_pool_1b = [(85, c) for c in ranked_pool[:40]]
+                cand_chosen = _select_consensus_measures(
+                    top_pool_1b,
+                    eq_grp,
+                    target_compact,
+                    target_tokens,
+                    hz_t,
+                    allow_concise_actionable=True,
+                    target_eq_sub_grp=target_sub_guard,
+                )
+                if cand_chosen:
+                    chosen = cand_chosen
+                    top_score = 85
+                    top_ref_id = top_pool_1b[0][1]["id"]
+                    matched_stage = "stage_1b"
+                    if is_fine_target:
+                        matched_fine_tier = "parent_fallback"
 
         # ---- Stage 1C: Exact (ind, eq_grp) Compatible Hazard-Type Guard ----
         if not chosen and concrete_eq:
+            target_sub_guard = t_esg if is_fine_target else ""
             same_ie_hz_pool = [
                 cand for cand in sif_by_ind_eq.get((ind, eq_grp), [])
                 if cand["industry"] == ind
                 and cand["eq_grp"] == eq_grp
                 and _hazards_compatible(hz_t, cand["hazard_type"])
             ]
-            if len(same_ie_hz_pool) >= 2:
+            if is_fine_target and len(same_ie_hz_pool) >= 2:
+                fine_1c_pool = [c for c in same_ie_hz_pool if c.get("eq_sub_grp") == t_esg]
+                if len(fine_1c_pool) >= 2:
+                    ranked_fine_1c = sorted(
+                        fine_1c_pool,
+                        key=lambda c: (
+                            1 if c["hazard_type"] == hz_t else 0,
+                            1 if (t_ep and _eq_parts_overlap(t_ep, c.get("eq_part", ""))) else 0,
+                            1 if (t_cm and c.get("cause_mechanism") == t_cm) else 0,
+                            1 if (t_ta and c.get("task_action") == t_ta) else 0,
+                            1 if (sp and c["sub_process"] == sp) else 0,
+                            1 if (tg and c["trade_grp"] == tg) else 0,
+                            len(target_tokens & c["tokens"]),
+                        ),
+                        reverse=True,
+                    )
+                    top_fine_1c = [
+                        (
+                            min(
+                                100,
+                                82
+                                + 14
+                                + (6 if _eq_parts_overlap(t_ep, c.get("eq_part", "")) else 0)
+                                + (5 if (t_ta and c.get("task_action") == t_ta) else 0)
+                                + (8 if (t_cm and c.get("cause_mechanism") == t_cm) else 0),
+                            ),
+                            c,
+                        )
+                        for c in ranked_fine_1c[:40]
+                    ]
+                    cand_chosen = _select_consensus_measures(
+                        top_fine_1c,
+                        eq_grp,
+                        target_compact,
+                        target_tokens,
+                        hz_t,
+                        allow_concise_actionable=True,
+                        target_eq_sub_grp=target_sub_guard,
+                    )
+                    if cand_chosen:
+                        chosen = cand_chosen
+                        top_score = top_fine_1c[0][0]
+                        top_ref_id = top_fine_1c[0][1]["id"]
+                        matched_stage = "stage_1c"
+                        matched_fine_tier = "exact"
+
+            if not chosen and len(same_ie_hz_pool) >= 2:
                 ranked_pool = sorted(
                     same_ie_hz_pool,
                     key=lambda c: (
+                        1 if (is_fine_target and c.get("eq_sub_grp") == t_esg) else 0,
+                        1 if (is_fine_target and _eq_parts_overlap(t_ep, c.get("eq_part", ""))) else 0,
                         1 if c["hazard_type"] == hz_t else 0,
                         1 if (sp and c["sub_process"] == sp) else 0,
                         1 if (tg and c["trade_grp"] == tg) else 0,
@@ -3605,13 +3923,21 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
                 )
                 top_pool_1c = [(82, c) for c in ranked_pool[:40]]
                 cand_chosen = _select_consensus_measures(
-                    top_pool_1c, eq_grp, target_compact, target_tokens, hz_t, allow_concise_actionable=True
+                    top_pool_1c,
+                    eq_grp,
+                    target_compact,
+                    target_tokens,
+                    hz_t,
+                    allow_concise_actionable=True,
+                    target_eq_sub_grp=target_sub_guard,
                 )
                 if cand_chosen:
                     chosen = cand_chosen
                     top_score = 82
                     top_ref_id = top_pool_1c[0][1]["id"]
                     matched_stage = "stage_1c"
+                    if is_fine_target:
+                        matched_fine_tier = "parent_fallback"
 
         if len(chosen) >= 2 and top_ref_id:
             rec["preventive_measures"] = chosen
@@ -3624,6 +3950,13 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
                 stage_1b += 1
             elif matched_stage == "stage_1c":
                 stage_1c += 1
+            if is_fine_target:
+                if matched_fine_tier == "exact":
+                    fine_sif_exact_matched += 1
+                elif matched_fine_tier == "part":
+                    fine_sif_part_matched += 1
+                else:
+                    fine_sif_parent_fallback += 1
             if st == "FATALITY":
                 fat_matched += 1
                 fat_scores.append(top_score)
@@ -3643,27 +3976,6 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
                 con_trade_aligned += 1
             if sb_off:
                 con_sub_aligned += 1
-
-    # Pass 3: Top 14 Fine Taxonomy Parsing & 3-Tier Hierarchical Fallback Gate
-    # (Runs strictly after Pass 2 SIF matching so SIF match rates & parent keys stay untouched.)
-    fine_eval = evaluate_fine_taxonomy_for_records(records)
-    fine_meta = fine_eval["records_meta"]
-    for rec in records:
-        rid = str(rec.get("id") or "")
-        fm = fine_meta.get(rid)
-        if not fm:
-            continue
-        rec["eq_sub_grp"] = fm["eq_sub_grp"]
-        rec["eq_part"] = fm["eq_part"]
-        rec["sub_process_detail"] = fm["sub_process_detail"]
-        rec["task_action"] = fm["task_action"]
-        rec["cause_mechanism"] = fm["cause_mechanism"]
-        rec["mapping_tier"] = fm["mapping_tier"]
-        rec["fallback_reason"] = fm["fallback_reason"]
-        if fm["mapping_tier"] == "ambiguous_deferred":
-            rec["_fine_candidates"] = fm["_fine_candidates"]
-        else:
-            rec.pop("_fine_candidates", None)
 
     sif_indexed_total = sum(len(v) for v in sif_by_ind_rf.values())
     total_sif_tbm_synced = sif_indexed_total + fat_matched + case_matched
@@ -3688,6 +4000,10 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
         "stage_1a": stage_1a,
         "stage_1b": stage_1b,
         "stage_1c": stage_1c,
+        "fine_target_total": fine_target_total,
+        "fine_sif_exact_matched": fine_sif_exact_matched,
+        "fine_sif_part_matched": fine_sif_part_matched,
+        "fine_sif_parent_fallback": fine_sif_parent_fallback,
         "fatality_total": fat_total,
         "fatality_sif_matched": fat_matched,
         "fatality_sif_match_pct": round((fat_matched / fat_total * 100), 1) if fat_total else 0.0,
