@@ -577,14 +577,14 @@ def infer_auxiliary_equip_group(rec, primary_eq_grp):
     aux_txt = f"{base_txt} {hw} {safe_hf}"
 
     aux_rules = [
-        ("electrical", r"전신주|변압기|특별고압|특고압|고압배선|피뢰기|배전반|분전반|배전실|활선|충전부|고압선|감전", base_txt, "overview"),
+        ("electrical", r"감전|누전|활선|충전부|아크\s*화상|단락\s*화상|전로.*감전", base_txt, "overview"),
         ("hanging_scaffold", r"달비계|달대비계|곤돌라|외벽에?\s*로프를?\s*타고|로프를\s*타고\s*내려", base_txt, "overview"),
         ("awp", r"고소작업대|고소작업차|스카이차|시저형", base_txt, "overview"),
         ("ladder", r"사다리(?!차)", base_txt, "overview"),
         ("elevator_lift", r"승강기|엘리베이터(?!\s*피트)|무빙워크|에스컬레이터|기계식\s*주차|주차설비", base_txt, "overview"),
         ("vehicle_hydraulic_repair", r"자동차\s*리프트|차량\s*리프트|유압\s*잭|정비\s*리프트|하부\s*(?:수리|정비)", base_txt, "overview"),
         ("forklift", r"지게차|오더\s*피커|리치\s*스[태텍]커", base_txt, "overview"),
-        ("overhead_hoist", r"천장\s*크레인|천정\s*크레인|호이스트(?!카)|체인블록|윈치", base_txt, "overview"),
+        ("overhead_hoist", r"천장\s*크레인|천정\s*크레인|호이스트(?!카)|체인블록|체인블럭|윈치", base_txt, "overview"),
         ("crane_rigging", r"타워\s*크레인|이동식\s*크레인|카고\s*크레인|크레인|줄걸이|슬링", base_txt, "overview"),
         ("excavator", r"굴착기|굴삭기|백호우", base_txt, "overview"),
         ("construction_machinery", r"항타기|불도저|로더|로우더|펌프카|천공기|착암기|아스팔트\s*피니셔|진동롤러", base_txt, "overview"),
@@ -602,8 +602,8 @@ def infer_auxiliary_equip_group(rec, primary_eq_grp):
         ("forestry_agri", r"벌목|벌도목|예초작업|예초기|풀베기|나무에\s*올라|가지치기|전지작업|수목\s*정리|가로수|모래살포기|트랙터|경운기|콤바인", base_txt, "overview"),
         ("steel_structure", r"철골\s*구조물|철구조물|H형강|H빔|트러스|데크플레이트", base_txt, "overview"),
         ("roof_skylight", r"채광창|선라이트|슬레이트|지붕\s*(?:위|패널|보수|교체|철거|공사)", base_txt, "overview"),
-        ("confined_space", r"정화조|집수정|맨홀|저장탱크|반응조|밀폐공간|질식|산소\s*결핍", base_txt, "overview"),
-        ("hot_work_fire", r"용접|용단|가열로|용해로|화재|폭발|유증기|불티", base_txt, "overview"),
+        ("confined_space", r"밀폐공간|질식|산소\s*결핍|황화수소|일산화탄소|가스\s*중독", base_txt, "overview"),
+        ("hot_work_fire", r"화재|폭발|유증기|잔류가스|인화성.*점화|화상", base_txt, "overview"),
         ("kitchen_food", r"주방|조리실|육절기|세절기|국솥|튀김기|반죽기", base_txt, "overview"),
         ("edge_opening", r"환기구.{0,15}(?:덮개|아래)|그레이팅|천장\s*(?:상부|위|석고보드)|옥상.{0,48}(?:추락|떨어|난간)|발코니.{0,20}(?:떨어|추락)|캐노피\s*상부", base_txt, "overview"),
         ("system_scaffold", r"시스템\s*비계|강관\s*비계|외부\s*비계", aux_txt, "situation_aux"),
@@ -727,7 +727,7 @@ _RE_FORMWORK = re.compile(r"거푸집|동바리|알폼|갱폼|시스템\s*서포
 _RE_ELEVATOR_LIFT = re.compile(
     r"승강기|엘리베이터(?!\s*피트)|건설용\s*리프트|일반작업용\s*리프트|간이\s*리프트|기계식\s*주차|주차설비|이삿짐\s*리프트|운반용\s*리프트|화물용\s*리프트|자재\s*리프트|리프트\(일반작업용\)|승강로"
 )
-_RE_OVERHEAD_HOIST = re.compile(r"천장\s*크레인|천정\s*크레인|호이스트|체인블록|윈치|겐트리|지브\s*크레인")
+_RE_OVERHEAD_HOIST = re.compile(r"천장\s*크레인|천정\s*크레인|호이스트|체인블[록럭]|윈치|겐트리|지브\s*크레인")
 _RE_MOTORCYCLE = re.compile(r"이륜차|이륜자동차|오토바이|배달|라이더|퀵서비스")
 
 
@@ -891,6 +891,55 @@ def resolve_industry_conservative(rec):
             return "서비스업"
 
     return orig_ind
+
+
+def _resolve_physical_cause_equipment(industry, full, eq_ti, hz):
+    """
+    ADM-OBJ-01: When an object noun (e.g., 변압기, 배전반, 정화조, 맨홀, 보일러, 열교환기)
+    appears in a physical accident (물체에 맞음, 떨어짐, 깔림·뒤집힘, 끼임, 부딪힘, 붕괴·무너짐)
+    with NO electrocution/asphyxiation/fire mechanism, resolve by the actual causal equipment.
+    """
+    if re.search(r"체인블[록럭]|호이스트(?!카)|천장\s*크레인|천정\s*크레인|윈치|양망기|권양기|겐트리|지브\s*크레인", full):
+        return "overhead_hoist"
+    if re.search(r"타워\s*크레인|이동식\s*크레인|카고\s*크레인|크레인|줄걸이|슬링|와이어로프|인양\s*중", full):
+        return "crane_rigging"
+    if re.search(r"지게차|오더피커|리치스태커", full):
+        return "forklift"
+    if re.search(r"고소작업대|고소작업차|스카이차|시저형", full):
+        return "awp"
+    if re.search(r"달비계|달대비계|곤돌라", full):
+        return "hanging_scaffold"
+    if re.search(r"이동식\s*비계|말비계", full):
+        return "mobile_scaffold"
+    if re.search(r"시스템\s*비계|강관\s*비계|외부\s*비계|비계", full):
+        return "system_scaffold"
+    if re.search(r"사다리(?!차)", full):
+        return "ladder"
+    if re.search(r"굴착기|굴삭기|백호우", full):
+        return "excavator"
+    if re.search(r"항타기|불도저|로더|펌프카|천공기|진동롤러", full):
+        return "construction_machinery"
+    if re.search(r"화물차|트럭|트레일러|덤프|카고|적재함", full):
+        return "cargo_vehicle"
+    if re.search(r"지붕|채광창|슬레이트|선라이트", full):
+        return "roof_skylight"
+    if re.search(r"철골|H형강|H빔|데크플레이트", full, re.I):
+        return "steel_structure"
+    if re.search(r"컨베이어", full):
+        return "conveyor_rotary"
+    if re.search(r"회전체|로터|감속기|선반(?!\s*상단)|밀링|연삭|혼합기|교반기|둥근톱|로봇", full):
+        return "mixer_machine_tool"
+    if re.search(r"프레스|사출기|절곡기|전단기", full):
+        return "press_forming"
+    if re.search(r"붕괴|무너짐|깔림|뒤집힘", hz) and re.search(r"흙막이|굴착\s*사면|토사|관로", full):
+        return "excavation_shoring"
+    if re.search(r"떨어짐|추락", hz) and re.search(
+        r"단부|개구부|피트|발판|가설통로|옥상|천장|전신주|전주|정화조|맨홀", full
+    ):
+        return "edge_opening"
+    if re.search(r"거푸집|동바리|알폼|갱폼|철근", full):
+        return "formwork_shoring"
+    return ""
 
 
 def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_type, high_risk_work="", process=""):
@@ -1059,7 +1108,13 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         return "roof_skylight"
 
     # Priority 0f: Septic tank / manhole / diving asphyxiation
-    if re.search(r"정화조|집수정|오폐수\s*탱크|분뇨\s*저장조", eq_ti) or (
+    if (
+        re.search(r"정화조|집수정|오폐수\s*탱크|분뇨\s*저장조", eq_ti)
+        and (
+            re.search(r"질식|중독|산소\s*결핍|산소\s*부족|황화수소|가스|쓰러", full)
+            or hz in ("질식·중독", "화재·폭발", "익사", "이상온도·온열질환")
+        )
+    ) or (
         re.search(r"정화조|집수정|맨홀", full) and re.search(r"황화수소|질식|중독|산소\s*결핍|산소\s*부족", full)
     ):
         return "confined_space"
@@ -1073,23 +1128,49 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         if re.search(r"단부|개구부|피트|엘리베이터\s*피트", eq_ti):
             return "edge_opening"
 
-    # Priority 1: Direct Equipment / Title matching
-    if (
+    # Priority 1: Direct Equipment / Title matching (ADM-OBJ-01 object-vs-cause separation)
+    has_elec_mechanism = bool(
         re.search(r"감전|누전", hz)
+        or (re.search(r"화재|폭발", hz) and _RE_ELEC_ARC.search(full))
+        or re.search(r"감전|누전|아크|단락|합선|전기\s*화상|통전|활선\s*접촉", full)
+    )
+    if (
+        has_elec_mechanism
         or re.search(r"배전반|분전반|배전실|변압기|전로|활선|충전부|고압선|전기(?!로|톱|자전거|차)", eq_ti)
         or (
             re.search(r"전신주|전주", eq_ti)
             and re.search(r"감전|누전|활선|충전부|고압|특고압|변압기|전선", full)
         )
     ):
+        if has_elec_mechanism:
+            return "electrical"
+        phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+        if phys_eq:
+            return phys_eq
+        if hz in ("물체에 맞음", "깔림·뒤집힘", "끼임", "부딪힘", "붕괴·무너짐"):
+            return "general_facility"
+        if hz == "떨어짐":
+            return "edge_opening"
         return "electrical"
+
+    has_conf_mechanism = bool(
+        hz in ("질식·중독", "익사", "이상온도·온열질환")
+        or re.search(r"질식|산소\s*결핍|산소\s*부족|황화수소|일산화탄소|갈탄|유해가스|가스\s*중독", f"{hz} {full}")
+    )
     if not re.search(r"떨어짐|추락", hz) and (
-        re.search(r"질식|중독|산소\s*결핍|산소\s*부족|황화수소|일산화탄소|갈탄", f"{hz} {full}")
+        has_conf_mechanism
         or (
             re.search(r"밀폐공간|저장탱크|맨홀|정화조|집수정|오폐수|양생", eq_ti)
             and not re.search(r"굴착기|굴삭기|백호우|토사|흙막이|크레인|지게차", eq_ti)
         )
     ):
+        if has_conf_mechanism or re.search(r"화재|폭발", hz):
+            return "confined_space"
+        phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+        if phys_eq:
+            return phys_eq
+        if hz in ("물체에 맞음", "깔림·뒤집힘", "끼임", "부딪힘", "붕괴·무너짐") and not re.search(r"쓰러", full):
+            return "general_facility"
         return "confined_space"
     if re.search(r"지게차|오더피커|리치스태커", eq_ti):
         return "forklift"
@@ -1112,7 +1193,11 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
     if re.search(r"배합기|혼합기|교반기|선반|밀링|연삭기|압연|롤러기|회전체|산업용\s*로봇|로봇|절단기(?!구)|보링|와인더|둥근톱", eq_ti):
         return "mixer_machine_tool"
     if re.search(r"반응조\s*내부|스케일\s*제거|가스\s*배출용\s*배관", full) and not re.search(r"굴착|토사|흙막이", full):
-        return "confined_space"
+        if has_conf_mechanism or re.search(r"화재|폭발", hz):
+            return "confined_space"
+        phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+        if phys_eq:
+            return phys_eq
     if re.search(r"굴착\s*사면|가시설|흙막이|석축|옹벽|터파기|토사", eq_ti) and not re.search(r"벌도목|나무|차량\s*적재함|반응조", full):
         return "excavation_shoring"
     if re.search(r"벌목|벌도목|임업|수목\s*굴취|전정|조경수|조경\s*작업|예초기|체인톱|기계톱|트랙터|경운기|콤바인|축사|농기계", full) and not (
@@ -1122,6 +1207,13 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
     if _RE_KITCHEN_CONTEXT.search(full) and industry != "건설현장" and not re.search(r"식사\s*및\s*음주|흙막이|물웅덩이", full):
         return "kitchen_food"
     if _RE_FIRE_HOTWORK.search(eq_ti):
+        if hz in ("화재·폭발", "이상온도·온열질환", "질식·중독") or re.search(r"화재|폭발|화상|불티|유증기|점화|인화성", full):
+            return "hot_work_fire"
+        phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+        if phys_eq:
+            return phys_eq
+        if hz in ("물체에 맞음", "깔림·뒤집힘", "끼임", "부딪힘", "붕괴·무너짐", "떨어짐"):
+            return "edge_opening" if hz == "떨어짐" else "general_facility"
         return "hot_work_fire"
     if _RE_ELEVATOR_LIFT.search(ov) and not re.search(r"지게차|크레인|고소작업대", full):
         return "elevator_lift"
@@ -1174,6 +1266,16 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         "화물차·트레일러·운반차량 작업": "cargo_vehicle",
     }
     res = wt_fallback.get(wt, "general_facility")
+    # ADM-OBJ-01 guard on work_type fallback as well
+    if res == "electrical" and not has_elec_mechanism:
+        phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+        return phys_eq or ("edge_opening" if hz == "떨어짐" else "general_facility")
+    if res == "confined_space" and not has_conf_mechanism and not re.search(r"화재|폭발", hz):
+        phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+        return phys_eq or ("edge_opening" if hz == "떨어짐" else "general_facility")
+    if res == "hot_work_fire" and hz not in ("화재·폭발", "이상온도·온열질환", "질식·중독") and not re.search(r"화재|폭발|화상|불티|유증기|점화|인화성", full):
+        phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+        return phys_eq or ("edge_opening" if hz == "떨어짐" else "general_facility")
     if res == "motorcycle_delivery" and not re.search(r"이륜차|이륜자동차|오토바이|배달|라이더|퀵서비스|스쿠터", full):
         return "cargo_vehicle"
     return res

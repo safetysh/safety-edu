@@ -652,6 +652,8 @@ def run_audit(
         }
     )
     subtype_incompatible_total = 0
+    reverse_mismatch_counts: Counter = Counter()
+    reverse_mismatch_samples: List[Dict[str, Any]] = []
 
     hard_conflict_records: List[Dict[str, Any]] = []
     hard_conflict_types: Counter = Counter()
@@ -671,6 +673,36 @@ def run_audit(
         hz = rec.get("hazard_type") or "unknown"
         mt = (rec.get("mapping_tier") or "parent_fallback").strip() or "parent_fallback"
         esg = (rec.get("eq_sub_grp") or "").strip()
+
+        txt_all = f"{rec.get('title', '')} {rec.get('overview_raw', '')} {rec.get('hazard_factor', '')}"
+        rev_code = ""
+        if lg == "전기·활선·설비 작업" and hz not in ("감전", "화재·폭발") and not re.search(
+            r"감전|누전|아크|단락|합선|통전|활선\s*접촉|전기\s*화상", txt_all
+        ):
+            rev_code = "REV_ELEC_NON_SHOCK"
+        elif lg in ("밀폐공간·양생 작업", "화학물질·밀폐탱크 작업") and hz not in (
+            "질식·중독", "화재·폭발", "익사", "이상온도·온열질환"
+        ) and not re.search(
+            r"질식|산소\s*결핍|산소\s*부족|황화수소|일산화탄소|갈탄|유해가스|가스\s*중독|쓰러", txt_all
+        ):
+            rev_code = "REV_CONFINED_NON_GAS"
+        elif lg == "화기·용접·폭발 작업" and hz not in (
+            "화재·폭발", "이상온도·온열질환", "질식·중독"
+        ) and not re.search(
+            r"화재|폭발|화상|불티|유증기|점화|인화성|연소", txt_all
+        ):
+            rev_code = "REV_HOTWORK_NON_FIRE"
+        if rev_code:
+            reverse_mismatch_counts[rev_code] += 1
+            if len(reverse_mismatch_samples) < 15:
+                reverse_mismatch_samples.append({
+                    "id": rec.get("id", ""),
+                    "code": rev_code,
+                    "industry": ind,
+                    "eq_grp": eg,
+                    "hazard_type": hz,
+                    "legal_grp": lg,
+                })
 
         by_industry[ind].append(score)
         by_legal_grp[lg].append(score)
@@ -834,6 +866,11 @@ def run_audit(
             "fine_hazard_overrides": fine_overrides_cov,
             "by_eq_sub_grp": fine_bucket_summary,
         },
+        "reverse_hazard_legal_mismatches": {
+            "total": sum(reverse_mismatch_counts.values()),
+            "by_code": dict(reverse_mismatch_counts),
+            "samples": reverse_mismatch_samples,
+        },
         "by_industry": ind_summary,
         "by_legal_grp": lg_summary,
         "lowest_buckets_top10": lowest_buckets,
@@ -943,6 +980,8 @@ def _print_console(report: Dict[str, Any]) -> None:
     )
     print(f"  축별 평균: A={ax['A']}/35 · B={ax['B']}/25 · C={ax['C']}/20 · D={ax['D']}/20")
     print("  업종별 평균:", {k: v["avg_score"] for k, v in report["by_industry"].items()})
+    rm = report.get("reverse_hazard_legal_mismatches") or {}
+    print(f"  [Reverse Cross-Domain Mismatch] total={rm.get('total', 0)}건 {rm.get('by_code', {})}")
     fcs = report.get("fine_coherence_summary") or {}
     if fcs:
         fho = fcs.get("fine_hazard_overrides") or {}

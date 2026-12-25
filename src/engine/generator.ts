@@ -23,7 +23,12 @@ import {
   hasActiveTaxonomyFilter,
   matchesTaxonomyFilter,
 } from '../data/taxonomyDict';
-import { resolveCompositeHazardContent } from '../data/compositeHazardMatrix';
+import {
+  HAZARD_CANONICAL_TBM,
+  isContentCompatibleWithHazard,
+  resolveAlignedWorkerSlogan,
+  resolveCompositeHazardContent,
+} from '../data/compositeHazardMatrix';
 import { resolveFineHazardContent } from '../data/fineHazardOverrides';
 import {
   cleanFactualDisplayText,
@@ -3319,7 +3324,7 @@ export function parseCasesData(
       const synced: string[] = [];
       const seenCores = new Set<string>();
 
-      for (let i = 0; i < Math.min(2, preventive_measures.length); i++) {
+      for (let i = 0; i < Math.min(3, preventive_measures.length); i++) {
         const q = toTbmQuestion(preventive_measures[i]);
         if (!q) continue;
         const core = normCore(preventive_measures[i]);
@@ -3329,11 +3334,16 @@ export function parseCasesData(
         }
       }
 
-      if (synced.length === 0) return baseTbmChecklist;
+      if (synced.length === 0) {
+        return baseTbmChecklist.filter((item) =>
+          isContentCompatibleWithHazard(item, hazardType, riskFactorCodeVal)
+        );
+      }
 
       const targetCount = Math.min(5, Math.max(4, baseTbmChecklist.length));
       for (const item of baseTbmChecklist) {
         if (synced.length >= targetCount) break;
+        if (!isContentCompatibleWithHazard(item, hazardType, riskFactorCodeVal)) continue;
         const itemCore = normCore(item);
         const dup = synced.some((sq) => {
           const sqCore = normCore(sq);
@@ -3548,34 +3558,55 @@ export function parseCasesData(
           ? compositeHazard.kyt_quiz
           : baseKytQuiz;
 
-    // Preserve all official/matched SIF-synced 5-min TBM items (baseline 7,849 untouched, >= 7,836 required).
-    // Only supplement with fine/composite matrix TBM items when `equip_standard` or < 3 items.
-    const finalTbmChecklist: string[] =
-      hasCustomTbm || (hasSifOriginMeasures && tbm_checklist.length >= 3)
-        ? tbm_checklist
-        : measureSource === 'equip_standard' || tbm_checklist.length < 3
-          ? fineOverride
-            ? (() => {
-                const merged: string[] = [];
-                const seen = new Set<string>();
-                for (const raw of [
-                  ...fineOverride.tbm_supplement,
-                  ...(compositeHazard ? compositeHazard.tbm_checklist : tbm_checklist),
-                ]) {
-                  const s = String(raw || '').trim();
-                  if (!s) continue;
-                  const norm = s.replace(/[\s·•\-.,()?!]+/g, '');
-                  if (seen.has(norm)) continue;
-                  seen.add(norm);
-                  merged.push(s);
-                  if (merged.length >= 5) break;
-                }
-                return merged.length > 0 ? merged : tbm_checklist;
-              })()
-            : compositeHazard
-              ? compositeHazard.tbm_checklist
-              : tbm_checklist
-          : tbm_checklist;
+    // Preserve all official/matched SIF-synced 5-min TBM items (baseline >= 7,836 required).
+    // Filter any non-SIF padding/backfill through isContentCompatibleWithHazard to prevent cross-domain bleed.
+    const finalTbmChecklist: string[] = (() => {
+      if (hasCustomTbm) return tbm_checklist;
+      const safeCurrent = tbm_checklist.filter((s) =>
+        isContentCompatibleWithHazard(s, hazardType, riskFactorCodeVal)
+      );
+      if (hasSifOriginMeasures && safeCurrent.length >= 3) {
+        return safeCurrent;
+      }
+      const candidates: string[] = [];
+      if (hasSifOriginMeasures) {
+        candidates.push(...safeCurrent);
+      }
+      if (fineOverride) {
+        candidates.push(...fineOverride.tbm_supplement);
+      }
+      if (compositeHazard) {
+        candidates.push(...compositeHazard.tbm_supplement);
+        candidates.push(...compositeHazard.tbm_checklist);
+      }
+      candidates.push(...safeCurrent);
+      if (HAZARD_CANONICAL_TBM[hazardType]) {
+        candidates.push(...HAZARD_CANONICAL_TBM[hazardType]);
+      }
+
+      const merged: string[] = [];
+      const seen = new Set<string>();
+      for (const raw of candidates) {
+        const s = String(raw || '').trim();
+        if (!s || !isContentCompatibleWithHazard(s, hazardType, riskFactorCodeVal)) continue;
+        const norm = s.replace(/[\s·•\-.,()?!]+/g, '');
+        if (seen.has(norm)) continue;
+        seen.add(norm);
+        merged.push(s);
+        if (merged.length >= 5) break;
+      }
+      if (merged.length >= 3) return merged;
+      const fallbackPool = HAZARD_CANONICAL_TBM[hazardType] || DEFAULT_TBM_CHECKLIST;
+      for (const fb of fallbackPool) {
+        const norm = fb.replace(/[\s·•\-.,()?!]+/g, '');
+        if (!seen.has(norm)) {
+          seen.add(norm);
+          merged.push(fb);
+          if (merged.length >= 3) break;
+        }
+      }
+      return merged.length > 0 ? merged : fallbackPool;
+    })();
 
     const relatedWorkTypes = Array.isArray(entry.related_work_types)
       ? pickStringArray(entry.related_work_types, undefined)
@@ -3670,14 +3701,13 @@ export function parseCasesData(
       tbm_checklist: finalTbmChecklist,
       ox_comparison,
       kyt_quiz,
-      worker_slogan:
-        typeof entry.worker_slogan === 'string' && entry.worker_slogan.trim()
-          ? entry.worker_slogan.trim()
-          : eqPriorityGuide
-            ? eqPriorityGuide.worker_slogan
-            : preTpl
-              ? preTpl.worker_slogan
-              : '안전조치 확인 전 작업 시작 금지! 원칙이 생명을 지킨다!',
+      worker_slogan: resolveAlignedWorkerSlogan({
+        customSlogan: typeof entry.worker_slogan === 'string' ? entry.worker_slogan : undefined,
+        eqPrioritySlogan: eqPriorityGuide?.worker_slogan,
+        templateSlogan: preTpl?.worker_slogan,
+        rfCat: riskFactorCodeVal || undefined,
+        hazardType,
+      }),
       legal_ref:
         typeof entry.legal_ref === 'string' && entry.legal_ref.trim()
           ? entry.legal_ref.trim()

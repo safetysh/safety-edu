@@ -52,6 +52,16 @@
       "target_sub_grp": "옥상·슬라브 단부|바닥·승강로·피트 개구부|작업발판·가설통로",
       "note": "단부·개구부(edge_opening)는 추락 위치 및 법적 방호조치 기준에 따라 옥상·슬라브 단부, 바닥·승강로·피트 개구부(안전보건규칙 제43조), 작업발판·가설통로 3계열로 구분한다.",
       "legal_ref": "산업안전보건기준에 관한 규칙 제42조(추락의 방지), 제43조(개구부 등의 방호조치), 제56조(작업발판의 구조)"
+    },
+    {
+      "id": "ADM-OBJ-01",
+      "eq_grp": "electrical|confined_space|hot_work_fire",
+      "priority": 100,
+      "title": "물리적 재해 시 대상물과 사고 원인 기인물 분리 원칙",
+      "rule_type": "cause_equipment_precedence_over_object",
+      "target_sub_grp": "overhead_hoist|crane_rigging|forklift|ladder|awp|edge_opening|cargo_vehicle|excavator|mixer_machine_tool",
+      "note": "변압기·배전반·정화조·맨홀·보일러·열교환기 등 대상물이 등장하더라도 재해유형이 감전·질식·화재·폭발이 아닌 물리적 사고(물체에 맞음·떨어짐·깔림·끼임·부딪힘·붕괴)이고 원문에 감전·가스·화재 기전이 없으면, 실제 사고를 유발한 양중·접근·운반 기인물(예: 체인블럭+변압기 → overhead_hoist) 기준으로 분류한다.",
+      "legal_ref": "산업안전보건기준에 관한 규칙 제146조·제163조(양중기), 제42조·제43조(추락·개구부), 제171조~제179조(차량계 하역운반기계)"
     }
   ],
   "case_overrides": {}
