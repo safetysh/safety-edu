@@ -60,7 +60,7 @@
       "title": "물리적 재해 시 대상물과 사고 원인 기인물 분리 원칙",
       "rule_type": "cause_equipment_precedence_over_object",
       "target_sub_grp": "overhead_hoist|crane_rigging|forklift|ladder|awp|edge_opening|cargo_vehicle|excavator|mixer_machine_tool",
-      "note": "변압기·배전반·정화조·맨홀·보일러·열교환기 등 대상물이 등장하더라도 재해유형이 감전·질식·화재·폭발이 아닌 물리적 사고(물체에 맞음·떨어짐·깔림·끼임·부딪힘·붕괴)이고 원문에 감전·가스·화재 기전이 없으면, 실제 사고를 유발한 양중·접근·운반 기인물(예: 체인블럭+변압기 → overhead_hoist) 기준으로 분류한다.",
+      "note": "변압기·배전반·정화조·맨홀·보일러·열교환기·저장탱크·저수조 등 대상물이 등장하더라도 재해유형이 감전·질식·화재·폭발이 아닌 물리적 사고(물체에 맞음·떨어짐·깔림·끼임·부딪힘·붕괴·기타·익사)이고 원문에 감전·가스·화재/고온·압력파열 기전이 없으면, Priority 1·1.5(공식 기계설비 마스터 매핑)·2(work_type 폴백)·보조 기인물 추론(infer_auxiliary_equip_group) 및 제조업 work_type/legal_grp 라우팅 모두에서 대상물 대신 실제 사고 유발 기인물(예: 체인블럭+변압기 → overhead_hoist, 저수조 추락 → edge_opening, 전주/철탑 추락·붕괴 → steel_structure/edge_opening, 증기·용탕 화상/폭발 → hot_work_fire) 기준으로 분류한다.",
       "legal_ref": "산업안전보건기준에 관한 규칙 제146조·제163조(양중기), 제42조·제43조(추락·개구부), 제171조~제179조(차량계 하역운반기계)"
     }
   ],

@@ -516,6 +516,38 @@ def match_official_mfg_svc_process(rec, eq_grp, rf_cat):
 _VAGUE_EQUIP_LABELS = frozenset({"", "분류 불가", "분류불능", "기타", "해당없음"})
 
 
+def _adm_obj_domain_allowed(target_eg, hz, full):
+    """ADM-OBJ-01 guard: allow electrical/confined_space/hot_work_fire ONLY with matching hazard/mechanism."""
+    if target_eg == "electrical":
+        return bool(
+            re.search(r"감전|누전", hz)
+            or (re.search(r"화재|폭발", hz) and _RE_ELEC_ARC.search(full))
+            or re.search(
+                r"감전|누전|아크|단락|합선|전기\s*화상|통전|활선\s*접촉|활선\s*상태|활선\s*단자|충전부\s*접촉",
+                full,
+            )
+        )
+    if target_eg == "confined_space":
+        return bool(
+            hz in ("질식·중독", "익사", "이상온도·온열질환")
+            or re.search(r"화재|폭발", hz)
+            or re.search(
+                r"질식|산소\s*결핍|산소\s*부족|황화수소|일산화탄소|갈탄|유해가스|퍼지\s*가스|가스\s*중독|세척제.*노출|TMAH|세척조\s*내부",
+                f"{hz} {full}",
+            )
+            or re.search(r"쓰러.*의식|의식.*잃.*맨홀|정화조.*쓰러|밀폐.*쓰러", full)
+        )
+    if target_eg == "hot_work_fire":
+        return bool(
+            hz in ("화재·폭발", "이상온도·온열질환", "질식·중독")
+            or re.search(
+                r"화재|폭발|화상|불티|유증기|점화|인화성|연소|용탕|고온\s*수증기|고온.*스팀|기밀\s*시험.*파열|압력\s*용기.*파열|열교환기.*파열|커버.*파열|스팀.*누설",
+                full,
+            )
+        )
+    return True
+
+
 def infer_auxiliary_equip_group(rec, primary_eq_grp):
     """
     Precision auxiliary equipment-group inference for `general_facility` or vague raw `equipment`
@@ -550,11 +582,13 @@ def infer_auxiliary_equip_group(rec, primary_eq_grp):
     if len(ov) < 20 or re.search(r"중대[해재]재사례입니다|안전보건활동에\s*참고하시기", ov):
         return "general_facility", "VAGUE_RAW_OVERVIEW"
 
-    # 1) Learned SIF co-occurrence consensus (strictly for non-vague equipment labels)
+    guard_full = f"{raw_eq} {ti} {ov} {hw} {hf}"
+
+    # 1) Learned SIF co-occurrence consensus (strictly for non-vague equipment labels, ADM-OBJ-01 guarded)
     if raw_eq and raw_eq not in _VAGUE_EQUIP_LABELS:
         ck = f"{_norm_ref_key(raw_eq)}|{_norm_ref_key(hz)}"
         co_eq = ref.get("learned_sif_cooccur", {}).get(ck)
-        if co_eq and co_eq != "general_facility":
+        if co_eq and co_eq != "general_facility" and _adm_obj_domain_allowed(co_eq, hz, guard_full):
             return co_eq, f"sif_cooccur:{raw_eq}|{hz}"
 
     # 2) Learned official machinery dictionary lookup on exact raw_eq or parenthesized sub-label
@@ -567,7 +601,12 @@ def infer_auxiliary_equip_group(rec, primary_eq_grp):
         learned_mach = ref.get("learned_mach_to_eq") or {}
         for cand in m_cands:
             nk = _norm_ref_key(cand)
-            if nk and nk in learned_mach and learned_mach[nk] != "general_facility":
+            if (
+                nk
+                and nk in learned_mach
+                and learned_mach[nk] != "general_facility"
+                and _adm_obj_domain_allowed(learned_mach[nk], hz, guard_full)
+            ):
                 return learned_mach[nk], f"learned_mach:{cand}"
 
     # 3) Traceable token rules grounded on overview_raw + title + equipment (+ non-corrupted hf/hw)
@@ -603,7 +642,7 @@ def infer_auxiliary_equip_group(rec, primary_eq_grp):
         ("steel_structure", r"철골\s*구조물|철구조물|H형강|H빔|트러스|데크플레이트", base_txt, "overview"),
         ("roof_skylight", r"채광창|선라이트|슬레이트|지붕\s*(?:위|패널|보수|교체|철거|공사)", base_txt, "overview"),
         ("confined_space", r"밀폐공간|질식|산소\s*결핍|황화수소|일산화탄소|가스\s*중독", base_txt, "overview"),
-        ("hot_work_fire", r"화재|폭발|유증기|잔류가스|인화성.*점화|화상", base_txt, "overview"),
+        ("hot_work_fire", r"화재|폭발|유증기|잔류가스|인화성.*점화|화상|용탕|고온\s*수증기|고온.*스팀|스팀.*누설", base_txt, "overview"),
         ("kitchen_food", r"주방|조리실|육절기|세절기|국솥|튀김기|반죽기", base_txt, "overview"),
         ("edge_opening", r"환기구.{0,15}(?:덮개|아래)|그레이팅|천장\s*(?:상부|위|석고보드)|옥상.{0,48}(?:추락|떨어|난간)|발코니.{0,20}(?:떨어|추락)|캐노피\s*상부", base_txt, "overview"),
         ("system_scaffold", r"시스템\s*비계|강관\s*비계|외부\s*비계", aux_txt, "situation_aux"),
@@ -612,6 +651,8 @@ def infer_auxiliary_equip_group(rec, primary_eq_grp):
     for target_eg, pat, hay, src_tag in aux_rules:
         m = re.search(pat, hay)
         if m:
+            if not _adm_obj_domain_allowed(target_eg, hz, guard_full):
+                continue
             tok = re.sub(r"\s+", " ", m.group(0)).strip()[:24]
             # Avoid wrongly turning a pure multi-case summary line into one narrow machine
             if re.search(r"^\s*1\.\s+.+\s+2\.\s+", ov) and target_eg not in ("electrical",):
@@ -899,14 +940,16 @@ def _resolve_physical_cause_equipment(industry, full, eq_ti, hz):
     appears in a physical accident (물체에 맞음, 떨어짐, 깔림·뒤집힘, 끼임, 부딪힘, 붕괴·무너짐)
     with NO electrocution/asphyxiation/fire mechanism, resolve by the actual causal equipment.
     """
-    if re.search(r"체인블[록럭]|호이스트(?!카)|천장\s*크레인|천정\s*크레인|윈치|양망기|권양기|겐트리|지브\s*크레인", full):
+    if re.search(r"체인블[록럭]|달기체인|천장\s*주행\s*크레인|거더|호이스트(?!카)|천장\s*크레인|천정\s*크레인|윈치|양망기|권양기|겐트리|지브\s*크레인", full):
         return "overhead_hoist"
     if re.search(r"타워\s*크레인|이동식\s*크레인|카고\s*크레인|크레인|줄걸이|슬링|와이어로프|인양\s*중", full):
         return "crane_rigging"
     if re.search(r"지게차|오더피커|리치스태커", full):
         return "forklift"
-    if re.search(r"고소작업대|고소작업차|스카이차|시저형", full):
+    if re.search(r"고소작업대|고소작업차|스카이차|시저형|모터카\s*작업대", full):
         return "awp"
+    if re.search(r"특장차\s*수리|차량\s*브레이크", full):
+        return "vehicle_hydraulic_repair"
     if re.search(r"달비계|달대비계|곤돌라", full):
         return "hanging_scaffold"
     if re.search(r"이동식\s*비계|말비계", full):
@@ -915,26 +958,34 @@ def _resolve_physical_cause_equipment(industry, full, eq_ti, hz):
         return "system_scaffold"
     if re.search(r"사다리(?!차)", full):
         return "ladder"
-    if re.search(r"굴착기|굴삭기|백호우", full):
+    if re.search(r"굴착기|굴삭기|백호우|백호(?!우)", full):
         return "excavator"
     if re.search(r"항타기|불도저|로더|펌프카|천공기|진동롤러", full):
         return "construction_machinery"
-    if re.search(r"화물차|트럭|트레일러|덤프|카고|적재함", full):
+    if re.search(r"경운기", full):
+        return "forestry_agri"
+    if re.search(r"화물차|트럭|트레일러|덤프|카고|적재함", full) or (
+        re.search(r"운반차", full) and not re.search(r"크레인|호이스트", full)
+    ):
         return "cargo_vehicle"
     if re.search(r"지붕|채광창|슬레이트|선라이트", full):
         return "roof_skylight"
     if re.search(r"철골|H형강|H빔|데크플레이트", full, re.I):
         return "steel_structure"
-    if re.search(r"컨베이어", full):
+    if re.search(r"전주|전신주|철주|철탑|통신주", full) and re.search(r"떨어짐|추락|깔림|뒤집힘", hz):
+        return "steel_structure" if industry == "건설현장" else "edge_opening"
+    if re.search(r"컨베이어|터닝\s*롤러|송급장치|이송설비|푸셔|램\s*피더|스토커|스크레퍼|체인\s*스프라켓|동력\s*개폐기", full) and (
+        hz not in ("떨어짐", "추락")
+    ):
         return "conveyor_rotary"
-    if re.search(r"회전체|로터|감속기|선반(?!\s*상단)|밀링|연삭|혼합기|교반기|둥근톱|로봇", full):
+    if re.search(r"회전체|회전날|임펠러|로터|감속기|선반(?!\s*상단)|밀링|연삭|혼합기|교반기|둥근톱|로봇", full):
         return "mixer_machine_tool"
     if re.search(r"프레스|사출기|절곡기|전단기", full):
         return "press_forming"
     if re.search(r"붕괴|무너짐|깔림|뒤집힘", hz) and re.search(r"흙막이|굴착\s*사면|토사|관로", full):
         return "excavation_shoring"
     if re.search(r"떨어짐|추락", hz) and re.search(
-        r"단부|개구부|피트|발판|가설통로|옥상|천장|전신주|전주|정화조|맨홀", full
+        r"단부|개구부|피트|발판|가설통로|옥상|천장|전신주|전주|정화조|맨홀|저수조|저장탱크|전기로|닥트|덕트|물탱크|철주|철탑|통신주", full
     ):
         return "edge_opening"
     if re.search(r"거푸집|동바리|알폼|갱폼|철근", full):
@@ -1132,8 +1183,27 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
     has_elec_mechanism = bool(
         re.search(r"감전|누전", hz)
         or (re.search(r"화재|폭발", hz) and _RE_ELEC_ARC.search(full))
-        or re.search(r"감전|누전|아크|단락|합선|전기\s*화상|통전|활선\s*접촉", full)
+        or re.search(
+            r"감전|누전|아크|단락|합선|전기\s*화상|통전|활선\s*접촉|활선\s*상태|활선\s*단자|충전부\s*접촉",
+            full,
+        )
     )
+    has_conf_mechanism = bool(
+        hz in ("질식·중독", "익사", "이상온도·온열질환")
+        or re.search(
+            r"질식|산소\s*결핍|산소\s*부족|황화수소|일산화탄소|갈탄|유해가스|퍼지\s*가스|가스\s*중독|세척제.*노출|TMAH|세척조\s*내부",
+            f"{hz} {full}",
+        )
+        or re.search(r"쓰러.*의식|의식.*잃.*맨홀|정화조.*쓰러|밀폐.*쓰러", full)
+    )
+    has_hotwork_mechanism = bool(
+        hz in ("화재·폭발", "이상온도·온열질환", "질식·중독")
+        or re.search(
+            r"화재|폭발|화상|불티|유증기|점화|인화성|연소|용탕|고온\s*수증기|고온.*스팀|기밀\s*시험.*파열|압력\s*용기.*파열|열교환기.*파열|커버.*파열|스팀.*누설",
+            full,
+        )
+    )
+
     if (
         has_elec_mechanism
         or re.search(r"배전반|분전반|배전실|변압기|전로|활선|충전부|고압선|전기(?!로|톱|자전거|차)", eq_ti)
@@ -1145,18 +1215,8 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         if has_elec_mechanism:
             return "electrical"
         phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
-        if phys_eq:
-            return phys_eq
-        if hz in ("물체에 맞음", "깔림·뒤집힘", "끼임", "부딪힘", "붕괴·무너짐"):
-            return "general_facility"
-        if hz == "떨어짐":
-            return "edge_opening"
-        return "electrical"
+        return phys_eq or ("edge_opening" if hz == "떨어짐" else "general_facility")
 
-    has_conf_mechanism = bool(
-        hz in ("질식·중독", "익사", "이상온도·온열질환")
-        or re.search(r"질식|산소\s*결핍|산소\s*부족|황화수소|일산화탄소|갈탄|유해가스|가스\s*중독", f"{hz} {full}")
-    )
     if not re.search(r"떨어짐|추락", hz) and (
         has_conf_mechanism
         or (
@@ -1167,11 +1227,7 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         if has_conf_mechanism or re.search(r"화재|폭발", hz):
             return "confined_space"
         phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
-        if phys_eq:
-            return phys_eq
-        if hz in ("물체에 맞음", "깔림·뒤집힘", "끼임", "부딪힘", "붕괴·무너짐") and not re.search(r"쓰러", full):
-            return "general_facility"
-        return "confined_space"
+        return phys_eq or ("edge_opening" if hz == "떨어짐" else "general_facility")
     if re.search(r"지게차|오더피커|리치스태커", eq_ti):
         return "forklift"
     if re.search(r"크레인|슬링|와이어로프|섬유로프|줄걸이|인양|달기구|타워크레인", eq_ti):
@@ -1207,14 +1263,10 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
     if _RE_KITCHEN_CONTEXT.search(full) and industry != "건설현장" and not re.search(r"식사\s*및\s*음주|흙막이|물웅덩이", full):
         return "kitchen_food"
     if _RE_FIRE_HOTWORK.search(eq_ti):
-        if hz in ("화재·폭발", "이상온도·온열질환", "질식·중독") or re.search(r"화재|폭발|화상|불티|유증기|점화|인화성", full):
+        if has_hotwork_mechanism:
             return "hot_work_fire"
         phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
-        if phys_eq:
-            return phys_eq
-        if hz in ("물체에 맞음", "깔림·뒤집힘", "끼임", "부딪힘", "붕괴·무너짐", "떨어짐"):
-            return "edge_opening" if hz == "떨어짐" else "general_facility"
-        return "hot_work_fire"
+        return phys_eq or ("edge_opening" if hz == "떨어짐" else "general_facility")
     if _RE_ELEVATOR_LIFT.search(ov) and not re.search(r"지게차|크레인|고소작업대", full):
         return "elevator_lift"
     if _RE_STEEL_STRUCT.search(full) and industry == "건설현장":
@@ -1226,9 +1278,18 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
     if re.search(r"단부|개구부|작업발판|비계", full):
         return "edge_opening"
 
-    # Priority 1.5: Official KOSHA 730-item industry_machinery master fallback
+    # Priority 1.5: Official KOSHA 730-item industry_machinery master fallback (with ADM-OBJ-01 guard)
     ref_eq = _map_official_machinery_to_equip_group(eq, full, industry)
     if ref_eq:
+        if ref_eq == "electrical" and not has_elec_mechanism:
+            phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+            return phys_eq or ("edge_opening" if hz == "떨어짐" else "general_facility")
+        if ref_eq == "confined_space" and not has_conf_mechanism and not re.search(r"화재|폭발", hz):
+            phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+            return phys_eq or ("edge_opening" if hz == "떨어짐" else "general_facility")
+        if ref_eq == "hot_work_fire" and not has_hotwork_mechanism:
+            phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+            return phys_eq or ("edge_opening" if hz == "떨어짐" else "general_facility")
         return ref_eq
 
     # Priority 2: Work-type fallback
@@ -1273,7 +1334,7 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
     if res == "confined_space" and not has_conf_mechanism and not re.search(r"화재|폭발", hz):
         phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
         return phys_eq or ("edge_opening" if hz == "떨어짐" else "general_facility")
-    if res == "hot_work_fire" and hz not in ("화재·폭발", "이상온도·온열질환", "질식·중독") and not re.search(r"화재|폭발|화상|불티|유증기|점화|인화성", full):
+    if res == "hot_work_fire" and not has_hotwork_mechanism:
         phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
         return phys_eq or ("edge_opening" if hz == "떨어짐" else "general_facility")
     if res == "motorcycle_delivery" and not re.search(r"이륜차|이륜자동차|오토바이|배달|라이더|퀵서비스|스쿠터", full):
@@ -1381,6 +1442,7 @@ def resolve_work_type_granular(ind, eq_grp, rf_cat, rec):
     ov = rec.get("overview_raw", "")
     hw = rec.get("high_risk_work", "")
     pr = rec.get("process", "")
+    hz = (rec.get("hazard_type") or "").strip()
     full = f"{eq} {ti} {ov} {hw} {pr}"
     head = f"{eq} {ti} {hw} {pr}"
 
@@ -1436,7 +1498,16 @@ def resolve_work_type_granular(ind, eq_grp, rf_cat, rec):
             return "컨베이어·회전체 점검/청소"
         if eq_grp in ("forklift", "cargo_vehicle", "excavator", "construction_machinery") and rf_cat not in ("RF_FIRE_EXPLOSION_VAPOR", "RF_CONFINED_GAS_ASPHYX", "RF_THERMAL_CHEM_BURN"):
             return "지게차·물류 하역 작업"
-        if eq_grp == "hot_work_fire" or rf_cat == "RF_FIRE_EXPLOSION_VAPOR" or re.search(r"용접|용단|가열로|용광로|분진\s*폭발|화재|폭발|화기", head):
+        has_mfg_fire_mech = (
+            hz in ("화재·폭발", "이상온도·온열질환", "질식·중독")
+            or bool(re.search(
+                r"화재|폭발|화상|불티|유증기|점화|인화성|연소|용탕|고온\s*수증기|고온.*스팀|기밀\s*시험.*파열|압력\s*용기.*파열|열교환기.*파열|커버.*파열|스팀.*누설",
+                full,
+            ))
+        )
+        if eq_grp == "hot_work_fire" or rf_cat == "RF_FIRE_EXPLOSION_VAPOR" or (
+            has_mfg_fire_mech and re.search(r"용접|용단|가열로|용광로|분진\s*폭발|화재|폭발|화기", head)
+        ):
             return "화기·용접·가열설비 작업"
         if eq_grp == "confined_space" or rf_cat in ("RF_CONFINED_GAS_ASPHYX", "RF_THERMAL_CHEM_BURN") or re.search(r"화학|유해물질|밀폐|탱크|반응기|질식|중독|산성|유기용제", head):
             return "화학물질·밀폐탱크 작업"
@@ -1868,7 +1939,13 @@ def resolve_legal_group(rec, eq_grp, rf_cat):
         return _ensure_active("철거·해체 작업")
     if wt == "거푸집·동바리·철근 콘크리트 작업":
         return _ensure_active("거푸집·동바리·철근 작업")
-    if wt == "화기·용접·가열설비 작업":
+    if wt == "화기·용접·가열설비 작업" and (
+        hz in ("화재·폭발", "이상온도·온열질환", "질식·중독")
+        or re.search(
+            r"화재|폭발|화상|불티|유증기|점화|인화성|연소|용탕|고온\s*수증기|고온.*스팀|기밀\s*시험.*파열|압력\s*용기.*파열|열교환기.*파열|커버.*파열|스팀.*누설",
+            full,
+        )
+    ):
         return _ensure_active("화기·용접·폭발 작업")
 
     # Clean fallback by industry

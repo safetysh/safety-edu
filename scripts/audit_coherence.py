@@ -677,19 +677,19 @@ def run_audit(
         txt_all = f"{rec.get('title', '')} {rec.get('overview_raw', '')} {rec.get('hazard_factor', '')}"
         rev_code = ""
         if lg == "전기·활선·설비 작업" and hz not in ("감전", "화재·폭발") and not re.search(
-            r"감전|누전|아크|단락|합선|통전|활선\s*접촉|전기\s*화상", txt_all
+            r"감전|누전|아크|단락|합선|통전|활선\s*접촉|활선\s*상태|활선\s*단자|충전부\s*접촉|전기\s*화상", txt_all
         ):
             rev_code = "REV_ELEC_NON_SHOCK"
         elif lg in ("밀폐공간·양생 작업", "화학물질·밀폐탱크 작업") and hz not in (
             "질식·중독", "화재·폭발", "익사", "이상온도·온열질환"
         ) and not re.search(
-            r"질식|산소\s*결핍|산소\s*부족|황화수소|일산화탄소|갈탄|유해가스|가스\s*중독|쓰러", txt_all
+            r"질식|산소\s*결핍|산소\s*부족|황화수소|일산화탄소|갈탄|유해가스|퍼지\s*가스|가스\s*중독|세척제.*노출|TMAH|세척조\s*내부|쓰러", txt_all
         ):
             rev_code = "REV_CONFINED_NON_GAS"
         elif lg == "화기·용접·폭발 작업" and hz not in (
             "화재·폭발", "이상온도·온열질환", "질식·중독"
         ) and not re.search(
-            r"화재|폭발|화상|불티|유증기|점화|인화성|연소", txt_all
+            r"화재|폭발|화상|불티|유증기|점화|인화성|연소|용탕|고온\s*수증기|고온.*스팀|기밀\s*시험.*파열|압력\s*용기.*파열|열교환기.*파열|커버.*파열|스팀.*누설", txt_all
         ):
             rev_code = "REV_HOTWORK_NON_FIRE"
         if rev_code:
