@@ -59,6 +59,18 @@ STATUTORY_BASELINES: Dict[str, Dict[str, str]] = {
             "3. 발끝막이판은 바닥면등으로부터 10센티미터 이상의 높이를 유지할 것."
         ),
     },
+    "R-43": {
+        "article_no": "제43조",
+        "title": "제43조 개구부 등의 방호 조치",
+        "content": (
+            "① 사업주는 작업발판 및 통로의 끝이나 개구부로서 근로자가 추락할 위험이 있는 장소에는 "
+            "안전난간, 울타리, 수직형 추락방망 또는 덮개 등(이하 이 조에서 \"난간등\"이라 한다)의 방호 조치를 "
+            "충분한 강도를 가진 구조로 튼튼하게 설치하여야 하며, 덮개를 설치하는 경우에는 뒤집히거나 떨어지지 않도록 설치하여야 한다. "
+            "이 경우 어두운 장소에서도 알아볼 수 있도록 개구부임을 표시해야 하며, 수직형 추락방망은 한국산업표준에서 정하는 성능기준에 적합한 것을 사용해야 한다.\n"
+            "② 사업주는 난간등을 설치하는 것이 매우 곤란하거나 작업의 필요상 임시로 난간등을 해체하여야 하는 경우 "
+            "제42조제2항 각 호의 기준에 맞는 추락방호망을 설치하여야 한다."
+        ),
+    },
     "R-618": {
         "article_no": "제618조",
         "title": "제618조 정의",
@@ -74,6 +86,7 @@ STATUTORY_BASELINES: Dict[str, Dict[str, str]] = {
 RULE_SPEC_MAP: Dict[str, Tuple[str, str]] = {
     "R-13": ("제13조", "안전난간의 구조 및 설치요건"),
     "R-42": ("제42조", "추락의 방지"),
+    "R-43": ("제43조", "개구부 등의 방호 조치"),
     "R-45": ("제45조", "지붕 위에서의 위험 방지"),
     "R-186": ("제186조", "고소작업대 설치 등의 조치"),
     "R-319": ("제319조", "정전전로에서의 전기작업"),
@@ -240,7 +253,7 @@ def _extract_thresholds_from_laws(laws: Dict[str, Dict[str, Any]]) -> Dict[str, 
     if "R-619-2" in laws:
         thresholds["sources"]["R-619-2"] = laws["R-619-2"].get("_source", "refs_legal")
 
-    for lid in ("R-319", "R-321", "R-339", "R-186"):
+    for lid in ("R-43", "R-319", "R-321", "R-339", "R-186"):
         if lid in laws:
             thresholds["sources"][lid] = laws[lid].get("_source", "refs_legal")
 
@@ -621,7 +634,7 @@ def audit_entries_against_thresholds(
     thresholds: Dict[str, Any],
 ) -> Tuple[List[Dict[str, Any]], Dict[str, int]]:
     """
-    Checks every entry against all 8 core statutory rules.
+    Checks every entry against all 10 core statutory rules.
     Returns `(findings, rule_checked_hits)`.
     """
     findings: List[Dict[str, Any]] = []
@@ -635,6 +648,8 @@ def audit_entries_against_thresholds(
         "DRIFT-R339-EXCAVATION": 0,
         "DRIFT-R186-AWP": 0,
         "DRIFT-R42-NET": 0,
+        "DRIFT-R43-OPENING": 0,
+        "DRIFT-R186-CERT-OVERLOAD": 0,
     }
 
     def add_finding(rule_id: str, article: str, severity: str, entry: Dict[str, str], expected: str, found: str, reason: str):
@@ -899,6 +914,60 @@ def audit_entries_against_thresholds(
                         f"추락방호망 내민 길이 기준 미달 (기준 {_fmt_num(net_ext_min)}m 이상 대비 {_fmt_num(v)}m)",
                     )
 
+        # 9. 제43조: 개구부 덮개·울타리/안전난간·추락방호망 의무
+        if "개구부" in txt:
+            rule_hits["DRIFT-R43-OPENING"] += 1
+            if not is_historical_note and re.search(
+                r"(?:덮개|울타리|안전난간|난간등|추락방호망|개구부\s*표시)[^\n.!?]{0,16}?(?:미설치|생략|제거|없이|불필요)[^\n.!?]{0,12}?(?:허용|가능|작업\s*가능)|"
+                r"개구부[^\n.!?]{0,20}?(?:덮개|안전난간|울타리|방호\s*조치|추락방호망)[^\n.!?]{0,12}?(?:미설치|생략|제거|불필요|없이)[^\n.!?]{0,10}?(?:허용|가능)|"
+                r"덮개[^\n.!?]{0,12}?(?:고정\s*없이|미고정)[^\n.!?]{0,10}?(?:허용|가능)",
+                txt,
+            ):
+                add_finding(
+                    "DRIFT-R43-OPENING",
+                    "제43조",
+                    "CRITICAL",
+                    entry,
+                    "개구부 덮개(고정)·울타리/안전난간·추락방호망 설치 및 표시 의무",
+                    "개구부 방호조치 미설치/생략/미고정 허용 문구",
+                    "제43조 개구부 방호조치 의무 위반 표현 탐지",
+                )
+
+        # 10. 제186조 + 「위험기계·기구 안전인증 고시」(별표 7): 시저형 과상승방지장치·정격하중 기준
+        if any(k in txt for k in ("고소작업대", "시저형", "과상승방지장치")) and any(
+            k in txt for k in ("정격하중", "과상승방지장치", "안전율", "시저형", "과상승")
+        ):
+            rule_hits["DRIFT-R186-CERT-OVERLOAD"] += 1
+            if not is_historical_note:
+                if re.search(
+                    r"정격하중[^\n.!?]{0,16}?(?:초과|넘겨|넘게)[^\n.!?]{0,12}?(?:적재|탑승|운전|작업)?[^\n.!?]{0,8}?(?:허용|가능)|"
+                    r"시저형[^\n.!?]{0,24}?(?:과상승방지장치|가드|정격하중)[^\n.!?]{0,12}?(?:생략|제외|불필요|미적용|해제|임의\s*해체)[^\n.!?]{0,10}?(?:허용|가능)|"
+                    r"과상승방지장치[^\n.!?]{0,20}?(?:임의\s*)?(?:해체|제거|해제|철거|미설치|우회)[^\n.!?]{0,10}?(?:허용|가능)",
+                    txt,
+                ):
+                    add_finding(
+                        "DRIFT-R186-CERT-OVERLOAD",
+                        "제186조 / 안전인증 고시 별표 7",
+                        "CRITICAL",
+                        entry,
+                        "시저형 과상승방지장치(수평·수직 가드) 유지 및 정격하중 이내 사용 의무",
+                        "과상승방지장치 해제·생략 또는 정격하중 초과 허용 문구",
+                        "고소작업대(시저형) 안전인증 고시·제186조 과상승·정격하중 기준 위반 표현 탐지",
+                    )
+                if "고소작업대" in txt:
+                    for m_sf in re.finditer(r"안전율[^\n.!?]{0,10}?(\d+(?:\.\d+)?)\s*(?:이상)?", txt):
+                        sf = _parse_float(m_sf.group(1))
+                        if sf is not None and sf < 5.0 - 0.05:
+                            add_finding(
+                                "DRIFT-R186-CERT-OVERLOAD",
+                                "제186조 제1항 제1·5호",
+                                "CRITICAL",
+                                entry,
+                                "안전율 5 이상",
+                                f"안전율 {_fmt_num(sf)}",
+                                f"고소작업대 안전율 기준 미달 (법정 안전율 5 이상 대비 {_fmt_num(sf)})",
+                            )
+
     return findings, rule_hits
 
 
@@ -954,6 +1023,8 @@ def render_markdown_report(report: Dict[str, Any]) -> str:
     lines.append(f"| 제339조 굴착면 기울기 | 별표 11 기준 준수 / 붕괴 방지 | `{th['sources'].get('R-339', 'default')}` |")
     lines.append(f"| 제186조 고소작업대 | 과상승방지장치·안전대·유도자 | `{th['sources'].get('R-186', 'default')}` |")
     lines.append(f"| 제42조 제2항 추락방호망 | 내민 길이 `{_fmt_num(th['fall_net_min_ext_m'])}m` 이상 | `{th['sources'].get('R-42', 'default')}` |")
+    lines.append(f"| 제43조 개구부 방호조치 | 덮개(고정)·울타리/안전난간·추락방호망·표시 의무 | `{th['sources'].get('R-43', 'default')}` |")
+    lines.append(f"| 제186조/안전인증 고시 별표 7 | 시저형 과상승방지장치(수평·수직 가드)·정격하중·안전율 `5` 이상 | `{th['sources'].get('R-186', 'default')}` |")
 
     if report.get("live_law_diffs"):
         lines.extend(["", "## MOLEG 실시간 vs 로컬 refs_legal.json 변경 조문", ""])

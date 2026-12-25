@@ -1757,6 +1757,19 @@ def _decode_shard_cases(shard):
             rec["eq_inferred_from"] = get_s(row["eif"])
         if "err" in row:
             rec["eq_residual_reason"] = get_s(row["err"])
+        for dst_key, src_key in (
+            ("eq_sub_grp", "esg"),
+            ("eq_part", "ep"),
+            ("sub_process_detail", "spd"),
+            ("task_action", "ta"),
+            ("cause_mechanism", "cm"),
+            ("mapping_tier", "mt"),
+            ("fallback_reason", "fr"),
+        ):
+            if src_key in row:
+                v = get_s(row[src_key])
+                if v:
+                    rec[dst_key] = v
         if "rf" in row:
             rec["rf_cat"] = get_s(row["rf"])
         if "lg" in row:
@@ -2002,6 +2015,18 @@ def _encode_v4_shard_payload(industry, updated_at, cases_list, templates_out):
             row["eif"] = intern_s(rec["eq_inferred_from"])
         if rec.get("eq_residual_reason"):
             row["err"] = intern_s(rec["eq_residual_reason"])
+        for src_key, dst_key in (
+            ("eq_sub_grp", "esg"),
+            ("eq_part", "ep"),
+            ("sub_process_detail", "spd"),
+            ("task_action", "ta"),
+            ("cause_mechanism", "cm"),
+            ("mapping_tier", "mt"),
+            ("fallback_reason", "fr"),
+        ):
+            s_val = (rec.get(src_key) or "").strip()
+            if s_val:
+                row[dst_key] = intern_s(s_val)
         if rec.get("rf_cat"):
             row["rf"] = intern_s(rec["rf_cat"])
         lg_str = (rec.get("legal_grp") or "").strip()
@@ -2448,11 +2473,13 @@ LEGAL_NOISE_TITLE_PATTERNS = [
 # Whitelisted mandatory articles in 산업안전보건기준에 관한 규칙 (MOLEG eflaw primary / KOSHA cat 4 fallback)
 # Every query & article number empirically verified against live law.go.kr DRF & KOSHA smartSearch (cat 4)
 LEGAL_LAW_WHITELIST = [
+    {"id": "R-13", "article_no": "제13조", "query": "안전난간의 구조 및 설치요건", "short_label": "안전보건규칙 제13조(안전난간 구조·설치)"},
     {"id": "R-14", "article_no": "제14조", "query": "낙하물에 의한 위험의 방지", "short_label": "안전보건규칙 제14조(낙하물 위험 방지)"},
     {"id": "R-24", "article_no": "제24조", "query": "사다리식 통로 등의 구조", "short_label": "안전보건규칙 제24조(사다리식 통로)"},
     {"id": "R-32", "article_no": "제32조", "query": "보호구의 지급 등", "short_label": "안전보건규칙 제32조(보호구 지급)"},
     {"id": "R-38", "article_no": "제38조", "query": "작업계획서의 작성", "short_label": "안전보건규칙 제38조(작업계획서)"},
     {"id": "R-42", "article_no": "제42조", "query": "추락의 방지", "short_label": "안전보건규칙 제42조(추락의 방지)"},
+    {"id": "R-43", "article_no": "제43조", "query": "개구부 등의 방호 조치", "short_label": "안전보건규칙 제43조(개구부 방호조치)"},
     {"id": "R-45", "article_no": "제45조", "query": "지붕 위에서의 위험 방지", "short_label": "안전보건규칙 제45조(지붕 위험 방지)"},
     {"id": "R-56", "article_no": "제56조", "query": "작업발판의 구조", "short_label": "안전보건규칙 제56조(작업발판 구조)"},
     {"id": "R-57", "article_no": "제57조", "query": "달비계", "short_label": "안전보건규칙 제57조(비계 조립·해체)"},
@@ -2494,6 +2521,7 @@ LEGAL_LAW_WHITELIST = [
     {"id": "R-339", "article_no": "제339조", "query": "흙막이", "short_label": "안전보건규칙 제339조(굴착면 붕괴 방지)"},
     {"id": "R-340", "article_no": "제340조", "query": "흙막이", "short_label": "안전보건규칙 제340조(굴착작업 위험 방지)"},
     {"id": "R-345", "article_no": "제345조", "query": "흙막이", "short_label": "안전보건규칙 제345조(흙막이지보공)"},
+    {"id": "R-618", "article_no": "제618조", "query": "정의", "short_label": "안전보건규칙 제618조(밀폐공간·적정공기 정의)"},
     {"id": "R-619", "article_no": "제619조", "query": "밀폐공간", "short_label": "안전보건규칙 제619조(밀폐공간 작업 프로그램)"},
     {"id": "R-619-2", "article_no": "제619조의2", "query": "밀폐공간", "short_label": "안전보건규칙 제619조의2(산소·유해가스 측정·기록)"},
 ]
@@ -2551,7 +2579,7 @@ LEGAL_WORK_GROUPS = [
         "work_type": "철골·지붕 고소 작업",
         "industry": "건설현장",
         "match_keywords": ["지붕", "채광창", "선라이트", "슬레이트", "철골", "판넬", "트러스", "단부", "개구부", "추락방호망", "안전대"],
-        "law_ids": ["R-45", "R-42", "R-14"],
+        "law_ids": ["R-45", "R-42", "R-43", "R-13", "R-14"],
         "notice_query": "지붕 작업",
         "media_queries": ["지붕 추락", "철골 고소작업"],
         "guide_keywords": ["지붕", "채광창", "철골", "추락방호망", "개구부", "안전대"],
@@ -2571,7 +2599,7 @@ LEGAL_WORK_GROUPS = [
         "work_type": "밀폐공간·양생 작업",
         "industry": "건설현장",
         "match_keywords": ["밀폐공간", "양생", "갈탄", "열풍기", "맨홀", "정화조", "지하피트", "집수정", "질식", "일산화탄소", "황화수소", "산소결핍"],
-        "law_ids": ["R-619", "R-619-2"],
+        "law_ids": ["R-618", "R-619", "R-619-2"],
         "notice_query": "밀폐공간",
         "media_queries": ["밀폐공간 질식", "콘크리트 양생"],
         "guide_keywords": ["밀폐공간", "질식", "산소결핍", "갈탄", "양생", "맨홀"],
@@ -2630,7 +2658,7 @@ LEGAL_WORK_GROUPS = [
         "work_type": "화학물질·밀폐탱크 작업",
         "industry": "제조업",
         "match_keywords": ["화학물질", "화학설비", "저장탱크", "밀폐탱크", "인화성", "신너", "용접", "용단", "화기작업", "폭발", "화재", "배관 플랜지"],
-        "law_ids": ["R-239", "R-241", "R-619"],
+        "law_ids": ["R-239", "R-241", "R-618", "R-619"],
         "notice_query": "화기작업",
         "media_queries": ["화재 폭발 용접", "화학물질 탱크"],
         "guide_keywords": ["화기작업", "저장탱크", "폭발", "인화성", "화학설비", "정전기"],
@@ -3877,11 +3905,22 @@ def run_moleg_laws_sync_or_audit(output_dir, apply_changes=False):
         missing_ids = [s["id"] for s in LEGAL_LAW_WHITELIST if s["id"] not in fresh_laws]
         raise RuntimeError(f"국가법령정보센터 조문 일부 누락({len(missing_ids)}건: {missing_ids}) — 기존 파일 유지")
 
+    # Drop Guard: fail closed if any previously persisted law ID would be dropped
+    dropped_existing = sorted(set(existing_laws.keys()) - set(fresh_laws.keys()))
+    if dropped_existing and apply_changes:
+        raise RuntimeError(
+            f"[Drop Guard] 기존 refs_legal.json 조문 누락 감지({len(dropped_existing)}건: {dropped_existing}) — 동기화 중단"
+        )
+
+    added = []
     changed = []
     for spec in LEGAL_LAW_WHITELIST:
         lid = spec["id"]
-        old = existing_laws.get(lid) or {}
+        old = existing_laws.get(lid)
         new = fresh_laws[lid]
+        if old is None:
+            added.append((lid, new["article_no"], new.get("title", "")))
+            continue
         diffs = []
         if old.get("title") != new["title"]:
             diffs.append(f"제목: '{old.get('title')}' -> '{new['title']}'")
@@ -3894,28 +3933,75 @@ def run_moleg_laws_sync_or_audit(output_dir, apply_changes=False):
         if diffs:
             changed.append((lid, new["article_no"], diffs))
 
+    # Plan safe group law_ids additions (existing groups only; never alters guides/notices/qr/i18n)
+    groups_map = refs_data.get("groups") or {}
+    planned_group_links = []
+    for gcfg in LEGAL_WORK_GROUPS:
+        gk = gcfg.get("work_type")
+        if not gk or gk not in groups_map:
+            continue
+        cur_ids = list(groups_map[gk].get("law_ids") or [])
+        to_add = [lid for lid in gcfg.get("law_ids", []) if lid in fresh_laws and lid not in cur_ids]
+        if to_add:
+            planned_group_links.append((gk, to_add))
+
+    matched_cnt = len(LEGAL_LAW_WHITELIST) - len(changed) - len(added)
     mode_label = "동기화" if apply_changes else "대조·검증(읽기 전용)"
     print(
         f"[국가법령정보센터 {mode_label}] 대상={MOLEG_OSH_RULE_NAME} "
         f"(MST={moleg_meta['mst']}, 공포={moleg_meta['promulgation_date']}, 시행={moleg_meta['effective_date']}) | "
-        f"일치={len(LEGAL_LAW_WHITELIST) - len(changed)}/{len(LEGAL_LAW_WHITELIST)}조 · 변경={len(changed)}조"
+        f"일치={matched_cnt}/{len(LEGAL_LAW_WHITELIST)}조 · 변경={len(changed)}조 · 신규={len(added)}조"
     )
+    for lid, art_no, title in added:
+        print(f"  + [NEW] {lid} ({art_no}): {title}")
     for lid, art_no, diffs in changed:
         print(f"  - {lid} ({art_no}): " + " | ".join(diffs))
+    if planned_group_links:
+        for gk, to_add in planned_group_links:
+            print(f"  + [GROUP-LINK] '{gk}' <- {to_add}")
+    if dropped_existing:
+        print(f"  ! [WARN] 기존 파일 전용 조문(보존 대상): {dropped_existing}")
 
     if not apply_changes:
         return
 
+    # Preserve 100% of existing laws and merge newly fetched whitelist laws in canonical order
+    merged_laws = {}
+    for spec in LEGAL_LAW_WHITELIST:
+        lid = spec["id"]
+        if lid in fresh_laws:
+            merged_laws[lid] = fresh_laws[lid]
+    for lid, obj in existing_laws.items():
+        if lid not in merged_laws:
+            merged_laws[lid] = obj
+
+    if len(merged_laws) < len(existing_laws):
+        raise RuntimeError(
+            f"[Drop Guard] 병합 후 조문 수 감소({len(merged_laws)} < {len(existing_laws)}) — 쓰기 중단"
+        )
+
     synced_at = time.strftime("%Y-%m-%d")
-    refs_data["laws_by_id"] = fresh_laws
+    refs_data["laws_by_id"] = merged_laws
     refs_data["synced_at"] = synced_at
+
+    # Safely merge new law_ids into existing groups without touching other fields
+    for gk, to_add in planned_group_links:
+        cur_ids = list(groups_map[gk].get("law_ids") or [])
+        for lid in to_add:
+            if lid in merged_laws and lid not in cur_ids:
+                cur_ids.append(lid)
+        groups_map[gk]["law_ids"] = cur_ids
+
     stats = refs_data.setdefault("stats", {})
-    stats["laws_count"] = len(fresh_laws)
+    stats["laws_count"] = len(merged_laws)
     _refresh_group_guide_staleness(refs_data, synced_at)
 
     _atomic_write_json(refs_path, refs_data)
     size_kb = round(os.path.getsize(refs_path) / 1024, 1)
-    print(f"[국가법령정보센터 동기화 완료] {refs_path}: {size_kb} KB (반영 {len(changed)}조 · 전체 {len(fresh_laws)}조)")
+    print(
+        f"[국가법령정보센터 동기화 완료] {refs_path}: {size_kb} KB "
+        f"(신규 {len(added)}조 · 변경 {len(changed)}조 · 전체 {len(merged_laws)}조 · 그룹링크 {len(planned_group_links)}건)"
+    )
 
 
 def _compute_verbatim_fact_hash(rec):
