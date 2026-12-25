@@ -1,7 +1,7 @@
 {
   "version": "2.0",
-  "generated_at": "2026-12-23T22:07:21+09:00",
-  "sha256": "b9e12aae3c05942cc619bbd5a9923f150c1edbc7cb77f47ccb0b4c701fe67d44",
+  "generated_at": "2026-12-25T21:57:00+09:00",
+  "sha256": "a29884074c0ee88092f1e2dcacedecd03daa31ed835610f341b59856e3d0e2e8",
   "api_9_health": {
     "ref_1_industry_codes": {
       "count": 232,
@@ -25,7 +25,7 @@
       "count": 1012
     },
     "ref_7_moleg_laws": {
-      "count": 48,
+      "count": 51,
       "latest_amend_year": 2025
     },
     "ref_8_kosha_guides": {
@@ -46,7 +46,7 @@
   "learned_counts": {
     "machinery_to_eq_grp": 1125,
     "sif_observed_added": 437,
-    "sif_cooccur_eq_grp": 306,
+    "sif_cooccur_eq_grp": 313,
     "con_trade_to_work_type": 51,
     "con_sub_to_work_type": 169,
     "industry_code_to_industry": 232,
@@ -1231,7 +1231,8 @@
     "기초파일|끼임": "excavation_shoring",
     "기타건설기계기구|부딪힘": "construction_machinery",
     "기타건설기계기구|화재폭발": "hot_work_fire",
-    "기타건설장비|익사": "excavation_shoring",
+    "기타건설장비|익사": "confined_space",
+    "기타구조물|익사": "confined_space",
     "기타설비공기압축기|물체에맞음": "construction_machinery",
     "기타설비기계톱|물체에맞음": "forestry_agri",
     "기타설비배선용차단기|감전": "electrical",
@@ -1267,10 +1268,12 @@
     "리프트일반작업용|떨어짐": "elevator_lift",
     "리프트일반작업용|물체에맞음": "elevator_lift",
     "말비계|떨어짐": "mobile_scaffold",
+    "물|익사": "confined_space",
     "배관|떨어짐": "edge_opening",
     "배관|화재폭발": "hot_work_fire",
     "벌도목나무|떨어짐": "forestry_agri",
     "분류불가|끼임": "awp",
+    "분류불가|익사": "confined_space",
     "분류불가|질식중독": "confined_space",
     "분류불가|화재폭발": "hot_work_fire",
     "분류불능|이상온도온열질환": "formwork_shoring",
@@ -1362,6 +1365,7 @@
     "인화성물질메탄올|화재폭발": "hot_work_fire",
     "인화성물질유증기|화재폭발": "hot_work_fire",
     "인화성물질톨루엔|화재폭발": "hot_work_fire",
+    "자동화설비|물체에맞음": "awp",
     "자동화설비갠트리로더<자동이송장치>|끼임": "overhead_hoist",
     "자동화설비갠트리로더|물체에맞음": "overhead_hoist",
     "자동화설비성형기|물체에맞음": "press_forming",
@@ -1374,8 +1378,10 @@
     "전기충전부고압충전전로|감전": "electrical",
     "전기충전부전선|감전": "electrical",
     "전기충전부콘센트|감전": "electrical",
-    "전주철탑|깔림뒤집힘": "electrical",
-    "전주철탑|떨어짐": "electrical",
+    "전주철탑|떨어짐": "edge_opening",
+    "전주철탑|물체에맞음": "crane_rigging",
+    "절단기톱|끼임": "mixer_machine_tool",
+    "줄걸이기구|물체에맞음": "crane_rigging",
     "줄걸이기구|부딪힘": "crane_rigging",
     "줄걸이기구리프팅러그|깔림뒤집힘": "overhead_hoist",
     "줄걸이기구체인|깔림뒤집힘": "overhead_hoist",
@@ -1446,6 +1452,8 @@
     "토사|떨어짐": "excavation_shoring",
     "토사|붕괴무너짐": "excavation_shoring",
     "트럭류|깔림뒤집힘": "cargo_vehicle",
+    "트럭류|끼임": "cargo_vehicle",
+    "트럭류|떨어짐": "cargo_vehicle",
     "트럭류|부딪힘": "cargo_vehicle",
     "혼합기|끼임": "mixer_machine_tool",
     "혼합기|떨어짐": "mixer_machine_tool",
@@ -1453,7 +1461,6 @@
     "혼합기|화재폭발": "hot_work_fire",
     "혼합기교반기|끼임": "mixer_machine_tool",
     "혼합기교반기|물체에맞음": "mixer_machine_tool",
-    "혼합기교반기|질식중독": "confined_space",
     "혼합기식품용|끼임": "mixer_machine_tool",
     "혼합기식품용|물체에맞음": "mixer_machine_tool",
     "혼합기콘크리트믹서|끼임": "mixer_machine_tool",
@@ -2243,7 +2250,7 @@
   },
   "legal_media_audit": {
     "legal_group_count": 27,
-    "law_article_count": 48,
+    "law_article_count": 51,
     "kosha_guide_count": 62,
     "i18n_group_count": 27,
     "i18n_media_total": 224,

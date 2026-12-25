@@ -9,6 +9,7 @@ Aggregates signals from:
      - `legal_media_audit` (missing groups, invalid URLs)
   2. Optional `--coherence-json` (output of `scripts/audit_coherence.py --report-json`)
   3. Optional `--drift-json` (output of `scripts/audit_moleg_drift.py --report-json`)
+  4. Optional `--review-queue-json` (auto-loads `public/data/kosha_ref/taxonomy_review_queue.json` if present)
 
 Outputs:
   - `--out-json`: structured report JSON (`triggered`, `reasons`, `metrics`, ...)
@@ -33,6 +34,8 @@ from typing import Any, Dict, List, Optional, Tuple
 SCRIPT_DIR = Path(__file__).resolve().parent
 DEFAULT_REPO_ROOT = SCRIPT_DIR.parent
 DEFAULT_TAXONOMY_REL = Path("public") / "data" / "kosha_ref" / "learned_taxonomy.json"
+DEFAULT_REVIEW_QUEUE_REL = Path("public") / "data" / "kosha_ref" / "taxonomy_review_queue.json"
+DEFERRED_REASON_CODE = "DEFERRED_NEXT_PHASE"
 
 
 def _load_json_if_exists(path_str: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -72,11 +75,14 @@ def evaluate_feedback(
     taxonomy_data: Dict[str, Any],
     coherence_data: Optional[Dict[str, Any]] = None,
     drift_data: Optional[Dict[str, Any]] = None,
+    review_queue_data: Optional[Dict[str, Any]] = None,
     max_unmapped: int = 40,
     max_hygiene_drift: int = 250,
     min_coherence_avg: float = 85.0,
     max_coherence_warn: int = 20,
     max_moleg_drift: int = 0,
+    max_active_ambiguity_pct: float = 20.0,
+    max_unseen_terms: int = 15,
 ) -> Dict[str, Any]:
     reasons: List[Dict[str, Any]] = []
 
@@ -235,6 +241,77 @@ def evaluate_feedback(
                 max_moleg_drift,
             )
 
+    # 6. Optional fine-taxonomy ambiguity review queue (Round 2 A3: exclude DEFERRED_NEXT_PHASE)
+    review_queue_metrics: Optional[Dict[str, Any]] = None
+    if review_queue_data is not None:
+        by_reason_raw = review_queue_data.get("by_reason_code") or {}
+        by_reason: Dict[str, int] = {}
+        if isinstance(by_reason_raw, dict):
+            for k, v in by_reason_raw.items():
+                try:
+                    by_reason[str(k)] = int(v)
+                except (TypeError, ValueError):
+                    continue
+        deferred_cnt = int(
+            review_queue_data.get("deferred_next_phase_count")
+            if review_queue_data.get("deferred_next_phase_count") is not None
+            else by_reason.get(DEFERRED_REASON_CODE, 0)
+        )
+        rq_items = review_queue_data.get("items")
+        if isinstance(rq_items, list) and rq_items:
+            active_queued = sum(
+                1 for it in rq_items
+                if isinstance(it, dict) and str(it.get("reason_code") or "") != DEFERRED_REASON_CODE
+            )
+            unseen_cnt = sum(
+                1 for it in rq_items
+                if isinstance(it, dict) and str(it.get("reason_code") or "") == "UNSEEN_TERM_CANDIDATE"
+            )
+        else:
+            active_queued = int(
+                review_queue_data.get("active_top14_queued")
+                if review_queue_data.get("active_top14_queued") is not None
+                else sum(v for k, v in by_reason.items() if k != DEFERRED_REASON_CODE)
+            )
+            unseen_cnt = int(by_reason.get("UNSEEN_TERM_CANDIDATE") or 0)
+        active_total = int(review_queue_data.get("active_top14_total") or 0)
+        if active_total > 0:
+            active_pct = round((active_queued / active_total) * 100.0, 2)
+        else:
+            active_pct = float(review_queue_data.get("active_top14_ambiguity_pct") or 0.0)
+
+        top_pairs = list((review_queue_data.get("top_competing_pairs") or [])[:10])
+        top_terms = list((review_queue_data.get("top_unseen_terms") or [])[:10])
+        review_queue_metrics = {
+            "total_queued": int(review_queue_data.get("total_queued") or (active_queued + deferred_cnt)),
+            "active_top14_total": active_total,
+            "active_top14_queued": active_queued,
+            "active_top14_ambiguity_pct": active_pct,
+            "deferred_next_phase_count": deferred_cnt,
+            "unseen_term_candidate_count": unseen_cnt,
+            "resolved_count": int(review_queue_data.get("resolved_count") or 0),
+            "resolved_since_prev": int(review_queue_data.get("resolved_since_prev") or 0),
+            "by_reason_code": by_reason,
+            "top_competing_pairs": top_pairs,
+            "top_unseen_terms": top_terms,
+        }
+        if active_pct > max_active_ambiguity_pct:
+            add_reason(
+                "AMBIGUITY_PCT_EXCEEDED",
+                "WARN",
+                f"활성 Top 14 모호율 {active_pct:.2f}%가 임계치({max_active_ambiguity_pct:.1f}%)를 초과했습니다. (DEFERRED_NEXT_PHASE {deferred_cnt:,}건 제외)",
+                active_pct,
+                max_active_ambiguity_pct,
+            )
+        if unseen_cnt > max_unseen_terms:
+            add_reason(
+                "UNSEEN_TERMS_EXCEEDED",
+                "WARN",
+                f"미등록 용어 후보(UNSEEN_TERM_CANDIDATE) {unseen_cnt}건이 임계치({max_unseen_terms}건)를 초과했습니다.",
+                unseen_cnt,
+                max_unseen_terms,
+            )
+
     triggered = len(reasons) > 0
     if triggered:
         short_codes = ", ".join(r["code"] for r in reasons[:4])
@@ -243,7 +320,12 @@ def evaluate_feedback(
     else:
         c_part = f", coherence={coherence_metrics['avg']:.2f}" if coherence_metrics else ""
         d_part = f", drift={drift_metrics['drift_count']}" if drift_metrics else ""
-        summary = f"정상(트리거 0건): unmapped={unmapped_count}/{max_unmapped}, hygiene={hygiene_total}/{max_hygiene_drift}{c_part}{d_part}"
+        q_part = (
+            f", ambig={review_queue_metrics['active_top14_ambiguity_pct']:.2f}%"
+            if review_queue_metrics
+            else ""
+        )
+        summary = f"정상(트리거 0건): unmapped={unmapped_count}/{max_unmapped}, hygiene={hygiene_total}/{max_hygiene_drift}{c_part}{d_part}{q_part}"
 
     # Remove any accidental newline characters for GITHUB_OUTPUT safety
     summary_one_line = " ".join(summary.splitlines()).strip()
@@ -261,6 +343,8 @@ def evaluate_feedback(
             "min_coherence_avg": min_coherence_avg,
             "max_coherence_warn": max_coherence_warn,
             "max_moleg_drift": max_moleg_drift,
+            "max_active_ambiguity_pct": max_active_ambiguity_pct,
+            "max_unseen_terms": max_unseen_terms,
         },
         "reasons": reasons,
         "metrics": {
@@ -297,6 +381,7 @@ def evaluate_feedback(
             },
             "coherence": coherence_metrics,
             "moleg_drift": drift_metrics,
+            "review_queue": review_queue_metrics,
         },
     }
 
@@ -308,6 +393,7 @@ def render_markdown(report: Dict[str, Any]) -> str:
     lm = m["legal_media"]
     coh = m["coherence"]
     dr = m["moleg_drift"]
+    rq = m.get("review_queue")
 
     status_badge = "⚠️ 임계치 초과 (검토 필요)" if report["triggered"] else "✅ 정상 (임계치 이내)"
     lines = [
@@ -335,6 +421,15 @@ def render_markdown(report: Dict[str, Any]) -> str:
         lines.append(
             f"| MOLEG 규정 드리프트 (`{dr['mode']}`) | {dr['drift_count']}건 (스캔 {dr['scanned_entries']:,}건) | `<= {th['max_moleg_drift']}` | {'초과' if dr['drift_count'] > th['max_moleg_drift'] else '정상'} |"
         )
+    if rq is not None:
+        rq_pct_bad = rq["active_top14_ambiguity_pct"] > th["max_active_ambiguity_pct"]
+        rq_unseen_bad = rq["unseen_term_candidate_count"] > th["max_unseen_terms"]
+        lines.append(
+            f"| 세분화 모호율 (Top 14, 보류 제외) | {rq['active_top14_ambiguity_pct']:.2f}% ({rq['active_top14_queued']:,}/{rq['active_top14_total']:,}) | `<= {th['max_active_ambiguity_pct']:.1f}%` | {'초과' if rq_pct_bad else '정상'} |"
+        )
+        lines.append(
+            f"| 미등록 용어 후보 (`UNSEEN_TERM_CANDIDATE`) | {rq['unseen_term_candidate_count']:,}건 (보류 제외 {rq['deferred_next_phase_count']:,}건) | `<= {th['max_unseen_terms']}` | {'초과' if rq_unseen_bad else '정상'} |"
+        )
 
     if report["reasons"]:
         lines.extend(["", "## 트리거 사유", ""])
@@ -349,6 +444,29 @@ def render_markdown(report: Dict[str, Any]) -> str:
         lines.extend(["", "## 미매핑 기계·설비 샘플 (상위 10건)", ""])
         for s in m["unmapped_samples"]:
             lines.append(f"- `{s['name']}` ({s['reason_code'] or 'UNCLASSIFIED'} · {s['d1'] or '-'})")
+
+    # Always display ambiguity review queue Top 10 (competing pairs & unseen terms)
+    lines.extend(["", "## 세분화 모호 큐 Top 10 (경합 쌍 · 미등록 용어)", ""])
+    if rq is not None:
+        lines.append(
+            f"- **큐 요약:** 전체 {rq['total_queued']:,}건 (활성 Top 14={rq['active_top14_queued']:,}건 · `DEFERRED_NEXT_PHASE`={rq['deferred_next_phase_count']:,}건 · 직전 대비 해소={rq['resolved_since_prev']:,}건)"
+        )
+        lines.extend(["", "### 상위 경합 쌍 (Top 10)", ""])
+        pairs = rq.get("top_competing_pairs") or []
+        if pairs:
+            for idx, p in enumerate(pairs[:10], 1):
+                lines.append(f"{idx}. `{p.get('pair', '')}` — {p.get('count', 0):,}건")
+        else:
+            lines.append("- 경합 쌍 없음.")
+        lines.extend(["", "### 상위 미등록 용어 후보 (Top 10)", ""])
+        terms = rq.get("top_unseen_terms") or []
+        if terms:
+            for idx, t in enumerate(terms[:10], 1):
+                lines.append(f"{idx}. `{t.get('term', '')}` — {t.get('count', 0):,}건")
+        else:
+            lines.append("- 미등록 용어 후보 없음.")
+    else:
+        lines.append("- `taxonomy_review_queue.json` 미로드 (`build_ambiguity_queue.py` 실행 후 자동 반영).")
 
     if dr and dr.get("live_law_diffs"):
         lines.extend(["", "## MOLEG 실시간 변경 감지 조문", ""])
@@ -453,15 +571,41 @@ def run_test_threshold() -> int:
         ],
     }
 
+    synthetic_review_queue = {
+        "schema_version": "1.0",
+        "total_queued": 525,
+        "active_top14_total": 100,
+        "active_top14_queued": 25,
+        "active_top14_ambiguity_pct": 25.0,
+        "deferred_next_phase_count": 500,
+        "resolved_count": 4,
+        "resolved_since_prev": 1,
+        "by_reason_code": {
+            "AMBIGUOUS_MULTI_EQUIP": 5,
+            "UNSEEN_TERM_CANDIDATE": 20,
+            "DEFERRED_NEXT_PHASE": 500,
+        },
+        "top_competing_pairs": [
+            {"pair": "ladder:A형 vs ladder:일자형", "count": 5},
+        ],
+        "top_unseen_terms": [
+            {"term": "가상신규설비용어", "count": 20},
+        ],
+        "items": [],
+    }
+
     report = evaluate_feedback(
         taxonomy_data=synthetic_taxonomy,
         coherence_data=synthetic_coherence,
         drift_data=synthetic_drift,
+        review_queue_data=synthetic_review_queue,
         max_unmapped=40,
         max_hygiene_drift=250,
         min_coherence_avg=85.0,
         max_coherence_warn=20,
         max_moleg_drift=0,
+        max_active_ambiguity_pct=20.0,
+        max_unseen_terms=15,
     )
     md = render_markdown(report)
 
@@ -471,27 +615,40 @@ def run_test_threshold() -> int:
         "COHERENCE_AVG_LOW",
         "COHERENCE_WARN_EXCEEDED",
         "MOLEG_DRIFT_DETECTED",
+        "AMBIGUITY_PCT_EXCEEDED",
+        "UNSEEN_TERMS_EXCEEDED",
     }
     actual_codes = {r["code"] for r in report["reasons"]}
     missing = sorted(expected_codes - actual_codes)
+    rq_metrics = report["metrics"].get("review_queue") or {}
+    deferred_excluded_ok = (
+        rq_metrics.get("active_top14_ambiguity_pct") == 25.0
+        and rq_metrics.get("deferred_next_phase_count") == 500
+    )
     md_ok = (
         "# [주간 자동학습 피드백]" in md
         and "## 트리거 사유" in md
+        and "## 세분화 모호 큐 Top 10" in md
         and "UNMAPPED_MACHINERY_EXCEEDED" in md
         and "MOLEG_DRIFT_DETECTED" in md
+        and "AMBIGUITY_PCT_EXCEEDED" in md
+        and "UNSEEN_TERMS_EXCEEDED" in md
+        and "ladder:A형 vs ladder:일자형" in md
+        and "가상신규설비용어" in md
     )
 
-    if not report["triggered"] or not report["reasons"] or missing or not md_ok:
+    if not report["triggered"] or not report["reasons"] or missing or not md_ok or not deferred_excluded_ok:
         print(
             f"[TEST-THRESHOLD FAIL] triggered={report['triggered']} reasons={len(report['reasons'])} "
-            f"missing={missing} md_ok={md_ok}",
+            f"missing={missing} md_ok={md_ok} deferred_excluded_ok={deferred_excluded_ok}",
             file=sys.stderr,
         )
         return 1
 
     print(
         f"[TEST-THRESHOLD PASS] triggered={report['triggered']} | reason_count={report['reason_count']} | "
-        f"codes={sorted(actual_codes)} | md_bytes={len(md.encode('utf-8'))}"
+        f"codes={sorted(actual_codes)} | active_pct={rq_metrics.get('active_top14_ambiguity_pct')}% "
+        f"(deferred_excluded={deferred_excluded_ok}) | md_bytes={len(md.encode('utf-8'))}"
     )
     return 0
 
@@ -512,6 +669,11 @@ def main() -> int:
     )
     parser.add_argument("--coherence-json", default="", help="audit_coherence.py JSON 리포트 경로 (선택)")
     parser.add_argument("--drift-json", default="", help="audit_moleg_drift.py JSON 리포트 경로 (선택)")
+    parser.add_argument(
+        "--review-queue-json",
+        default="",
+        help="taxonomy_review_queue.json 경로 (미지정 시 <repo-root>/public/data/kosha_ref/taxonomy_review_queue.json 자동 로드)",
+    )
     parser.add_argument("--max-unmapped", type=int, default=40, help="미매핑 기계·설비 최대 허용 건수 (기본: 40)")
     parser.add_argument(
         "--max-hygiene-drift",
@@ -537,6 +699,18 @@ def main() -> int:
         default=0,
         help="MOLEG 규정 드리프트 최대 허용 건수 (기본: 0)",
     )
+    parser.add_argument(
+        "--max-active-ambiguity-pct",
+        type=float,
+        default=20.0,
+        help="활성 Top 14 모호율 최대 허용 퍼센트 (기본: 20.0, DEFERRED_NEXT_PHASE 제외)",
+    )
+    parser.add_argument(
+        "--max-unseen-terms",
+        type=int,
+        default=15,
+        help="미등록 용어 후보(UNSEEN_TERM_CANDIDATE) 최대 허용 건수 (기본: 15)",
+    )
     parser.add_argument("--out-json", default="", help="피드백 JSON 출력 경로")
     parser.add_argument("--out-md", default="", help="피드백 Markdown 출력 경로")
     parser.add_argument("--github-output", default="", help="GitHub Actions GITHUB_OUTPUT 파일 경로")
@@ -558,16 +732,21 @@ def main() -> int:
 
     coherence_data = _load_json_if_exists(args.coherence_json)
     drift_data = _load_json_if_exists(args.drift_json)
+    rq_path = args.review_queue_json or str(Path(args.repo_root) / DEFAULT_REVIEW_QUEUE_REL)
+    review_queue_data = _load_json_if_exists(rq_path)
 
     report = evaluate_feedback(
         taxonomy_data=taxonomy_data,
         coherence_data=coherence_data,
         drift_data=drift_data,
+        review_queue_data=review_queue_data,
         max_unmapped=args.max_unmapped,
         max_hygiene_drift=args.max_hygiene_drift,
         min_coherence_avg=args.min_coherence_avg,
         max_coherence_warn=args.max_coherence_warn,
         max_moleg_drift=args.max_moleg_drift,
+        max_active_ambiguity_pct=args.max_active_ambiguity_pct,
+        max_unseen_terms=args.max_unseen_terms,
     )
     md = render_markdown(report)
 

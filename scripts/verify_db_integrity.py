@@ -166,6 +166,8 @@ def run_checks(compare_ref: str = "", min_ratio: float = 0.85) -> int:
             check_idx(c.get("pr"), s_dict, used_s, "pr", cid)
             check_idx(c.get("eif"), s_dict, used_s, "eif", cid)
             check_idx(c.get("err"), s_dict, used_s, "err", cid)
+            for fine_key in ("esg", "ep", "spd", "ta", "cm", "mt", "fr"):
+                check_idx(c.get(fine_key), s_dict, used_s, fine_key, cid)
             hf_val = check_idx(c.get("hf"), f_dict, used_f, "hf", cid)
             ti_val = check_idx(c.get("ti"), f_dict, used_f, "ti", cid)
 

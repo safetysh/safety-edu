@@ -3451,3 +3451,140 @@ export function resolveCompositeHazardContent(
     tbm_checklist,
   };
 }
+
+const ELEC_ONLY_CONTENT_RE =
+  /전원\s*차단.*(?:전로|LOTO|잠금)|전원\s*차단!|검전기|무전압|잔류전하|절연장갑|절연화|절연용\s*보호구|활선\s*접근|충전부\s*접근/;
+const CONFINED_ONLY_CONTENT_RE =
+  /산소\s*농도|유해가스\s*측정|송기마스크|밀폐공간\s*환기|갈탄\s*연소|황화수소\s*측정/;
+const FIRE_ONLY_CONTENT_RE =
+  /화기작업허가|불티\s*비산|유증기\s*농도|인화성\s*가스\s*측정|소화기\s*근접\s*비치/;
+
+/**
+ * Ensures padded TBM items and worker slogans never leak electrical/confined/fire
+ * safety rules into unrelated physical accidents (e.g., lifting impact, fall, crush).
+ */
+export function isContentCompatibleWithHazard(
+  text: string,
+  hazardType: string,
+  rfCat?: string
+): boolean {
+  const s = (text || '').trim();
+  if (!s) return false;
+  const hz = (hazardType || '').trim();
+  const rf = (rfCat || '').trim();
+
+  if (ELEC_ONLY_CONTENT_RE.test(s) && hz !== '감전' && rf !== 'RF_ELECTRIC_ARC_SHOCK') {
+    return false;
+  }
+  if (
+    CONFINED_ONLY_CONTENT_RE.test(s) &&
+    hz !== '질식·중독' &&
+    hz !== '화재·폭발' &&
+    rf !== 'RF_CONFINED_GAS_ASPHYX'
+  ) {
+    return false;
+  }
+  if (
+    FIRE_ONLY_CONTENT_RE.test(s) &&
+    hz !== '화재·폭발' &&
+    hz !== '이상온도·온열질환' &&
+    rf !== 'RF_FIRE_EXPLOSION_VAPOR'
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export const RF_WORKER_SLOGANS: Record<string, string> = {
+  RF_FALL_ROOF_SKYLIGHT: '채광창 덮개 설치! 안전발판 폭 30cm! 안전대 체결 전 지붕 이동 금지!',
+  RF_FALL_SCAFFOLD: '비계 작업발판·난간 확인! 안전대 선체결! 임의 해체 절대 금지!',
+  RF_FALL_LADDER_AWP: '작업발판 우선! 안전대·과상승방지장치 확인 후 고소작업 시작!',
+  RF_FALL_STEEL_STRUCTURE: '철골 구명줄·안전방망 설치! 안전대 2고리 상시 체결 철저!',
+  RF_FALL_EDGE_OPENING: '개구부 덮개 고정·표시! 단부 안전난간 확인! 안전대 체결 철저!',
+  RF_PINCH_HYDRAULIC_DROP: '하부 정비 전 안전지주·안전블록 설치! 유압 강하 위험 구역 출입금지!',
+  RF_PINCH_PRESS_GUARD: '방호장치 정상작동 확인! 임의 해제 금지! 금형 작업 시 전원 정지!',
+  RF_PINCH_NONSTOP_LOTO: '정비·청소 전 운전 정지! 잠금장치(LOTO)·표지판 부착 후 작업!',
+  RF_STRUCK_RIGGING_DROP: '줄걸이 사전 점검! 인양물 하부 출입금지! 신호수 확인 전 양중 금지!',
+  RF_STRUCK_VEHICLE_BLIND: '후진 전 신호수 배치! 사각지대 출입통제! 시속 10km 이하 서행!',
+  RF_STRUCK_OBJECT_COLLAPSE: '낙하·전도 반경 출입금지! 적재물 결속·지지 상태 작업 전 확인!',
+  RF_COLLAPSE_EXCAVATION: '굴착면 기울기·흙막이 확인! 사전 지반조사 후 안전하게 작업!',
+  RF_FIRE_EXPLOSION_VAPOR: '화기작업허가·가스측정 완료! 불티비산방지포·소화기 비치 철저!',
+  RF_ELECTRIC_ARC_SHOCK: '전원 차단·LOTO 잠금! 검전기 무전압 확인 전 충전부 접촉 금지!',
+  RF_CONFINED_GAS_ASPHYX: '작업 전 산소 18~23.5% 측정! 강제 환기·감시인 배치 없이 진입 금지!',
+  RF_SLIP_TRIP_FALL: '통로 물기·장애물 제거! 안전화 착용! 계단 난간 잡고 안전 이동!',
+  RF_THERMAL_CHEM_BURN: '화학·고온 물질 보호구 착용! 비상세척설비·안전수칙 사전 확인!',
+  RF_DROWNING_OTHER: '작업 전 위험요인 사전 점검! 표준 안전절차 확인 전 작업 금지!',
+};
+
+export const HAZARD_CANONICAL_SLOGANS: Record<string, string> = {
+  '떨어짐': '추락방호 설치 확인! 안전대 체결 철저! 확인 전 고소작업 금지!',
+  '물체에 맞음': '낙하·인양 위험반경 출입금지! 줄걸이·결속 확인 후 작업 시작!',
+  '끼임': '정비·이물질 제거 전 운전 정지! 방호장치 확인 없이 접근 금지!',
+  '깔림·뒤집힘': '장비 전도·적재물 붕괴 방지! 지반·지지 상태 확인 후 작업!',
+  '부딪힘': '장비 이동 경로 출입통제! 전담 신호수 배치·시야 확보 철저!',
+  '붕괴·무너짐': '구조물·굴착면 사전점검! 지지대·기울기 기준 준수 후 작업!',
+  '감전': '전원 차단·LOTO 잠금! 검전기 무전압 확인 전 충전부 접촉 금지!',
+  '화재·폭발': '화기작업허가·가스측정 완료! 가연물 제거·소화기 비치 철저!',
+  '질식·중독': '산소 18~23.5%·유해가스 측정! 환기·감시인 배치 없이 진입 금지!',
+  '넘어짐': '통로 정리·미끄럼 방지! 서두르지 말고 안전하게 이동!',
+  '이상온도·온열질환': '물·그늘·휴식 3대 수칙 준수! 이상 증상 시 즉시 작업 중지!',
+  '익사': '구명조끼 착용! 2인 1조 작업! 수변 추락방호 상태 사전 확인!',
+};
+
+export const HAZARD_CANONICAL_TBM: Record<string, string[]> = {
+  '물체에 맞음': [
+    '인양물·낙하물 위험반경 내 출입금지 구획을 완료했는가?',
+    '줄걸이·와이어로프·결속 자재 손상 여부를 사전 점검했는가?',
+    '전담 신호수 배치 및 표준 신호체계 통일을 확인했는가?',
+  ],
+  '떨어짐': [
+    '작업발판·안전난간 또는 개구부 덮개 고정 상태를 확인했는가?',
+    '안전대 부착설비 설치 및 개인보호구 착용·체결을 점검했는가?',
+    '작업 전 추락방호망 등 하부 방호조치 상태를 확인했는가?',
+  ],
+  '끼임': [
+    '점검·정비·청소 전 설비 운전 정지 및 잠금·표지판 부착을 확인했는가?',
+    '덮개·인터록 등 방호장치 정상작동 상태를 확인했는가?',
+    '위험 회전부·협착 구간 내 작업자 접근금지를 주지했는가?',
+  ],
+  '깔림·뒤집힘': [
+    '장비 지반 지지력 및 전도 방지 조치를 작업 전 확인했는가?',
+    '적재물 편하중 방지·결속 및 위험반경 출입통제를 완료했는가?',
+    '유도자·신호수 배치 및 비상 대피경로를 공유했는가?',
+  ],
+  '부딪힘': [
+    '차량·장비 주행·선회 반경 내 작업자 출입통제를 완료했는가?',
+    '후진·이동 시 전담 신호수 배치 및 경보장치 작동을 확인했는가?',
+    '작업장 내 제한속도 준수 및 시야 확보 상태를 점검했는가?',
+  ],
+  '붕괴·무너짐': [
+    '굴착면·가시설·적재물의 균열·침하·기울기 이상 여부를 점검했는가?',
+    '사전 작업계획서 및 지지대·버팀보 설치 상태를 확인했는가?',
+    '붕괴 위험 시 즉시 대피할 비상경로·신호체계를 공유했는가?',
+  ],
+};
+
+/**
+ * Resolves a worker slogan guaranteed to match the actual accident hazard & risk factor.
+ */
+export function resolveAlignedWorkerSlogan(params: {
+  customSlogan?: string;
+  eqPrioritySlogan?: string;
+  templateSlogan?: string;
+  rfCat?: string;
+  hazardType: string;
+}): string {
+  const { customSlogan, eqPrioritySlogan, templateSlogan, rfCat, hazardType } = params;
+  if (customSlogan && customSlogan.trim()) return customSlogan.trim();
+
+  if (rfCat && RF_WORKER_SLOGANS[rfCat] && isContentCompatibleWithHazard(RF_WORKER_SLOGANS[rfCat], hazardType, rfCat)) {
+    return RF_WORKER_SLOGANS[rfCat];
+  }
+  if (eqPrioritySlogan && isContentCompatibleWithHazard(eqPrioritySlogan, hazardType, rfCat)) {
+    return eqPrioritySlogan;
+  }
+  if (templateSlogan && isContentCompatibleWithHazard(templateSlogan, hazardType, rfCat)) {
+    return templateSlogan;
+  }
+  return HAZARD_CANONICAL_SLOGANS[hazardType] || '안전조치 확인 전 작업 시작 금지! 원칙이 생명을 지킨다!';
+}

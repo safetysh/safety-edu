@@ -24,6 +24,7 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 _KOSHA_REF_CACHE = None
 _ACTIVE_LEGAL_GROUPS_CACHE = None
+_ADMIN_DECISIONS_CACHE = None
 
 
 def _norm_ref_key(text):
@@ -576,14 +577,14 @@ def infer_auxiliary_equip_group(rec, primary_eq_grp):
     aux_txt = f"{base_txt} {hw} {safe_hf}"
 
     aux_rules = [
-        ("electrical", r"전신주|변압기|특별고압|특고압|고압배선|피뢰기|배전반|분전반|배전실|활선|충전부|고압선|감전", base_txt, "overview"),
+        ("electrical", r"감전|누전|활선|충전부|아크\s*화상|단락\s*화상|전로.*감전", base_txt, "overview"),
         ("hanging_scaffold", r"달비계|달대비계|곤돌라|외벽에?\s*로프를?\s*타고|로프를\s*타고\s*내려", base_txt, "overview"),
         ("awp", r"고소작업대|고소작업차|스카이차|시저형", base_txt, "overview"),
         ("ladder", r"사다리(?!차)", base_txt, "overview"),
         ("elevator_lift", r"승강기|엘리베이터(?!\s*피트)|무빙워크|에스컬레이터|기계식\s*주차|주차설비", base_txt, "overview"),
         ("vehicle_hydraulic_repair", r"자동차\s*리프트|차량\s*리프트|유압\s*잭|정비\s*리프트|하부\s*(?:수리|정비)", base_txt, "overview"),
         ("forklift", r"지게차|오더\s*피커|리치\s*스[태텍]커", base_txt, "overview"),
-        ("overhead_hoist", r"천장\s*크레인|천정\s*크레인|호이스트(?!카)|체인블록|윈치", base_txt, "overview"),
+        ("overhead_hoist", r"천장\s*크레인|천정\s*크레인|호이스트(?!카)|체인블록|체인블럭|윈치", base_txt, "overview"),
         ("crane_rigging", r"타워\s*크레인|이동식\s*크레인|카고\s*크레인|크레인|줄걸이|슬링", base_txt, "overview"),
         ("excavator", r"굴착기|굴삭기|백호우", base_txt, "overview"),
         ("construction_machinery", r"항타기|불도저|로더|로우더|펌프카|천공기|착암기|아스팔트\s*피니셔|진동롤러", base_txt, "overview"),
@@ -601,8 +602,8 @@ def infer_auxiliary_equip_group(rec, primary_eq_grp):
         ("forestry_agri", r"벌목|벌도목|예초작업|예초기|풀베기|나무에\s*올라|가지치기|전지작업|수목\s*정리|가로수|모래살포기|트랙터|경운기|콤바인", base_txt, "overview"),
         ("steel_structure", r"철골\s*구조물|철구조물|H형강|H빔|트러스|데크플레이트", base_txt, "overview"),
         ("roof_skylight", r"채광창|선라이트|슬레이트|지붕\s*(?:위|패널|보수|교체|철거|공사)", base_txt, "overview"),
-        ("confined_space", r"정화조|집수정|맨홀|저장탱크|반응조|밀폐공간|질식|산소\s*결핍", base_txt, "overview"),
-        ("hot_work_fire", r"용접|용단|가열로|용해로|화재|폭발|유증기|불티", base_txt, "overview"),
+        ("confined_space", r"밀폐공간|질식|산소\s*결핍|황화수소|일산화탄소|가스\s*중독", base_txt, "overview"),
+        ("hot_work_fire", r"화재|폭발|유증기|잔류가스|인화성.*점화|화상", base_txt, "overview"),
         ("kitchen_food", r"주방|조리실|육절기|세절기|국솥|튀김기|반죽기", base_txt, "overview"),
         ("edge_opening", r"환기구.{0,15}(?:덮개|아래)|그레이팅|천장\s*(?:상부|위|석고보드)|옥상.{0,48}(?:추락|떨어|난간)|발코니.{0,20}(?:떨어|추락)|캐노피\s*상부", base_txt, "overview"),
         ("system_scaffold", r"시스템\s*비계|강관\s*비계|외부\s*비계", aux_txt, "situation_aux"),
@@ -726,7 +727,7 @@ _RE_FORMWORK = re.compile(r"거푸집|동바리|알폼|갱폼|시스템\s*서포
 _RE_ELEVATOR_LIFT = re.compile(
     r"승강기|엘리베이터(?!\s*피트)|건설용\s*리프트|일반작업용\s*리프트|간이\s*리프트|기계식\s*주차|주차설비|이삿짐\s*리프트|운반용\s*리프트|화물용\s*리프트|자재\s*리프트|리프트\(일반작업용\)|승강로"
 )
-_RE_OVERHEAD_HOIST = re.compile(r"천장\s*크레인|천정\s*크레인|호이스트|체인블록|윈치|겐트리|지브\s*크레인")
+_RE_OVERHEAD_HOIST = re.compile(r"천장\s*크레인|천정\s*크레인|호이스트|체인블[록럭]|윈치|겐트리|지브\s*크레인")
 _RE_MOTORCYCLE = re.compile(r"이륜차|이륜자동차|오토바이|배달|라이더|퀵서비스")
 
 
@@ -890,6 +891,55 @@ def resolve_industry_conservative(rec):
             return "서비스업"
 
     return orig_ind
+
+
+def _resolve_physical_cause_equipment(industry, full, eq_ti, hz):
+    """
+    ADM-OBJ-01: When an object noun (e.g., 변압기, 배전반, 정화조, 맨홀, 보일러, 열교환기)
+    appears in a physical accident (물체에 맞음, 떨어짐, 깔림·뒤집힘, 끼임, 부딪힘, 붕괴·무너짐)
+    with NO electrocution/asphyxiation/fire mechanism, resolve by the actual causal equipment.
+    """
+    if re.search(r"체인블[록럭]|호이스트(?!카)|천장\s*크레인|천정\s*크레인|윈치|양망기|권양기|겐트리|지브\s*크레인", full):
+        return "overhead_hoist"
+    if re.search(r"타워\s*크레인|이동식\s*크레인|카고\s*크레인|크레인|줄걸이|슬링|와이어로프|인양\s*중", full):
+        return "crane_rigging"
+    if re.search(r"지게차|오더피커|리치스태커", full):
+        return "forklift"
+    if re.search(r"고소작업대|고소작업차|스카이차|시저형", full):
+        return "awp"
+    if re.search(r"달비계|달대비계|곤돌라", full):
+        return "hanging_scaffold"
+    if re.search(r"이동식\s*비계|말비계", full):
+        return "mobile_scaffold"
+    if re.search(r"시스템\s*비계|강관\s*비계|외부\s*비계|비계", full):
+        return "system_scaffold"
+    if re.search(r"사다리(?!차)", full):
+        return "ladder"
+    if re.search(r"굴착기|굴삭기|백호우", full):
+        return "excavator"
+    if re.search(r"항타기|불도저|로더|펌프카|천공기|진동롤러", full):
+        return "construction_machinery"
+    if re.search(r"화물차|트럭|트레일러|덤프|카고|적재함", full):
+        return "cargo_vehicle"
+    if re.search(r"지붕|채광창|슬레이트|선라이트", full):
+        return "roof_skylight"
+    if re.search(r"철골|H형강|H빔|데크플레이트", full, re.I):
+        return "steel_structure"
+    if re.search(r"컨베이어", full):
+        return "conveyor_rotary"
+    if re.search(r"회전체|로터|감속기|선반(?!\s*상단)|밀링|연삭|혼합기|교반기|둥근톱|로봇", full):
+        return "mixer_machine_tool"
+    if re.search(r"프레스|사출기|절곡기|전단기", full):
+        return "press_forming"
+    if re.search(r"붕괴|무너짐|깔림|뒤집힘", hz) and re.search(r"흙막이|굴착\s*사면|토사|관로", full):
+        return "excavation_shoring"
+    if re.search(r"떨어짐|추락", hz) and re.search(
+        r"단부|개구부|피트|발판|가설통로|옥상|천장|전신주|전주|정화조|맨홀", full
+    ):
+        return "edge_opening"
+    if re.search(r"거푸집|동바리|알폼|갱폼|철근", full):
+        return "formwork_shoring"
+    return ""
 
 
 def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_type, high_risk_work="", process=""):
@@ -1058,7 +1108,13 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         return "roof_skylight"
 
     # Priority 0f: Septic tank / manhole / diving asphyxiation
-    if re.search(r"정화조|집수정|오폐수\s*탱크|분뇨\s*저장조", eq_ti) or (
+    if (
+        re.search(r"정화조|집수정|오폐수\s*탱크|분뇨\s*저장조", eq_ti)
+        and (
+            re.search(r"질식|중독|산소\s*결핍|산소\s*부족|황화수소|가스|쓰러", full)
+            or hz in ("질식·중독", "화재·폭발", "익사", "이상온도·온열질환")
+        )
+    ) or (
         re.search(r"정화조|집수정|맨홀", full) and re.search(r"황화수소|질식|중독|산소\s*결핍|산소\s*부족", full)
     ):
         return "confined_space"
@@ -1072,23 +1128,49 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         if re.search(r"단부|개구부|피트|엘리베이터\s*피트", eq_ti):
             return "edge_opening"
 
-    # Priority 1: Direct Equipment / Title matching
-    if (
+    # Priority 1: Direct Equipment / Title matching (ADM-OBJ-01 object-vs-cause separation)
+    has_elec_mechanism = bool(
         re.search(r"감전|누전", hz)
+        or (re.search(r"화재|폭발", hz) and _RE_ELEC_ARC.search(full))
+        or re.search(r"감전|누전|아크|단락|합선|전기\s*화상|통전|활선\s*접촉", full)
+    )
+    if (
+        has_elec_mechanism
         or re.search(r"배전반|분전반|배전실|변압기|전로|활선|충전부|고압선|전기(?!로|톱|자전거|차)", eq_ti)
         or (
             re.search(r"전신주|전주", eq_ti)
             and re.search(r"감전|누전|활선|충전부|고압|특고압|변압기|전선", full)
         )
     ):
+        if has_elec_mechanism:
+            return "electrical"
+        phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+        if phys_eq:
+            return phys_eq
+        if hz in ("물체에 맞음", "깔림·뒤집힘", "끼임", "부딪힘", "붕괴·무너짐"):
+            return "general_facility"
+        if hz == "떨어짐":
+            return "edge_opening"
         return "electrical"
+
+    has_conf_mechanism = bool(
+        hz in ("질식·중독", "익사", "이상온도·온열질환")
+        or re.search(r"질식|산소\s*결핍|산소\s*부족|황화수소|일산화탄소|갈탄|유해가스|가스\s*중독", f"{hz} {full}")
+    )
     if not re.search(r"떨어짐|추락", hz) and (
-        re.search(r"질식|중독|산소\s*결핍|산소\s*부족|황화수소|일산화탄소|갈탄", f"{hz} {full}")
+        has_conf_mechanism
         or (
             re.search(r"밀폐공간|저장탱크|맨홀|정화조|집수정|오폐수|양생", eq_ti)
             and not re.search(r"굴착기|굴삭기|백호우|토사|흙막이|크레인|지게차", eq_ti)
         )
     ):
+        if has_conf_mechanism or re.search(r"화재|폭발", hz):
+            return "confined_space"
+        phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+        if phys_eq:
+            return phys_eq
+        if hz in ("물체에 맞음", "깔림·뒤집힘", "끼임", "부딪힘", "붕괴·무너짐") and not re.search(r"쓰러", full):
+            return "general_facility"
         return "confined_space"
     if re.search(r"지게차|오더피커|리치스태커", eq_ti):
         return "forklift"
@@ -1111,7 +1193,11 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
     if re.search(r"배합기|혼합기|교반기|선반|밀링|연삭기|압연|롤러기|회전체|산업용\s*로봇|로봇|절단기(?!구)|보링|와인더|둥근톱", eq_ti):
         return "mixer_machine_tool"
     if re.search(r"반응조\s*내부|스케일\s*제거|가스\s*배출용\s*배관", full) and not re.search(r"굴착|토사|흙막이", full):
-        return "confined_space"
+        if has_conf_mechanism or re.search(r"화재|폭발", hz):
+            return "confined_space"
+        phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+        if phys_eq:
+            return phys_eq
     if re.search(r"굴착\s*사면|가시설|흙막이|석축|옹벽|터파기|토사", eq_ti) and not re.search(r"벌도목|나무|차량\s*적재함|반응조", full):
         return "excavation_shoring"
     if re.search(r"벌목|벌도목|임업|수목\s*굴취|전정|조경수|조경\s*작업|예초기|체인톱|기계톱|트랙터|경운기|콤바인|축사|농기계", full) and not (
@@ -1121,6 +1207,13 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
     if _RE_KITCHEN_CONTEXT.search(full) and industry != "건설현장" and not re.search(r"식사\s*및\s*음주|흙막이|물웅덩이", full):
         return "kitchen_food"
     if _RE_FIRE_HOTWORK.search(eq_ti):
+        if hz in ("화재·폭발", "이상온도·온열질환", "질식·중독") or re.search(r"화재|폭발|화상|불티|유증기|점화|인화성", full):
+            return "hot_work_fire"
+        phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+        if phys_eq:
+            return phys_eq
+        if hz in ("물체에 맞음", "깔림·뒤집힘", "끼임", "부딪힘", "붕괴·무너짐", "떨어짐"):
+            return "edge_opening" if hz == "떨어짐" else "general_facility"
         return "hot_work_fire"
     if _RE_ELEVATOR_LIFT.search(ov) and not re.search(r"지게차|크레인|고소작업대", full):
         return "elevator_lift"
@@ -1173,6 +1266,16 @@ def resolve_equip_group(industry, work_type, equipment, title, overview, hazard_
         "화물차·트레일러·운반차량 작업": "cargo_vehicle",
     }
     res = wt_fallback.get(wt, "general_facility")
+    # ADM-OBJ-01 guard on work_type fallback as well
+    if res == "electrical" and not has_elec_mechanism:
+        phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+        return phys_eq or ("edge_opening" if hz == "떨어짐" else "general_facility")
+    if res == "confined_space" and not has_conf_mechanism and not re.search(r"화재|폭발", hz):
+        phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+        return phys_eq or ("edge_opening" if hz == "떨어짐" else "general_facility")
+    if res == "hot_work_fire" and hz not in ("화재·폭발", "이상온도·온열질환", "질식·중독") and not re.search(r"화재|폭발|화상|불티|유증기|점화|인화성", full):
+        phys_eq = _resolve_physical_cause_equipment(industry, full, eq_ti, hz)
+        return phys_eq or ("edge_opening" if hz == "떨어짐" else "general_facility")
     if res == "motorcycle_delivery" and not re.search(r"이륜차|이륜자동차|오토바이|배달|라이더|퀵서비스|스쿠터", full):
         return "cargo_vehicle"
     return res
@@ -2040,11 +2143,72 @@ def _clean_candidate_measures_for_target(raw_measures, target_full_compact):
     return cleaned
 
 
-def _select_consensus_measures(top_pool, eq_grp, target_compact, target_tokens, hz_t, allow_concise_actionable=False):
-    """Consensus-ranks cleaned SIF official measures and enforces crane & hazard consistency guards."""
+def _eq_parts_overlap(part_a, part_b):
+    """Checks exact match or meaningful token overlap between two fine `eq_part` strings."""
+    a = (part_a or "").strip()
+    b = (part_b or "").strip()
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    toks_a = {t for t in re.split(r"[·,/()\s]+", a) if len(t) >= 2}
+    toks_b = {t for t in re.split(r"[·,/()\s]+", b) if len(t) >= 2}
+    return bool(toks_a & toks_b)
+
+
+def _filter_measure_by_subtype(m_comp, eq_grp, eq_sub_grp, target_compact):
+    """
+    Fine subtype measure compatibility guard & keyword bonus.
+    Returns `(allowed: bool, subtype_bonus: float)`.
+    """
+    if not eq_sub_grp:
+        return True, 0.0
+
+    esg_key = f"{eq_grp}:{eq_sub_grp}"
+    bonus = 0.0
+
+    if esg_key == "awp:시저형(수직/실내)":
+        if ("아웃트리거" in m_comp or "아우트리거" in m_comp) and not any(
+            k in target_compact for k in ("아웃트리거", "아우트리거")
+        ):
+            return False, 0.0
+    elif esg_key == "crane_rigging:타워크레인":
+        if ("아웃트리거" in m_comp or "아우트리거" in m_comp) and not any(
+            k in target_compact for k in ("아웃트리거", "아우트리거")
+        ):
+            return False, 0.0
+    elif esg_key == "mixer_machine_tool:산업용 로봇":
+        if ("둥근톱" in m_comp or "목재" in m_comp) and not any(
+            k in target_compact for k in ("둥근톱", "목재")
+        ):
+            return False, 0.0
+    elif esg_key == "mixer_machine_tool:목재·둥근톱":
+        if "로봇" in m_comp and "로봇" not in target_compact:
+            return False, 0.0
+    elif esg_key == "roof_skylight:채광창(밟음·교체)":
+        if any(k in m_comp for k in ("채광창", "덮개", "안전발판", "선라이트")):
+            bonus = 24.0
+    elif esg_key == "edge_opening:바닥·승강로·피트 개구부":
+        if any(k in m_comp for k in ("개구부", "덮개", "울타리", "안전난간", "추락방호망")):
+            bonus = 22.0
+
+    return True, bonus
+
+
+def _select_consensus_measures(
+    top_pool,
+    eq_grp,
+    target_compact,
+    target_tokens,
+    hz_t,
+    allow_concise_actionable=False,
+    target_eq_sub_grp="",
+):
+    """Consensus-ranks cleaned SIF official measures and enforces crane, subtype & hazard consistency guards."""
     measure_freq = Counter()
     measure_best_text = {}
     measure_weight = defaultdict(float)
+    measure_subtype_bonus = defaultdict(float)
 
     for c_score, cand in top_pool:
         clean_list = _clean_candidate_measures_for_target(cand["measures"], target_compact)
@@ -2054,11 +2218,16 @@ def _select_consensus_measures(top_pool, eq_grp, target_compact, target_tokens, 
                 continue
             if "천장크레인" in m_comp and eq_grp != "overhead_hoist" and "천장크레인" not in target_compact:
                 continue
+            allowed, st_bonus = _filter_measure_by_subtype(m_comp, eq_grp, target_eq_sub_grp, target_compact)
+            if not allowed:
+                continue
             m_key = re.sub(r"[\s·•\-.,()]+", "", m_text)
             measure_freq[m_key] += 1
             if m_key not in measure_best_text or len(m_text) < len(measure_best_text[m_key]):
                 measure_best_text[m_key] = m_text
             measure_weight[m_key] += (c_score / 100.0)
+            if st_bonus > measure_subtype_bonus[m_key]:
+                measure_subtype_bonus[m_key] = st_bonus
 
     if not measure_freq:
         return []
@@ -2070,7 +2239,14 @@ def _select_consensus_measures(top_pool, eq_grp, target_compact, target_tokens, 
         tok_hits = sum(1 for t in target_tokens if t in text_comp)
         action_bonus = 10.0 if _ACTIONABLE_MEASURE_RE.search(text) else 0.0
         concise_bonus = 6.0 if 18 <= len(text) <= 85 else 0.0
-        rank_score = (freq * 28.0) + (measure_weight[m_key] * 10.0) + (tok_hits * 16.0) + action_bonus + concise_bonus
+        rank_score = (
+            (freq * 28.0)
+            + (measure_weight[m_key] * 10.0)
+            + (tok_hits * 16.0)
+            + action_bonus
+            + concise_bonus
+            + measure_subtype_bonus[m_key]
+        )
         ranked_measures.append((rank_score, freq, tok_hits, text))
 
     ranked_measures.sort(key=lambda x: x[0], reverse=True)
@@ -2106,6 +2282,1220 @@ def _select_consensus_measures(top_pool, eq_grp, target_compact, target_tokens, 
     return chosen
 
 
+# ---------------------------------------------------------------------------
+# 5. Top 14 Fine Taxonomy Parser, Admin Decisions & 3-Tier Fallback Gate
+#    - Strictly preserves all Read-Only verbatim factual fields.
+#    - Uses `public/data/kosha_ref/taxonomy_admin_decisions.json` (seed rules
+#      + case_overrides) without altering parent `eq_grp`/`legal_grp`/Pass 2 SIF.
+# ---------------------------------------------------------------------------
+ACTIVE_TOP14_EQ_GROUPS = (
+    "edge_opening",
+    "roof_skylight",
+    "forklift",
+    "cargo_vehicle",
+    "awp",
+    "hot_work_fire",
+    "formwork_shoring",
+    "ladder",
+    "crane_rigging",
+    "excavation_shoring",
+    "mixer_machine_tool",
+    "confined_space",
+    "electrical",
+    "excavator",
+)
+_ACTIVE_TOP14_SET = frozenset(ACTIVE_TOP14_EQ_GROUPS)
+
+_FINE_BOILERPLATE_RE = re.compile(
+    r"중대[해재]재사례입니다|안전보건활동에\s*참고하시기|추후\s*상세\s*내용\s*보완"
+)
+_FINE_GENERIC_EQ_SET = frozenset({
+    "", "분류 불가", "분류불능", "기타", "해당없음",
+    "기타 구조물", "기타 건설장비", "기타 개구부", "기계설비",
+    "고소 구조물 및 개구부", "건물 설비 및 점검 작업대", "점검 설비 및 작업발판",
+    "하역·운반 설비 및 적재물", "밀폐공간 및 환기설비", "회전 설비 및 구동부",
+    "화학설비 및 저장탱크", "굴착 사면 및 가시설", "기타 자재(내부마감재,시멘트,마대)",
+})
+
+
+def load_admin_decisions(ref_dir=None):
+    """Loads and caches `taxonomy_admin_decisions.json` with safe empty defaults."""
+    global _ADMIN_DECISIONS_CACHE
+    if _ADMIN_DECISIONS_CACHE is not None and ref_dir is None:
+        return _ADMIN_DECISIONS_CACHE
+
+    candidates = []
+    if ref_dir:
+        candidates.append(Path(ref_dir) / "taxonomy_admin_decisions.json")
+    here = Path(__file__).resolve().parent
+    candidates.append(here.parent / "public" / "data" / "kosha_ref" / "taxonomy_admin_decisions.json")
+    candidates.append(Path.cwd() / "public" / "data" / "kosha_ref" / "taxonomy_admin_decisions.json")
+
+    raw_doc = {}
+    loaded_from = ""
+    for p in candidates:
+        if p.exists():
+            try:
+                raw_doc = json.loads(p.read_text(encoding="utf-8"))
+                loaded_from = str(p)
+                break
+            except Exception:
+                raw_doc = {}
+                continue
+
+    pattern_rules = []
+    rules_by_id = {}
+    rules_by_eq = defaultdict(list)
+    for rule in (raw_doc.get("pattern_rules") or []):
+        if not isinstance(rule, dict) or not rule.get("id"):
+            continue
+        pattern_rules.append(rule)
+        rules_by_id[rule["id"]] = rule
+        eq_field = str(rule.get("eq_grp") or "")
+        for eg in re.split(r"[,|]", eq_field):
+            eg_clean = eg.strip()
+            if eg_clean:
+                rules_by_eq[eg_clean].append(rule)
+
+    for eg_key in list(rules_by_eq.keys()):
+        rules_by_eq[eg_key].sort(key=lambda r: -int(r.get("priority") or 0))
+
+    case_overrides = raw_doc.get("case_overrides")
+    if not isinstance(case_overrides, dict):
+        case_overrides = {}
+
+    data = {
+        "loaded": bool(loaded_from),
+        "path": loaded_from,
+        "format": str(raw_doc.get("format") or "kosha-admin-decisions-v1"),
+        "updated_at": str(raw_doc.get("updated_at") or ""),
+        "description": str(raw_doc.get("description") or ""),
+        "pattern_rules": pattern_rules,
+        "case_overrides": case_overrides,
+        "_rules_by_id": rules_by_id,
+        "_rules_by_eq_grp": dict(rules_by_eq),
+    }
+
+    if ref_dir is None:
+        _ADMIN_DECISIONS_CACHE = data
+    return data
+
+
+def _extract_core_and_body_fields(rec):
+    """Returns read-only field slices without mutating the source record."""
+    meta = rec.get("sif_meta") or {}
+    raw_eq = (meta.get("orgtNm") or rec.get("equipment") or "").strip()
+    hf = (rec.get("hazard_factor") or "").strip()
+    hw = (rec.get("high_risk_work") or "").strip()
+    ti = (rec.get("title") or "").strip()
+    ov = (rec.get("overview_raw") or "").strip()
+    hz = (rec.get("hazard_type") or "").strip()
+    sp = (rec.get("sub_process") or "").strip()
+    p2 = (rec.get("p2") or meta.get("sifMclsfNm") or "").strip()
+    p3 = (rec.get("p3") or meta.get("sifSclsfNm") or "").strip()
+    safe_hf = hf if not re.search(r"^[가-힣]{2}\s+[가-힣]{2,4}시$", hf) else ""
+    core_eq_txt = raw_eq
+    core_aux_txt = f"{ti} {safe_hf} {hw} {p2} {p3}".strip()
+    body_txt = ov
+    return {
+        "raw_eq": raw_eq,
+        "hf": safe_hf,
+        "hw": hw,
+        "ti": ti,
+        "ov": ov,
+        "hz": hz,
+        "sp": sp,
+        "core_eq_txt": core_eq_txt,
+        "core_aux_txt": core_aux_txt,
+        "core_txt": f"{core_eq_txt} {core_aux_txt}".strip(),
+        "body_txt": body_txt,
+        "all_txt": f"{core_eq_txt} {core_aux_txt} {body_txt}".strip(),
+    }
+
+
+def _score_fine_buckets(rules, f, eq_weight=0.58, aux_weight=0.38, body_weight=0.30, skip_eq_for_combined=False):
+    """
+    Scores candidate `eq_sub_grp` buckets using separated core vs body weights.
+    Returns list of dicts sorted descending by score: `[{eq_sub_grp, score, core_hit, eq_hit, tokens}]`.
+    """
+    scored = []
+    for sub_grp, eq_pat, aux_pat, body_pat in rules:
+        tokens = []
+        score = 0.0
+        eq_hit = False
+        aux_hit = False
+        body_hit = False
+
+        if eq_pat and f["core_eq_txt"] and not skip_eq_for_combined:
+            m_eq = re.search(eq_pat, f["core_eq_txt"], re.I)
+            if m_eq:
+                eq_hit = True
+                score += eq_weight
+                tokens.append(f"eq:{m_eq.group(0).strip()[:18]}")
+
+        if aux_pat and f["core_aux_txt"]:
+            hits_aux = list(re.finditer(aux_pat, f["core_aux_txt"], re.I))
+            if hits_aux:
+                aux_hit = True
+                score += aux_weight + min(0.14, (len(hits_aux) - 1) * 0.05)
+                tokens.append(f"core:{hits_aux[0].group(0).strip()[:18]}")
+
+        if body_pat and f["body_txt"]:
+            uniq_body = []
+            seen_b = set()
+            for m_b in re.finditer(body_pat, f["body_txt"], re.I):
+                tok = re.sub(r"\s+", "", m_b.group(0).lower())
+                if tok not in seen_b:
+                    seen_b.add(tok)
+                    uniq_body.append(m_b.group(0).strip()[:18])
+            if uniq_body:
+                body_hit = True
+                score += body_weight + min(0.18, (len(uniq_body) - 1) * 0.07)
+                tokens.extend(f"ov:{t}" for t in uniq_body[:3])
+
+        if score > 0:
+            # Synergy boost when core field and body agree
+            if (eq_hit or aux_hit) and body_hit:
+                score += 0.14
+            if eq_hit and aux_hit:
+                score += 0.06
+            # Penalize multi-case noisy overviews slightly
+            scored.append({
+                "eq_sub_grp": sub_grp,
+                "score": round(min(0.99, score), 3),
+                "core_hit": bool(eq_hit or aux_hit),
+                "eq_hit": eq_hit,
+                "tokens": tokens[:5],
+            })
+
+    scored.sort(key=lambda x: (-x["score"], 0 if x["eq_hit"] else 1, 0 if x["core_hit"] else 1))
+    return scored
+
+
+def _extract_forklift_part(txt):
+    vtypes = []
+    if re.search(r"좌식|카운터\s*밸런스|디젤|엔진식|LPG", txt):
+        vtypes.append("좌식")
+    if re.search(r"입승식|리치형|리치\s*스[태텍]커|오더\s*피커", txt):
+        vtypes.append("입승식")
+    if re.search(r"전동|배터리|축전지", txt):
+        vtypes.append("전동")
+    parts = []
+    if re.search(r"포크|팔레트|파렛트|운반구|발판", txt):
+        parts.append("포크·팔레트")
+    elif re.search(r"후진|후방|사각\s*지대|후사경|백미러", txt):
+        parts.append("후방 사각지대")
+    elif re.search(r"마스트|헤드가드|백레스트|타이어|바퀴|차체", txt):
+        parts.append("마스트·차체")
+    if vtypes and parts:
+        return f"{parts[0]}({'·'.join(dict.fromkeys(vtypes))})"
+    if vtypes:
+        return "·".join(dict.fromkeys(vtypes))
+    return parts[0] if parts else ""
+
+
+def _extract_cargo_vehicle_part(txt):
+    vtypes = []
+    if re.search(r"덤프", txt):
+        vtypes.append("덤프")
+    if re.search(r"레미콘|믹서\s*트럭|콘크리트\s*믹서", txt):
+        vtypes.append("레미콘")
+    if re.search(r"카고", txt):
+        vtypes.append("카고")
+    if re.search(r"탱크로리|벌크|유조차", txt):
+        vtypes.append("탱크로리")
+    if re.search(r"윙바디|탑차|컨테이너|트레일러", txt):
+        vtypes.append("윙바디")
+    if not vtypes and re.search(r"압착식?\s*진개차|청소차량|청소차|특장차", txt):
+        vtypes.append("청소·특장차")
+    if not vtypes and re.search(r"버스|승합|승용|택시", txt):
+        vtypes.append("버스·승합")
+
+    parts = []
+    if re.search(r"적재함|게이트|뒷문|안전지주|안전블록|유압|실린더|윙|문짝|방수포|천막", txt):
+        parts.append("적재함·게이트·안전지주")
+    elif re.search(r"후진|후방|사각지대|바퀴|타이어|차체", txt):
+        parts.append("후방 사각지대·차체")
+
+    if vtypes and parts:
+        return f"{'·'.join(dict.fromkeys(vtypes))}({parts[0]})"
+    if vtypes:
+        return "·".join(dict.fromkeys(vtypes))
+    return parts[0] if parts else ""
+
+
+def _extract_crane_part(txt):
+    parts = []
+    if re.search(r"줄걸이|와이어\s*로프|슬링|섬유\s*로프|샤클|훅|해지장치|달기구|인양물|결속|낙하|파단|이탈", txt):
+        parts.append("줄걸이·와이어로프·인양물")
+    if re.search(r"아웃트리거|아우트리거|받침목|지반\s*침하|전도|뒤집", txt):
+        parts.append("아웃트리거")
+    if re.search(r"선회|붐대|붐(?!\s*펌프)|지브|마스트|캣헤드|카운터\s*지브|트로리", txt):
+        parts.append("선회부·붐대")
+    return " / ".join(parts[:2]) if parts else ""
+
+
+def _check_official_master_exact(raw_eq):
+    """Checks exact normalized presence in official KOSHA 730-item machinery master or learned dict."""
+    if not raw_eq or raw_eq in _FINE_GENERIC_EQ_SET:
+        return False
+    ref = load_kosha_ref_master()
+    nk = _norm_ref_key(raw_eq)
+    if not nk:
+        return False
+    if nk in (ref.get("mach_by_norm") or {}):
+        return True
+    if nk in (ref.get("learned_mach_to_eq") or {}):
+        return True
+    return False
+
+
+_FINE_BUCKET_RULES = {
+    "edge_opening": [
+        (
+            "바닥·승강로·피트 개구부",
+            r"바닥\s*개구부|엘리베이터\s*피트|승강기\s*피트|승강로|자재\s*인양구|환기구|그레이팅|피트|개구부(?!.*단부)",
+            r"바닥\s*개구부|엘리베이터\s*피트|승강기\s*피트|승강로|자재\s*인양구|환기구|그레이팅|피트|개구부|DA|샤프트|수직구|트렌치|집수정",
+            r"바닥\s*개구부|개구부\s*(?:덮개|주변|사이|아래|로\s*떨어|으로\s*떨어|추락|방호)|엘리베이터\s*피트|승강기\s*피트|승강로|자재\s*인양구|인양구|환기구|그레이팅|집수정|수직구|샤프트|덕트\s*개구|천장\s*개구|구멍|개구부",
+        ),
+        (
+            "옥상·슬라브 단부",
+            r"슬라브\s*단부|슬래브\s*단부|옥상|발코니|단부|처마|난간|벽체\s*상부",
+            r"슬라브\s*단부|슬래브\s*단부|옥상|발코니|단부|외벽\s*단부|지붕\s*단부|난간|처마",
+            r"슬라브\s*(?:단부|가장자리|끝)|슬래브\s*(?:단부|가장자리|끝)|옥상|발코니|베란다|테라스|난간|단부|가장자리|벽체\s*(?:상부|단부)|옹벽\s*(?:상부|위)|외벽\s*(?:작업|마감)|캐노피",
+        ),
+        (
+            "작업발판·가설통로",
+            r"작업\s*발판|가설\s*계단|가설\s*통로|계단|점검\s*발판|천장\(판넬|석고보드|텍스",
+            r"작업\s*발판|가설\s*계단|가설\s*통로|가설\s*구조물|발판|계단|통로|천장재|석고보드|수장",
+            r"작업\s*발판|발판\s*(?:위|이탈|붕괴|파손|사이|설치|해체)|가설\s*계단|가설\s*통로|통로|계단|데크|점검대|트러스|석고보드|천장\s*(?:상부|위|판넬|마감|텍스|보수)|천막|보\s*위|배관\s*위|덕트\s*상부|판넬\s*(?:위|파손|이탈|밟)",
+        ),
+    ],
+    "hot_work_fire": [
+        (
+            "용접·용단 불티",
+            r"용접|용단|절단|그라인더|가스토치|토치|아크",
+            r"용접|용단|절단|화기|불티|그라인더|산소\s*절단|가스\s*절단|토치",
+            r"용접|용단|산소\s*절단|가스\s*절단|절단\s*(?:작업|중)|그라인더|불티|가스토치|토치|화기\s*작업|아크\s*용접|CO2\s*용접|TIG|해체\s*절단",
+        ),
+        (
+            "탱크·드럼 잔류가스 폭발",
+            r"드럼통|저장\s*탱크|반응기|탱크|용기|가스|수소|LPG|LNG|아세틸렌",
+            r"탱크|드럼|반응기|잔류\s*가스|유증기|가스\s*누출|LPG|LNG|수소|폭발|분진",
+            r"드럼통|저장\s*탱크|탱크\s*(?:내부|상부|절단|폭발|용접)|반응기|잔류\s*가스|유증기|LP\s*가스|LPG|LNG|수소|메탄|아세틸렌|가스\s*(?:누출|폭발|배관|통|실린더)|압력\s*용기|배관\s*(?:퍼지|내부|폭발)|분진\s*폭발|화학\s*설비",
+        ),
+        (
+            "도장·방수 유기용제",
+            r"신너|시너|페인트|유기\s*용제|인화성\s*물질|접착제|점착제|에폭시|우레탄",
+            r"도장|방수|페인트|신너|시너|유기\s*용제|우레탄|에폭시|접착제|세척제|인화성",
+            r"도장|페인트|신너|시너|방수|우레탄|에폭시|유기\s*용제|접착제|점착제|본드|세척제|솔벤트|인화성\s*(?:액체|물질|증기)|휘발유|경유|유류|윤활유|알코올|아세톤|톨루엔|희석제|도료",
+        ),
+        (
+            "보일러·가열로·건조기",
+            r"보일러|가열로|용해로|전기로|건조기|소각로|열교환기|버너|히터|오븐|난로",
+            r"보일러|가열로|용해로|전기로|건조기|소각로|열매체|버너|고온",
+            r"보일러|가열로|용해로|전기로|건조기|소각로|열교환기|열매체|버너|스팀|오븐|히터|난로|화덕|열풍기|건조로|로\s*내부|용광로|열처리|연료통|연소",
+        ),
+    ],
+    "formwork_shoring": [
+        (
+            "동바리·서포트 붕괴/설치",
+            r"동바리|서포트|시스템\s*동바리|잭서포트|멍에|장선",
+            r"동바리|서포트|지지대|붕괴|무너",
+            r"동바리|파이프\s*서포트|시스템\s*동바리|서포트|잭서포트|멍에|장선|지지대|보\s*하부\s*지지|하중|좌굴|붕괴",
+        ),
+        (
+            "거푸집·알폼·갱폼 조립/해체",
+            r"거푸집|알폼|갱폼|유로폼|슬립폼|라이닝|작업발판\s*일체형",
+            r"거푸집|알폼|갱폼|유로폼|슬립폼|폼|거푸집\s*조립|거푸집\s*해체",
+            r"거푸집|알폼|갱폼|유로폼|슬립폼|라이닝\s*거푸집|합판\s*거푸집|폼\s*(?:조립|해체|설치|인양)|타이|핀|웨지핀|벽체\s*거푸집|기둥\s*거푸집|거푸집\s*인양|슬라브\s*거푸집",
+        ),
+        (
+            "철근·콘크리트 타설",
+            r"철근|콘크리트|PC|레미콘|펌프카",
+            r"철근|배근|콘크리트|타설|양생|레미콘|펌프카|PC",
+            r"철근|배근|콘크리트\s*(?:타설|양생|펌프카|배관|면처리|타설기)|타설\s*(?:작업|중)|레미콘|펌프카|슬라브\s*타설|기둥\s*철근|보\s*철근|프리캐스트|PC\s*부재|PC\s*기둥|PC\s*보|데크\s*플레이트\s*타설",
+        ),
+    ],
+    "excavation_shoring": [
+        (
+            "관로·트렌치 굴착",
+            r"관로|맨홀|우수관|오수관|상수도|하수도|배관",
+            r"관로|관부설|맨홀|상수도|하수도|우수관|오수관|트렌치|배관",
+            r"관로|관\s*부설|상수도|하수도|우수관|오수관|배수관|도시가스관|통신관|배관\s*(?:매설|연결|설치|공사|굴착)|맨홀|트렌치|도랑|배수로|되메움|터파기|구덩이|집수정",
+        ),
+        (
+            "흙막이·지보공 설치·해체",
+            r"흙막이|지보공|가시설|토류판|엄지말뚝|H파일|버팀보|띠장|스트럿|어스앵커",
+            r"흙막이|지보공|가시설|토류판|버팀보|띠장|어스앵커|쉬트파일|CIP|SCW",
+            r"흙막이|지보공|가시설|토류판|엄지말뚝|H\s*파일|버팀보|띠장|스트럿|어스앵커|쉬트파일|시트파일|CIP|SCW|강널말뚝|지하연속벽|굴착\s*가시설|앵커|해체\s*중.{0,12}흙막이",
+        ),
+        (
+            "절토사면·옹벽·석축",
+            r"토사|암석|암반|사면|절토|옹벽|석축|비탈면|낙석",
+            r"사면|절토|성토|옹벽|석축|낙석|채석|토사|터널|교량",
+            r"절토|성토|사면|비탈면|법면|옹벽|석축|낙석|암석|암반|채석|토사\s*(?:붕괴|무너|매몰|유실|반출|굴착)|산사태|절벽|굴착면|터널|교량|하천|호안|제방|수문|보강토",
+        ),
+    ],
+    "mixer_machine_tool": [
+        (
+            "산업용 로봇",
+            r"산업용\s*로봇|로봇|팔레타이징|매니퓰레이터|자동화",
+            r"로봇|산업용\s*로봇|자동화\s*설비|팔레타이징",
+            r"산업용\s*로봇|로봇\s*(?:암|팔|작동|내부|점검|티칭|정비|설비)|팔레타이징|매니퓰레이터|용접\s*로봇|이송\s*로봇|AGV|협동\s*로봇|자동화\s*설비",
+        ),
+        (
+            "혼합·배합·교반기",
+            r"혼합기|배합기|교반기|믹서|반죽기|니더|원심기|탈수기|분쇄기",
+            r"혼합기|배합기|교반기|믹서|반죽기|분쇄|원료\s*투입",
+            r"혼합기|배합기|교반기|믹서|반죽기|니더|원심기|압착식?\s*탈수기|교반조|혼합조|배합탱크|스크류|임펠러|원료\s*투입",
+        ),
+        (
+            "목재·둥근톱",
+            r"둥근톱|목재\s*가공|목재|제재|대패|합판",
+            r"둥근톱|목재\s*가공|제재|합판",
+            r"둥근톱|목재\s*가공|제재소|제재|합판|대패|루터|목공|각재|목재\s*절단|원목\s*절단|반발|킥백",
+        ),
+        (
+            "롤러·압연",
+            r"롤러|로울러|압연|연신기|와인더|캘린더|권취기|라미네이터|인쇄기|윤전기|초지기",
+            r"롤러|압연|연신기|와인더|권취|인쇄기",
+            r"롤러|로울러|압연기|압연|캘린더|연신기|와인더|권취|코터|라미네이터|인쇄기|윤전기|제지기|초지기|드럼|실린더\s*롤|말림|물림점",
+        ),
+        (
+            "선반·밀링·CNC",
+            r"선반|밀링|CNC|머시닝|보링|드릴|탭핑|공작\s*기계",
+            r"선반|밀링|CNC|머시닝|보링|드릴|공작\s*기계",
+            r"선반|밀링|CNC|머시닝\s*센터|보링머신|보링|드릴링|드릴|탭핑|공작\s*기계|척|주축|바이트|가공물|방전\s*가공|NC\s*선반",
+        ),
+        (
+            "연삭·절단기",
+            r"연삭기|연마기|그라인더|절단기|커터|밴드쏘|쇠톱|톱기계|레이저|절곡기",
+            r"연삭|연마|절단기|그라인더|절삭|절단",
+            r"연삭기|연마기|연삭\s*숫돌|숫돌|그라인더|절단기|커터기?|밴드쏘|쇠톱|톱기계|전단기|샤링|레이저\s*가공|절삭|절단\s*칼날|커팅",
+        ),
+    ],
+    "confined_space": [
+        (
+            "콘크리트 양생·갈탄",
+            r"갈탄|양생|일산화탄소|열풍기|연탄",
+            r"양생|갈탄|열풍기|일산화탄소|CO\s*중독|숯탄|연탄",
+            r"콘크리트\s*양생|양생\s*(?:작업|장|공간|중)|갈탄|숯탄|번개탄|연탄|열풍기|일산화탄소|CO\s*(?:중독|농도)|난로|보온\s*양생|화덕",
+        ),
+        (
+            "맨홀·정화조·오폐수",
+            r"맨홀|정화조|오폐수|분뇨|하수|오수|폐수|집수정|황화수소",
+            r"맨홀|정화조|오폐수|분뇨|하수|오수|폐수|집수정|황화수소",
+            r"맨홀|정화조|오폐수|분뇨|하수\s*(?:관|처리|구|시설)|오수\s*(?:조|관|처리|탱크)|폐수\s*(?:처리|탱크|조)|집수정|침전조|폭기조|펌프장|황화수소|H2S|메탄|오니|슬러지|준설",
+        ),
+        (
+            "저장탱크·배관·반응조",
+            r"저장\s*탱크|탱크|반응조|배관|사일로|저수조|물탱크|드럼|호퍼|선창|압력용기|잠수|스쿠버",
+            r"저장\s*탱크|탱크|반응조|배관|사일로|저수조|잠수|스쿠버|질식|산소\s*결핍",
+            r"저장\s*탱크|탱크\s*(?:내부|청소|점검|도장|용접|로리)|물\s*탱크|저수조|반응조|사일로|배관\s*(?:내부|플랜지|작업|점검|교체)|덕트\s*내부|선박|선창|밸러스트|호퍼|드럼|보일러\s*내부|아르곤|질소|이산화탄소|탄산가스|산소\s*결핍|화학\s*물질|지하\s*피트|피트\s*내부|잠수|수중|스쿠버",
+        ),
+    ],
+    "electrical": [
+        (
+            "고압선·전주·배전선로 활선",
+            r"전주|전신주|철탑|고압선|특고압|특별고압|송전|배전선로|활선|가공선|인입선|피뢰기|개폐기",
+            r"고압선|전주|전신주|철탑|배전선로|송전|활선|특고압|특별고압|가공선",
+            r"전주|전신주|철탑|송전탑|송전선|고압선|특고압|특별고압|배전선로|가공선|인입선|활선|정전\s*작업|전선\s*(?:교체|연결|접촉)|케이블\s*(?:포설|교체)|22\.?9kV|COS|개폐기|피뢰기|완금|애자|절연\s*스틱",
+        ),
+        (
+            "배전반·분전반·변압기",
+            r"배전반|분전반|변압기|배전실|전기실|제어반|수배전반|차단기|큐비클|MCC|콘덴서|모터",
+            r"배전반|분전반|변압기|배전실|전기실|제어반|수배전반|차단기|충전부",
+            r"배전반|분전반|수배전반|변압기|배전실|전기실|변전실|제어반|판넬|패널|차단기|MCC|부스바|큐비클|콘덴서|수변전|모선|단자대|릴레이|인버터|UPS|배터리|충전부|누전\s*차단기",
+        ),
+        (
+            "전기공구·용접기·임시전원",
+            r"용접기|전기\s*공구|드릴|그라인더|조명|등기구|가로등|형광등|LED|전등|리드선|연장선|콘센트|코드",
+            r"용접기|전기\s*공구|임시\s*전원|가설\s*전기|조명|전등|등기구|배선",
+            r"용접기|아크\s*용접|홀더|전기\s*공구|전동\s*공구|그라인더|핸드\s*드릴|임시\s*전원|가설\s*전기|리드선|연장선|멀티탭|콘센트|플러그|조명|등기구|형광등|LED|전등|가로등|보안등|전구|피복|전선\s*피복|누전|합선|단락|배선\s*(?:작업|교체|연결)",
+        ),
+    ],
+    "excavator": [
+        (
+            "버킷·부속장치 이탈·맞음",
+            r"버킷|바가지|크램쉘|브레이커|퀵커플러|부속장치|집게|크러셔",
+            r"버킷|바가지|브레이커|퀵커플러|부속장치|이탈|낙하",
+            r"버킷|바가지|부속장치|어태치먼트|브레이커|압쇄기|크러셔|집게|퀵커플러|안전핀|링크|치아|이탈|떨어져|낙하|인양|줄걸이|슬링|달아|매달|암대|붐대|맞음|타격",
+        ),
+        (
+            "전도·사면 깔림",
+            r"암석|석축|옹벽|사면",
+            r"전도|뒤집|전복|깔림|추락|사면|붕괴",
+            r"전도|뒤집|전복|넘어져|넘어짐|깔림|굴러|추락|떨어져|사면|비탈|경사|계곡|옹벽|석축|무너|붕괴|토사|구덩이|수로|빠져|하천|침수|수렁|계단으로\s*내려|내리막|오르막|경사로|이동\s*중.{0,12}(?:넘어|뒤집|추락|전도)",
+        ),
+        (
+            "후진·선회 충돌·협착",
+            r"후진|선회|회전|충돌",
+            r"후진|선회|충돌|부딪|협착|끼임|사각지대",
+            r"후진|선회|회전|충돌|부딪|협착|끼임|치여|치임|사각\s*지대|후방|측면|접근|통행|보행|신호수|유도|카운터\s*웨이트|궤도|캐터필러|타이어|바퀴|벽체.{0,10}사이|구조물.{0,10}사이|굴착기.{0,12}사이",
+        ),
+    ],
+}
+
+
+def parse_fine_equipment(rec, eq_grp, admin_decisions=None):
+    """
+    Pure fine equipment parser for Top 14 active `eq_grp`s.
+    Applies admin decision rules (`ADM-ROOF-01`, `ADM-CRANE-01`, `ADM-VEH-01`,
+    `ADM-AWP-01`, `ADM-EDGE-01`) and preserves Read-Only factual fields verbatim.
+    """
+    empty_res = {
+        "eq_sub_grp": "",
+        "eq_part": "",
+        "confidence": 0.0,
+        "margin": 0.0,
+        "candidates": [],
+        "ambiguity_code": "",
+        "admin_decision_id": "",
+        "core_field_hit": False,
+        "official_master_exact": False,
+    }
+    if eq_grp not in _ACTIVE_TOP14_SET:
+        return empty_res
+
+    admin = admin_decisions if admin_decisions is not None else load_admin_decisions()
+    f = _extract_core_and_body_fields(rec)
+    raw_eq = f["raw_eq"]
+    all_txt = f["all_txt"]
+    core_txt = f["core_txt"]
+    ov_txt = f["ov"]
+    hz = f["hz"]
+    official_exact = _check_official_master_exact(raw_eq)
+
+    def _finalize(cands, eq_part="", admin_id="", force_sub="", force_conf=None, force_amb=""):
+        if force_sub:
+            conf = force_conf if force_conf is not None else 0.93
+            top2 = cands[1]["score"] if len(cands) >= 2 else 0.0
+            if not cands:
+                cands = [{"eq_sub_grp": force_sub, "score": conf, "core_hit": True, "eq_hit": True, "tokens": [f"adm:{admin_id}" if admin_id else "rule"]}]
+            margin = round(max(0.0, conf - top2), 3) if (cands and cands[0]["eq_sub_grp"] == force_sub) else 0.25
+            return {
+                "eq_sub_grp": force_sub,
+                "eq_part": eq_part,
+                "confidence": round(min(0.99, conf), 3),
+                "margin": margin,
+                "candidates": cands[:5],
+                "ambiguity_code": force_amb,
+                "admin_decision_id": admin_id,
+                "core_field_hit": bool(cands[0].get("core_hit") if cands else True),
+                "official_master_exact": official_exact,
+            }
+        if not cands:
+            amb = force_amb or ("UNSEEN_TERM_CANDIDATE" if (raw_eq and raw_eq not in _FINE_GENERIC_EQ_SET and not official_exact) else "CAUSE_PARSE_LOW_CONF")
+            return {
+                "eq_sub_grp": "",
+                "eq_part": eq_part,
+                "confidence": 0.0,
+                "margin": 0.0,
+                "candidates": [],
+                "ambiguity_code": amb,
+                "admin_decision_id": "",
+                "core_field_hit": False,
+                "official_master_exact": official_exact,
+            }
+        top1 = cands[0]
+        top2_score = cands[1]["score"] if len(cands) >= 2 else 0.0
+        margin = round(max(0.0, top1["score"] - top2_score), 3)
+        core_hit = bool(top1.get("core_hit"))
+        amb = force_amb
+        if not amb and len(cands) >= 2 and margin < 0.15 and not core_hit and not admin_id:
+            amb = "AMBIGUOUS_MULTI_EQUIP"
+        return {
+            "eq_sub_grp": top1["eq_sub_grp"],
+            "eq_part": eq_part,
+            "confidence": round(top1["score"], 3),
+            "margin": margin,
+            "candidates": cands[:5],
+            "ambiguity_code": amb,
+            "admin_decision_id": admin_id,
+            "core_field_hit": core_hit,
+            "official_master_exact": official_exact,
+        }
+
+    # --- ADM-ROOF-01: roof_skylight direct fall surface priority ---
+    if eq_grp == "roof_skylight":
+        sky_pat = r"채광창|선라이트|썬라이트|채광판|투명\s*(?:판|패널|지붕)|폴리카보네이트|PC\s*채광|FRP\s*채광"
+        solar_pat = r"태양광|솔라|PV\s*패널|태양전지"
+        slate_pat = r"슬레이트|스레트|노후\s*지붕|석면\s*지붕|석면\s*슬레이트"
+        sloped_pat = r"경사\s*지붕|RC\s*지붕|콘크리트\s*지붕|기와|함석|강판|칼라\s*강판|징크|아스팔트\s*슁글|슁글|처마|홈통|박공|아치형\s*지붕"
+        panel_pat = r"판넬|패널|샌드위치|조립식|지붕\s*단부|지붕\s*끝|단부|천막|지붕\s*(?:위|공사|보수|교체|철거|작업)"
+
+        # Combined template label ("지붕 채광판 등(선라이트, 슬레이트)") must inspect overview/core-aux first
+        is_combined_label = bool(re.search(r"선라이트.*슬레이트|슬레이트.*선라이트", raw_eq))
+        part_scan_txt = f"{f['core_aux_txt']} {ov_txt}" if is_combined_label else all_txt
+        part_hits = []
+        if re.search(solar_pat, part_scan_txt, re.I):
+            part_hits.append("태양광")
+        if re.search(r"판넬|패널|샌드위치", part_scan_txt, re.I):
+            part_hits.append("판넬·패널")
+        if re.search(slate_pat, part_scan_txt, re.I):
+            part_hits.append("슬레이트")
+        if re.search(r"처마|홈통|단부", part_scan_txt, re.I):
+            part_hits.append("처마·지붕단부")
+        eq_part = "·".join(dict.fromkeys(part_hits[:2]))
+
+        roof_rules = [
+            ("채광창(밟음·교체)", sky_pat, sky_pat, sky_pat),
+            ("태양광 지붕", solar_pat, solar_pat, solar_pat),
+            ("슬레이트·노후지붕", slate_pat, slate_pat, slate_pat),
+            ("경사지붕·RC지붕", sloped_pat, sloped_pat, sloped_pat),
+            ("판넬·지붕단부", panel_pat, panel_pat, panel_pat),
+        ]
+        cands = _score_fine_buckets(
+            roof_rules, f, eq_weight=0.60, aux_weight=0.40, body_weight=0.35,
+            skip_eq_for_combined=is_combined_label,
+        )
+        # Strict ADM-ROOF-01 precedence: skylight > solar > slate > sloped/RC > panel/edge
+        sky_ov_or_core = bool(re.search(sky_pat, f"{f['core_aux_txt']} {ov_txt}", re.I))
+        sky_direct_eq = bool(re.search(sky_pat, raw_eq, re.I)) and not is_combined_label
+        if sky_ov_or_core or sky_direct_eq:
+            # Ensure secondary roof material recorded in eq_part without overriding skylight
+            if "채광창" not in eq_part:
+                eq_part = f"채광창/{eq_part}" if eq_part else "채광창"
+            return _finalize(
+                cands, eq_part=eq_part, admin_id="ADM-ROOF-01",
+                force_sub="채광창(밟음·교체)", force_conf=0.95,
+            )
+        # Combined template label with explicit slate/solar/panel in body or aux
+        if is_combined_label:
+            if re.search(solar_pat, f"{f['core_aux_txt']} {ov_txt}", re.I):
+                return _finalize(cands, eq_part=eq_part, admin_id="ADM-ROOF-01", force_sub="태양광 지붕", force_conf=0.92)
+            if re.search(slate_pat, f"{f['core_aux_txt']} {ov_txt}", re.I):
+                return _finalize(cands, eq_part=eq_part, admin_id="ADM-ROOF-01", force_sub="슬레이트·노후지붕", force_conf=0.92)
+            if re.search(sloped_pat, f"{f['core_aux_txt']} {ov_txt}", re.I):
+                return _finalize(cands, eq_part=eq_part, admin_id="ADM-ROOF-01", force_sub="경사지붕·RC지붕", force_conf=0.88)
+            if re.search(r"판넬|패널|샌드위치|지붕\s*단부", f"{f['core_aux_txt']} {ov_txt}", re.I):
+                return _finalize(cands, eq_part=eq_part, admin_id="ADM-ROOF-01", force_sub="판넬·지붕단부", force_conf=0.88)
+            # Genuinely unspecified between skylight and slate in combined template label
+            return _finalize(
+                [
+                    {"eq_sub_grp": "채광창(밟음·교체)", "score": 0.68, "core_hit": False, "eq_hit": False, "tokens": ["eq:combined_label"]},
+                    {"eq_sub_grp": "슬레이트·노후지붕", "score": 0.65, "core_hit": False, "eq_hit": False, "tokens": ["eq:combined_label"]},
+                ],
+                eq_part=eq_part, force_amb="AMBIGUOUS_MULTI_EQUIP",
+            )
+        if re.search(solar_pat, f"{core_txt} {ov_txt}", re.I):
+            return _finalize(cands, eq_part=eq_part, admin_id="ADM-ROOF-01", force_sub="태양광 지붕", force_conf=0.93)
+        if re.search(slate_pat, f"{core_txt} {ov_txt}", re.I):
+            return _finalize(cands, eq_part=eq_part, admin_id="ADM-ROOF-01", force_sub="슬레이트·노후지붕", force_conf=0.93)
+        if cands and cands[0]["score"] >= 0.80:
+            return _finalize(cands, eq_part=eq_part, admin_id="ADM-ROOF-01")
+        if cands and cands[0]["core_hit"]:
+            return _finalize(cands, eq_part=eq_part, admin_id="ADM-ROOF-01", force_sub=cands[0]["eq_sub_grp"], force_conf=max(0.86, cands[0]["score"]))
+        if cands and len(cands) == 1 and cands[0]["score"] >= 0.35:
+            return _finalize(cands, eq_part=eq_part, admin_id="ADM-ROOF-01", force_sub=cands[0]["eq_sub_grp"], force_conf=0.83)
+        return _finalize(cands, eq_part=eq_part)
+
+    # --- ADM-CRANE-01: crane_rigging body primary + concurrent eq_part ---
+    if eq_grp == "crane_rigging":
+        tower_pat = r"타워\s*크레인|타워크레인|T/?C|텔레스코픽\s*케이지|캣헤드|카운터\s*지브|메인\s*지브"
+        mobile_pat = r"이동식\s*크레인|카고\s*크레인|하이드로\s*크레인|크롤러\s*크레인|집게차|트럭\s*크레인|차량\s*탑재형\s*크레인|유압\s*크레인|기중기|스카이\s*크레인|맹꽁이"
+        eq_part = _extract_crane_part(all_txt)
+        crane_rules = [
+            ("타워크레인", tower_pat, tower_pat, tower_pat),
+            ("이동식·카고크레인", mobile_pat, mobile_pat, mobile_pat + r"|아웃트리거|아우트리거|화물차.{0,10}크레인|탑승설비.{0,10}크레인"),
+        ]
+        cands = _score_fine_buckets(crane_rules, f, eq_weight=0.68, aux_weight=0.48, body_weight=0.42)
+        if not cands:
+            # Generic '크레인'/'줄걸이 기구'/'와이어로프' without body distinction -> honest ambiguity
+            return _finalize(
+                [
+                    {"eq_sub_grp": "이동식·카고크레인", "score": 0.62, "core_hit": False, "eq_hit": False, "tokens": ["generic_crane"]},
+                    {"eq_sub_grp": "타워크레인", "score": 0.58, "core_hit": False, "eq_hit": False, "tokens": ["generic_crane"]},
+                ],
+                eq_part=eq_part,
+                force_amb="AMBIGUOUS_MULTI_EQUIP",
+            )
+        if len(cands) == 1:
+            return _finalize(
+                cands, eq_part=eq_part, admin_id="ADM-CRANE-01",
+                force_sub=cands[0]["eq_sub_grp"], force_conf=max(0.88, cands[0]["score"]),
+            )
+        if cands[0]["score"] - cands[1]["score"] >= 0.15 or cands[0]["eq_hit"]:
+            return _finalize(
+                cands, eq_part=eq_part, admin_id="ADM-CRANE-01",
+                force_sub=cands[0]["eq_sub_grp"], force_conf=max(0.88, cands[0]["score"]),
+            )
+        return _finalize(cands, eq_part=eq_part, force_amb="AMBIGUOUS_MULTI_EQUIP")
+
+    # --- ADM-VEH-01: forklift Main=situation, Sub=eq_part (body/part) ---
+    if eq_grp == "forklift":
+        eq_part = _extract_forklift_part(all_txt)
+        is_elevated_fork = bool(re.search(
+            r"포크.{0,18}(?:올라|탑승|서서|작업|고소|디디|밟)|(?:팔레트|파렛트|적재함|바스켓|발판).{0,18}(?:올라|탑승|태우|타고|올려).{0,22}(?:추락|떨어)|고소\s*작업.{0,16}지게차|지게차.{0,22}(?:올려|들어\s*올).{0,20}(?:떨어|추락)|포크\s*위|운반구.{0,12}지게차",
+            all_txt,
+        )) or (hz == "떨어짐" and bool(re.search(r"포크|팔레트|파렛트|높이|올라|탑승|상부|바스켓|발판", all_txt)) and not re.search(r"지게차가.{0,10}(?:떨어|추락|빠짐|수로)", all_txt))
+        is_load_drop = bool(re.search(
+            r"(?:적재물|중량물|화물|톤백|자재|코일|철판|철근|박스|파이프|파렛트|팔레트|석재|목재|합판|유리).{0,22}(?:떨어|낙하|쏟아|무너|붕괴|쓰러|넘어|맞음|깔림|굴러|쏠림|전도)|하역\s*(?:중|하던).{0,22}(?:떨어|쏟아|무너|깔림|맞음|전도|넘어)|지게차.{0,20}(?:적재|하역|인양).{0,20}(?:쏟아|무너|떨어|낙하)",
+            all_txt,
+        )) or (hz in ("물체에 맞음", "붕괴·무너짐") and not is_elevated_fork)
+        is_collision_rollover = bool(re.search(
+            r"후진|주행|이동\s*중|운행|운전\s*중|전도|뒤집|전복|부딪|충돌|치여|치임|끼임|협착|경사|수로|급회전|브레이크|밀려|넘어져.{0,8}깔|마스트.{0,12}끼|포크.{0,10}(?:끼|충돌|찔)|바퀴.{0,10}(?:깔|끼)",
+            all_txt,
+        )) or (hz in ("부딪힘", "끼임") and not is_elevated_fork)
+
+        cands = []
+        if is_elevated_fork:
+            cands.append({"eq_sub_grp": "포크 위 고소작업 추락", "score": 0.94, "core_hit": True, "eq_hit": "포크" in core_txt, "tokens": ["sit:fork_elevated"]})
+        if is_load_drop:
+            sc = 0.91 if hz in ("물체에 맞음", "붕괴·무너짐") else (0.87 if "적재" in all_txt or "톤백" in all_txt or "자재" in all_txt else 0.82)
+            cands.append({"eq_sub_grp": "적재물 낙하", "score": sc, "core_hit": hz in ("물체에 맞음", "붕괴·무너짐"), "eq_hit": False, "tokens": ["sit:load_drop"]})
+        if is_collision_rollover:
+            sc = 0.91 if hz in ("부딪힘", "끼임") else (0.89 if re.search(r"후진|주행|전복|뒤집|치여|충돌|밀려", all_txt) else 0.84)
+            cands.append({"eq_sub_grp": "후진·주행 충돌·전도", "score": sc, "core_hit": hz in ("부딪힘", "끼임"), "eq_hit": False, "tokens": ["sit:drive_rollover"]})
+        if not cands:
+            if hz == "깔림·뒤집힘":
+                cands.append({"eq_sub_grp": "후진·주행 충돌·전도", "score": 0.83, "core_hit": False, "eq_hit": False, "tokens": ["hz:crush_rollover"]})
+            elif hz == "떨어짐":
+                cands.append({"eq_sub_grp": "포크 위 고소작업 추락", "score": 0.81, "core_hit": False, "eq_hit": False, "tokens": ["hz:fall"]})
+            else:
+                return _finalize([], eq_part=eq_part)
+        cands.sort(key=lambda x: -x["score"])
+        # Only override tie when explicit elevated fork vs generic drop/collision
+        if is_elevated_fork:
+            return _finalize(cands, eq_part=eq_part, admin_id="ADM-VEH-01", force_sub="포크 위 고소작업 추락", force_conf=0.94)
+        # Keep genuine load_drop vs rollover tie honest when overview mixes both without strong hz signal
+        if len(cands) >= 2 and (cands[0]["score"] - cands[1]["score"] < 0.04) and not cands[0]["core_hit"]:
+            return _finalize(cands, eq_part=eq_part, force_amb="AMBIGUOUS_MULTI_EQUIP")
+        return _finalize(cands, eq_part=eq_part, admin_id="ADM-VEH-01", force_sub=cands[0]["eq_sub_grp"], force_conf=max(0.84, cands[0]["score"]))
+
+    # --- ADM-VEH-01: cargo_vehicle Main=situation, Sub=eq_part (vehicle type) ---
+    if eq_grp == "cargo_vehicle":
+        eq_part = _extract_cargo_vehicle_part(all_txt)
+        is_pinch_gate = bool(re.search(
+            r"윙바디|게이트|뒷문|문짝|안전\s*지주|안전\s*블록|유압\s*(?:실린더|호스|장치|하강)|적재함.{0,16}(?:하강|내려|닫히|사이|끼|협착)|덤프.{0,18}(?:적재함|하강|정비|수리|끼|협착)|압착식?\s*진개차.{0,18}(?:덮개|끼|압착|하강)",
+            all_txt,
+        )) or (hz == "끼임" and bool(re.search(r"덤프|윙바디|게이트|적재함|진개차|트럭|차량", all_txt)))
+        is_bed_fall = bool(re.search(
+            r"적재함.{0,22}(?:위|올라|상차|하차|결박|천막|방수포|덮개|떨어|추락|내려오|작업)|(?:상차|하차|상하차).{0,22}(?:떨어|추락|발을\s*헛|미끄러)|천막|방수포|로프\s*결박|덮개\s*개폐|결박\s*작업.{0,16}(?:떨어|추락)",
+            all_txt,
+        )) or (hz == "떨어짐" and not re.search(r"차량이.{0,12}(?:절벽|계곡|추락|떨어|빠짐)", all_txt))
+        is_backing_hit = bool(re.search(
+            r"후진|주행|운행|운전\s*중|통행|보행|신호수|부딪|충돌|치여|치임|밀려|브레이크|경사|전도|전복|뒤집|깔림|주차|정차|고임목",
+            all_txt,
+        )) or hz in ("부딪힘", "깔림·뒤집힘")
+
+        cands = []
+        if is_pinch_gate:
+            cands.append({"eq_sub_grp": "덤프·윙바디·게이트 끼임", "score": 0.93 if hz == "끼임" else 0.87, "core_hit": hz == "끼임" or bool(re.search(r"윙바디|게이트|뒷문|안전지주", all_txt)), "eq_hit": False, "tokens": ["sit:gate_pinch"]})
+        if is_bed_fall:
+            cands.append({"eq_sub_grp": "적재함 상하차 추락", "score": 0.93 if hz == "떨어짐" else 0.86, "core_hit": hz == "떨어짐", "eq_hit": False, "tokens": ["sit:bed_fall"]})
+        if is_backing_hit:
+            sc = 0.91 if hz == "부딪힘" else (0.88 if re.search(r"후진|보행|치여|밀려|전복|뒤집", all_txt) else 0.83)
+            cands.append({"eq_sub_grp": "후진·통행 충돌", "score": sc, "core_hit": hz == "부딪힘", "eq_hit": False, "tokens": ["sit:backing_hit"]})
+        if not cands:
+            if hz in ("물체에 맞음", "붕괴·무너짐") and re.search(r"적재함|상차|하차|화물|결박", all_txt):
+                cands.append({"eq_sub_grp": "적재함 상하차 추락", "score": 0.80, "core_hit": False, "eq_hit": False, "tokens": ["sit:loading"]})
+            else:
+                return _finalize([], eq_part=eq_part)
+        cands.sort(key=lambda x: -x["score"])
+        if len(cands) >= 2 and (cands[0]["score"] - cands[1]["score"] < 0.04) and not cands[0]["core_hit"]:
+            return _finalize(cands, eq_part=eq_part, force_amb="AMBIGUOUS_MULTI_EQUIP")
+        return _finalize(cands, eq_part=eq_part, admin_id="ADM-VEH-01", force_sub=cands[0]["eq_sub_grp"], force_conf=max(0.84, cands[0]["score"]))
+
+    # --- ADM-AWP-01: awp vehicle-mounted (sky) vs scissor (vertical/indoor) ---
+    if eq_grp == "awp":
+        scissor_pat = r"시저형?|씨저형?|수직\s*형?|가위형|렌탈|과상승\s*방지|과상승|테이블\s*리프트|상부\s*구조물.{0,12}(?:끼|협착)|천장.{0,12}(?:끼|협착)|배관.{0,12}(?:끼|협착)|덕트.{0,12}(?:끼|협착)|H빔.{0,12}(?:끼|협착)|트러스.{0,12}(?:끼|협착)"
+        truck_pat = r"차량\s*탑재형?|차량형|스카이차?|굴절식?|붐대|아웃트리거|아우트리거|사다리차|이삿짐|외벽\s*(?:도색|도장|작업|마감|보수|유리)|간판|가로수|전지|전주|전신주|특고압"
+        awp_rules = [
+            ("시저형(수직/실내)", scissor_pat, scissor_pat, scissor_pat + r"|실내|물류창고|공장\s*내|조명\s*교체|전기\s*배관"),
+            ("차량탑재형(스카이차)", truck_pat, truck_pat, truck_pat + r"|지붕\s*구간|지붕\s*철골|창문을\s*통해"),
+        ]
+        cands = _score_fine_buckets(awp_rules, f, eq_weight=0.66, aux_weight=0.45, body_weight=0.38)
+        if cands:
+            top = cands[0]
+            eq_part = (
+                "과상승방지장치·가위형리프트"
+                if top["eq_sub_grp"] == "시저형(수직/실내)"
+                else "아웃트리거·붐대·작업대난간"
+            )
+            # Clear pinch against overhead structure on AWP strongly aligns with scissor mechanism
+            if len(cands) == 1 or (top["score"] - cands[1]["score"] >= 0.15) or top["eq_hit"]:
+                return _finalize(
+                    cands, eq_part=eq_part, admin_id="ADM-AWP-01",
+                    force_sub=top["eq_sub_grp"], force_conf=max(0.87, top["score"]),
+                )
+            return _finalize(cands, eq_part=eq_part, force_amb="AMBIGUOUS_MULTI_EQUIP")
+        # Secondary high-precision clue: pure pinch/crushing against overhead beam vs boom/outrigger
+        if hz == "끼임" and re.search(r"끼임|협착|상승|리모콘|조작|난간|보|철골|천장|가드레일", ov_txt):
+            return _finalize(
+                [{"eq_sub_grp": "시저형(수직/실내)", "score": 0.82, "core_hit": False, "eq_hit": False, "tokens": ["hz:pinch_overrise"]}],
+                eq_part="과상승방지장치·가위형리프트", admin_id="ADM-AWP-01",
+                force_sub="시저형(수직/실내)", force_conf=0.82,
+            )
+        # Otherwise generic '고소작업대'/'고소작업대(차)' with no subtype clue -> honest ambiguity
+        return _finalize(
+            [
+                {"eq_sub_grp": "차량탑재형(스카이차)", "score": 0.60, "core_hit": False, "eq_hit": False, "tokens": ["generic_awp"]},
+                {"eq_sub_grp": "시저형(수직/실내)", "score": 0.56, "core_hit": False, "eq_hit": False, "tokens": ["generic_awp"]},
+            ],
+            eq_part="", force_amb="AMBIGUOUS_MULTI_EQUIP",
+        )
+
+    # --- ADM-EDGE-01: edge_opening 3-way split ---
+    if eq_grp == "edge_opening":
+        cands = _score_fine_buckets(_FINE_BUCKET_RULES["edge_opening"], f, eq_weight=0.64, aux_weight=0.42, body_weight=0.35)
+        if not cands:
+            return _finalize([], eq_part="")
+        top = cands[0]
+        eq_part = (
+            "개구부 덮개·방호난간(제43조)"
+            if top["eq_sub_grp"] == "바닥·승강로·피트 개구부"
+            else ("슬라브·옥상 단부 난간" if top["eq_sub_grp"] == "옥상·슬라브 단부" else "발판·가설통로·안전난간")
+        )
+        if top["eq_hit"] or len(cands) == 1 or (top["score"] - cands[1]["score"] >= 0.15):
+            # Core opening/edge hit is ADM-EDGE-01 authoritative
+            conf = max(0.86, top["score"]) if (top["eq_hit"] or top["core_hit"] or len(cands) == 1) else top["score"]
+            return _finalize(cands, eq_part=eq_part, admin_id="ADM-EDGE-01", force_sub=top["eq_sub_grp"], force_conf=conf)
+        return _finalize(cands, eq_part=eq_part, force_amb="AMBIGUOUS_MULTI_EQUIP")
+
+    # --- ladder: A-frame vs straight/leaning ---
+    if eq_grp == "ladder":
+        a_pat = r"A형|a형|조경용|발붙임|접이식|말\s*사다리|우마"
+        l_pat = r"일자형|일자|기댐|고정식|수직\s*사다리|연결\s*사다리"
+        a_ctx = r"천장|조명|전등|형광등|LED|전선|배선|전지|전정|가지치기|벌목|수목|벽면|도장|마감|석고보드|간판|설치|교체|점검|청소|보수|덕트|배관|에어컨|실외기|선반|창문"
+        l_ctx = r"올라가던|내려오던|오르던|내려가던|타고\s*(?:올라|내려)|이동\s*중|승강|옥상.{0,20}(?:사다리|올라|내려)|지붕.{0,20}(?:사다리|올라|내려)|맨홀.{0,15}사다리|탱크.{0,15}사다리|기대어|기대고|고정\s*사다리|수직\s*사다리|비계.{0,15}사다리|발판.{0,15}사다리"
+        ladder_rules = [
+            ("A형·발붙임 사다리 작업", a_pat, a_pat + "|" + a_ctx, a_pat + "|" + a_ctx),
+            ("일자형·기댐 사다리 이동·작업", l_pat, l_pat + "|" + l_ctx, l_pat + "|" + l_ctx),
+        ]
+        cands = _score_fine_buckets(ladder_rules, f, eq_weight=0.68, aux_weight=0.40, body_weight=0.34)
+        # Explicit A형 or 일자형/고정식 in raw_eq is authoritative
+        if re.search(a_pat, raw_eq, re.I):
+            return _finalize(cands, eq_part="A형 프레임·발판", force_sub="A형·발붙임 사다리 작업", force_conf=0.94)
+        if re.search(l_pat, raw_eq, re.I):
+            return _finalize(cands, eq_part="지주·고정/미끄럼방지장치", force_sub="일자형·기댐 사다리 이동·작업", force_conf=0.94)
+        if not cands:
+            return _finalize([], eq_part="")
+        top = cands[0]
+        eq_part = "A형 프레임·발판" if top["eq_sub_grp"] == "A형·발붙임 사다리 작업" else "지주·미끄럼방지장치"
+        if len(cands) == 1 or (top["score"] - cands[1]["score"] >= 0.12):
+            return _finalize(cands, eq_part=eq_part, force_sub=top["eq_sub_grp"], force_conf=max(0.84, top["score"]))
+        return _finalize(cands, eq_part=eq_part, force_amb="AMBIGUOUS_MULTI_EQUIP")
+
+    # --- Generic table-driven Top 14 groups ---
+    rules = _FINE_BUCKET_RULES.get(eq_grp)
+    if not rules:
+        return empty_res
+
+    cands = _score_fine_buckets(rules, f, eq_weight=0.62, aux_weight=0.42, body_weight=0.34)
+    if not cands:
+        # Secondary safe default for excavator crush/rollover/fall
+        if eq_grp == "excavator" and hz in ("깔림·뒤집힘", "떨어짐", "붕괴·무너짐"):
+            return _finalize(
+                [{"eq_sub_grp": "전도·사면 깔림", "score": 0.82, "core_hit": False, "eq_hit": False, "tokens": [f"hz:{hz}"]}],
+                eq_part="붐·암·궤도(차체)", force_sub="전도·사면 깔림", force_conf=0.82,
+            )
+        if eq_grp == "excavator" and hz in ("부딪힘", "끼임"):
+            return _finalize(
+                [{"eq_sub_grp": "후진·선회 충돌·협착", "score": 0.82, "core_hit": False, "eq_hit": False, "tokens": [f"hz:{hz}"]}],
+                eq_part="후방 사각지대·선회부", force_sub="후진·선회 충돌·협착", force_conf=0.82,
+            )
+        if eq_grp == "excavator" and hz == "물체에 맞음":
+            return _finalize(
+                [{"eq_sub_grp": "버킷·부속장치 이탈·맞음", "score": 0.82, "core_hit": False, "eq_hit": False, "tokens": [f"hz:{hz}"]}],
+                eq_part="버킷·퀵커플러", force_sub="버킷·부속장치 이탈·맞음", force_conf=0.82,
+            )
+        return _finalize([], eq_part="")
+
+    top = cands[0]
+    eq_part = ""
+    if eq_grp == "excavator":
+        eq_part = (
+            "버킷·퀵커플러" if top["eq_sub_grp"] == "버킷·부속장치 이탈·맞음"
+            else ("후방 사각지대·선회부" if top["eq_sub_grp"] == "후진·선회 충돌·협착" else "궤도·사면 지지부")
+        )
+    elif eq_grp == "formwork_shoring":
+        eq_part = (
+            "동바리·서포트·멍에" if top["eq_sub_grp"] == "동바리·서포트 붕괴/설치"
+            else ("거푸집·핀·타이" if top["eq_sub_grp"] == "거푸집·알폼·갱폼 조립/해체" else "철근·타설배관")
+        )
+    elif eq_grp == "electrical":
+        eq_part = (
+            "전주·고압선로" if top["eq_sub_grp"] == "고압선·전주·배전선로 활선"
+            else ("배전반·차단기·충전부" if top["eq_sub_grp"] == "배전반·분전반·변압기" else "절연피복·누전차단기")
+        )
+    elif eq_grp == "confined_space":
+        eq_part = (
+            "갈탄·열풍기·밀폐양생공간" if top["eq_sub_grp"] == "콘크리트 양생·갈탄"
+            else ("맨홀·정화조·오폐수" if top["eq_sub_grp"] == "맨홀·정화조·오폐수" else "탱크·배관·반응조")
+        )
+    elif eq_grp == "hot_work_fire":
+        eq_part = (
+            "용접기·불티비산부" if top["eq_sub_grp"] == "용접·용단 불티"
+            else ("탱크·드럼·가스용기" if top["eq_sub_grp"] == "탱크·드럼 잔류가스 폭발"
+                  else ("유기용제·도료·환기설비" if top["eq_sub_grp"] == "도장·방수 유기용제" else "버너·열교환·가열부"))
+        )
+    elif eq_grp == "excavation_shoring":
+        eq_part = (
+            "관로·트렌치 벽면" if top["eq_sub_grp"] == "관로·트렌치 굴착"
+            else ("버팀보·띠장·토류판" if top["eq_sub_grp"] == "흙막이·지보공 설치·해체" else "사면·옹벽·석축")
+        )
+
+    margin = round(max(0.0, top["score"] - (cands[1]["score"] if len(cands) >= 2 else 0.0)), 3)
+    if top["eq_hit"] or top["core_hit"] or (len(cands) == 1 and top["score"] >= 0.34) or (margin >= 0.15 and top["score"] >= 0.34):
+        boosted_conf = max(top["score"], 0.89 if top["eq_hit"] else (0.85 if top["core_hit"] else 0.82))
+        return _finalize(cands, eq_part=eq_part, force_sub=top["eq_sub_grp"], force_conf=boosted_conf)
+
+    return _finalize(cands, eq_part=eq_part, force_amb="AMBIGUOUS_MULTI_EQUIP")
+
+
+_TASK_ACTION_RULES = [
+    ("해체·철거", r"해체|철거|뜯어|제거(?!.*이물질)|파쇄|발파|철거\s*공사"),
+    ("설치·조립", r"설치|조립|시공|부설|배근|포설|타설|거치|장착|연결|배선|결속|부착|덧씌|교체|재설치"),
+    ("청소·이물질제거", r"청소|세척|세정|이물질|끼임\s*제거|준설|스케일|물청소|분진\s*제거|오니|정리"),
+    ("점검·보수", r"점검|보수|수리|정비|확인|측정|시험|조정|도색|도장|방수|코킹|티칭|교정|유지\s*보수|누전\s*확인"),
+    ("상하차·적재·운반", r"상차|하차|상하차|적재|하역|운반|인양|양중|옮기|내리던|올리던|투입|반출|출하|납품|결박|고정"),
+    ("가공·절단·용접", r"용접|용단|절단|가공|연삭|연마|성형|재단|천공|굴착|터파기|혼합|배합|교반|전지|전정|벌목|조리"),
+    ("이동·통행·운행", r"이동|통행|보행|운행|운전|주행|후진|내려오|올라가|승강|출입|건너|접근|하강|상승|출퇴근"),
+]
+
+
+def _shorten_sub_process_detail(base_sp, eq_sub_grp, task_action):
+    """Builds concise standardized `sub_process_detail` strictly <= 28 chars."""
+    def _clean(s):
+        s = re.sub(r"\([^)]*\)", "", str(s or "")).strip()
+        s = re.sub(r"\s+", " ", s)
+        return s
+
+    sg = _clean(eq_sub_grp)
+    ta = _clean(task_action)
+    bp = _clean(base_sp)
+
+    candidates = []
+    if sg and ta:
+        candidates.append(f"{sg} {ta}")
+    if bp and ta:
+        # Remove duplicate tail action words
+        bp_short = re.sub(r"(?:작업|시공|설치|해체|보수|점검|조립|운행)$", "", bp).strip()
+        if bp_short:
+            candidates.append(f"{bp_short}·{ta}")
+    if sg:
+        candidates.append(sg)
+    if bp:
+        candidates.append(bp)
+
+    for c in candidates:
+        c = re.sub(r"[·\s]+", " ", c).strip() if len(c) > 28 else c.strip()
+        if 0 < len(c) <= 28:
+            return c
+    if candidates:
+        return candidates[0][:28].rstrip("· ")
+    return ""
+
+
+def parse_fine_process(rec, eq_grp, eq_sub_grp):
+    """
+    Pure fine process parser extracting standardized `task_action` (7 canonical actions)
+    and concise `sub_process_detail` (<= 28 chars).
+    """
+    f = _extract_core_and_body_fields(rec)
+    head_txt = f"{f['core_aux_txt']} {f['sp']}".strip()
+    body_txt = f["body_txt"]
+
+    scored = []
+    for action, pat in _TASK_ACTION_RULES:
+        score = 0.0
+        tokens = []
+        m_h = re.search(pat, head_txt)
+        if m_h:
+            score += 0.50
+            tokens.append(f"core:{m_h.group(0)[:14]}")
+        m_b = re.search(pat, body_txt)
+        if m_b:
+            score += 0.42
+            tokens.append(f"ov:{m_b.group(0)[:14]}")
+        if score > 0:
+            scored.append({"task_action": action, "score": round(min(0.98, score), 3), "tokens": tokens})
+
+    scored.sort(key=lambda x: -x["score"])
+    if not scored:
+        return {
+            "sub_process_detail": _shorten_sub_process_detail(f["sp"], eq_sub_grp, ""),
+            "task_action": "",
+            "confidence": 0.0,
+            "margin": 0.0,
+            "candidates": [],
+            "ambiguity_code": "AMBIGUOUS_MULTI_PROCESS",
+        }
+
+    top1 = scored[0]
+    top2 = scored[1]["score"] if len(scored) >= 2 else 0.0
+    margin = round(max(0.0, top1["score"] - top2), 3)
+    amb = "AMBIGUOUS_MULTI_PROCESS" if (len(scored) >= 2 and margin < 0.08 and top1["score"] < 0.90) else ""
+    detail = _shorten_sub_process_detail(f["sp"], eq_sub_grp, top1["task_action"])
+    return {
+        "sub_process_detail": detail,
+        "task_action": top1["task_action"],
+        "confidence": round(max(top1["score"], 0.80 if len(scored) == 1 else top1["score"]), 3),
+        "margin": margin,
+        "candidates": scored[:4],
+        "ambiguity_code": amb,
+    }
+
+
+def parse_cause_mechanism(rec, eq_grp, rf_cat, eq_sub_grp, eq_part):
+    """
+    Parses direct root-cause mechanism grounded in Occupational Safety and Health Rules
+    (제13/42/43/45/87~93/140~163/171~186/198~206/232~241/319~345/618~619조의2)
+    and 「위험기계·기구 안전인증 고시」.
+    """
+    f = _extract_core_and_body_fields(rec)
+    txt = f["all_txt"]
+    hz = f["hz"]
+
+    # High-precision direct cause rules: (label, regex, applicable eq_grps or None)
+    rules = [
+        ("개구부 덮개·방호난간 미설치·임의해체(제43조)", r"개구부.{0,20}(?:덮개|난간|미설치|열|옮기|파손|없|떨어)|엘리베이터\s*피트|승강기\s*피트|승강로.{0,15}추락|바닥\s*개구부", ("edge_opening",)),
+        ("채광창·슬레이트 파손 및 안전발판·덮개 미설치(제45조)", r"채광창|선라이트|썬라이트|슬레이트.{0,18}(?:밟|파손|깨|붕괴|뚫|떨어)", ("roof_skylight",)),
+        ("지붕 단부 안전난간·추락방호망·안전대 미착용(제45·42조)", r"지붕|태양광|판넬|처마|홈통", ("roof_skylight",)),
+        ("과상승방지장치 미설치·오작동 협착(안전인증고시·제186조)", r"과상승|시저형?|씨저형?|수직형?|가위형|렌탈|상부\s*구조물.{0,12}(?:끼|협착)", ("awp",)),
+        ("아웃트리거·지반침하 전도 또는 난간해체·안전대 미체결(제186조)", r"아웃트리거|아우트리거|스카이|차량\s*탑재|붐대|난간|안전대|고소작업대", ("awp",)),
+        ("포크·팔레트 위 용도외 고소작업 추락(제171·172조)", r"포크|팔레트|파렛트|운반구|고소\s*작업", ("forklift",)),
+        ("적재화물 과적·결속불량 낙하·붕괴(제173조)", r"적재물|중량물|화물|톤백|코일|자재.{0,16}(?:떨어|쏟아|무너|낙하|붕괴)", ("forklift", "cargo_vehicle")),
+        ("적재함 상하차·덮개작업 추락 및 안전대 미체결(제42·173조)", r"적재함|상차|하차|상하차|천막|방수포|결박", ("cargo_vehicle",)),
+        ("유압 안전지주 미설치·게이트/윙바디 하강 끼임(제176조)", r"윙바디|게이트|뒷문|안전\s*지주|안전\s*블록|유압|하강.{0,12}(?:끼|압착|협착)", ("cargo_vehicle", "vehicle_hydraulic_repair")),
+        ("후진·주행 사각지대 충돌·유도자 미배치(제172·179조)", r"후진|주행|사각\s*지대|유도자|신호수|부딪|충돌|치여|치임|밀려", ("forklift", "cargo_vehicle", "excavator", "construction_machinery")),
+        ("지게차 급회전·경사로 전도(제171조)", r"전도|뒤집|전복|급회전|경사|수로", ("forklift",)),
+        ("줄걸이·와이어로프 파단 및 인양물 이탈·낙하(제163·146조)", r"줄걸이|와이어\s*로프|슬링|샤클|훅|해지장치|파단|이탈|낙하|인양물", ("crane_rigging", "overhead_hoist")),
+        ("크레인 전도·아웃트리거 미설치·설치해체 붕괴(제140·146조)", r"타워\s*크레인|이동식\s*크레인|카고\s*크레인|아웃트리거|지반|선회|붕괴|전도", ("crane_rigging",)),
+        ("버킷·퀵커플러 체결불량 이탈·낙하(제205조)", r"버킷|바가지|퀵커플러|부속장치|브레이커|이탈|낙하|인양", ("excavator",)),
+        ("굴착기 선회·후진 협착 및 유도자 미배치(제200·204조)", r"후진|선회|회전|협착|끼임|부딪|충돌", ("excavator",)),
+        ("굴착기 경사지·사면 전도 및 안전벨트 미착용(제198·199조)", r"전도|뒤집|전복|사면|경사|계곡|깔림|추락", ("excavator",)),
+        ("용접·용단 불티 비산 및 가연물 미격리(제241조)", r"용접|용단|불티|그라인더|토치|절단", ("hot_work_fire",)),
+        ("잔류가스·유증기 미제거(퍼지) 점화 폭발(제232·239조)", r"드럼|탱크|반응기|잔류\s*가스|유증기|가스\s*누출|LPG|LNG|수소|폭발|분진", ("hot_work_fire",)),
+        ("유기용제 유증기 환기불량·점화원 착화(제232·239조)", r"신너|시너|도장|페인트|방수|우레탄|에폭시|유기\s*용제|점착제|접착제", ("hot_work_fire",)),
+        ("가열·건조설비 과열·이상연소 화재(제232조)", r"보일러|가열로|용해로|건조기|소각로|버너|히터|오븐", ("hot_work_fire",)),
+        ("산소·유해가스 농도 미측정 및 환기불량 질식(제618·619조의2)", r"황화수소|일산화탄소|갈탄|양생|질식|산소\s*결핍|맨홀|정화조|오폐수|저장\s*탱크|반응조|밀폐", ("confined_space",)),
+        ("정전·검전·접지 미이행 충전부 접촉 감전(제319·321조)", r"감전|활선|충전부|고압선|특고압|전주|전신주|배전반|분전반|변압기|정전|누전|검전", ("electrical",)),
+        ("굴착면 기울기 미준수·흙막이 미설치 붕괴(제339~345조)", r"흙막이|지보공|굴착|사면|토사|옹벽|석축|관로|트렌치|붕괴|무너", ("excavation_shoring",)),
+        ("동바리·거푸집 조립불량·하중초과 붕괴(제13·42조)", r"동바리|서포트|거푸집|알폼|갱폼|철근|타설|붕괴|무너", ("formwork_shoring",)),
+        ("운전 미정지·LOTO 미이행 회전체·로봇 끼임(제87~93조)", r"운전\s*정지|정지|청소|이물질|점검|수리|로봇|혼합기|교반기|롤러|압연|선반|밀링|CNC|둥근톱|연삭|끼임|말림", ("mixer_machine_tool",)),
+        ("사다리 아웃트리거 미설치·상부 무리한 작업 추락(제42·24조)", r"사다리|A형|일자형|전도|발을\s*헛|미끄러|떨어|추락", ("ladder",)),
+        ("안전난간·작업발판 미설치 및 안전대 미체결(제42·56조)", r"단부|슬라브|옥상|발코니|작업\s*발판|가설\s*통로|계단|난간|추락|떨어", ("edge_opening",)),
+    ]
+
+    for label, pat, eq_filter in rules:
+        if eq_filter and eq_grp not in eq_filter:
+            continue
+        m = re.search(pat, txt, re.I)
+        if m:
+            ev = [f"eq_grp:{eq_grp}", f"tok:{m.group(0).strip()[:20]}"]
+            if eq_sub_grp:
+                ev.append(f"sub:{eq_sub_grp}")
+            if eq_part:
+                ev.append(f"part:{eq_part}")
+            return {"cause_mechanism": label, "confidence": 0.88, "evidence": ev}
+
+    # Risk-factor fallback grounded in exact legal articles
+    rf_fallback = {
+        "RF_FALL_ROOF_SKYLIGHT": "지붕·채광창 안전발판·안전대 미착용 추락(제45조)",
+        "RF_FALL_LADDER_AWP": "사다리·고소작업대 전도·난간해체 추락(제42·186조)",
+        "RF_FALL_EDGE_OPENING": "단부·개구부 방호조치 미설치 추락(제42·43조)",
+        "RF_PINCH_HYDRAULIC_DROP": "유압장치 안전지주 미설치 하강 끼임(제176조)",
+        "RF_PINCH_NONSTOP_LOTO": "운전 미정지·방호장치 해체 끼임(제92·93조)",
+        "RF_STRUCK_RIGGING_DROP": "인양물·달기구 파단·낙하 맞음(제146·163조)",
+        "RF_STRUCK_VEHICLE_BLIND": "차량·기계 사각지대 충돌·전도 깔림(제171·172조)",
+        "RF_COLLAPSE_EXCAVATION": "굴착면·지보공·동바리 붕괴(제339~345조)",
+        "RF_FIRE_EXPLOSION_VAPOR": "화기·잔류가스·유증기 화재·폭발(제232·241조)",
+        "RF_ELECTRIC_ARC_SHOCK": "무전압 미확인·절연 미이행 감전(제319·321조)",
+        "RF_CONFINED_GAS_ASPHYX": "산소·유해가스 농도 미측정 질식(제618·619조의2)",
+    }
+    if rf_cat in rf_fallback:
+        return {
+            "cause_mechanism": rf_fallback[rf_cat],
+            "confidence": 0.80,
+            "evidence": [f"rf_cat:{rf_cat}", f"hz:{hz}"],
+        }
+    return {"cause_mechanism": "", "confidence": 0.0, "evidence": []}
+
+
+def evaluate_fine_taxonomy_for_records(records, admin_decisions=None):
+    """
+    Runs Top 14 fine parsing + 3-tier fallback & promotion gate across `records`
+    without mutating any Read-Only verbatim factual fields or parent classifications.
+    Returns `{"records_meta": dict[id -> meta], "summary": dict}`.
+    """
+    admin = admin_decisions if admin_decisions is not None else load_admin_decisions()
+    case_overrides = admin.get("case_overrides") or {}
+
+    # Stage 1: Parse candidates for every record
+    prelim = []
+    bucket_counts = Counter()
+    for rec in records:
+        eg = rec.get("eq_grp", "general_facility")
+        rf = rec.get("rf_cat", "RF_DROWNING_OTHER")
+        if eg in _ACTIVE_TOP14_SET:
+            fe = parse_fine_equipment(rec, eg, admin_decisions=admin)
+            fp = parse_fine_process(rec, eg, fe["eq_sub_grp"])
+            cm = parse_cause_mechanism(rec, eg, rf, fe["eq_sub_grp"], fe["eq_part"])
+            if fe["eq_sub_grp"] and fe["confidence"] >= 0.75:
+                bucket_counts[(eg, fe["eq_sub_grp"])] += 1
+        else:
+            fe = {
+                "eq_sub_grp": "", "eq_part": "", "confidence": 0.0, "margin": 0.0,
+                "candidates": [], "ambiguity_code": "", "admin_decision_id": "",
+                "core_field_hit": False, "official_master_exact": False,
+            }
+            fp = parse_fine_process(rec, eg, "")
+            cm = parse_cause_mechanism(rec, eg, rf, "", "")
+        prelim.append((rec, eg, fe, fp, cm))
+
+    # Stage 2: 3-tier promotion gate
+    records_meta = {}
+    tier_counts = Counter()
+    reason_counts = Counter()
+    eq_sub_counts = Counter()
+    task_action_counts = Counter()
+    cause_mech_counts = Counter()
+    per_eq_grp = defaultdict(lambda: {"total": 0, "fine": 0, "ambiguous_deferred": 0, "parent_fallback": 0})
+    top14_active_total = 0
+    top14_fine_count = 0
+    top14_ambiguous_count = 0
+    deferred_15_count = 0
+
+    for rec, eg, fe, fp, cm in prelim:
+        rid = str(rec.get("id") or "")
+        ov = (rec.get("overview_raw") or "").strip()
+        raw_eq = ((rec.get("sif_meta") or {}).get("orgtNm") or rec.get("equipment") or "").strip()
+        ov_insufficient = bool(len(ov) < 25 or _FINE_BOILERPLATE_RE.search(ov))
+
+        mapping_tier = "parent_fallback"
+        fallback_reason = "DEFERRED_NEXT_PHASE"
+        eq_sub_grp = ""
+        eq_part = ""
+        sub_process_detail = ""
+        task_action = fp["task_action"] if fp["confidence"] >= 0.42 else ""
+        cause_mechanism = cm["cause_mechanism"] if cm["confidence"] >= 0.80 else ""
+        fine_candidates = []
+
+        if eg not in _ACTIVE_TOP14_SET:
+            deferred_15_count += 1
+            mapping_tier = "parent_fallback"
+            fallback_reason = "DEFERRED_NEXT_PHASE"
+        else:
+            top14_active_total += 1
+            override = case_overrides.get(rid)
+            if isinstance(override, dict) and override.get("eq_sub_grp"):
+                mapping_tier = "fine"
+                fallback_reason = ""
+                eq_sub_grp = str(override["eq_sub_grp"])
+                eq_part = str(override.get("eq_part") if "eq_part" in override else fe["eq_part"])
+                task_action = str(override.get("task_action") or task_action)
+                sub_process_detail = str(
+                    override.get("sub_process_detail")
+                    or _shorten_sub_process_detail(rec.get("sub_process", ""), eq_sub_grp, task_action)
+                )
+                cause_mechanism = str(override.get("cause_mechanism") or cause_mechanism)
+            elif ov_insufficient:
+                mapping_tier = "ambiguous_deferred"
+                fallback_reason = "RAW_TEXT_INSUFFICIENT"
+                fine_candidates = fe["candidates"]
+            elif (
+                not fe["eq_sub_grp"]
+                and raw_eq
+                and raw_eq not in _FINE_GENERIC_EQ_SET
+                and not fe["official_master_exact"]
+            ):
+                mapping_tier = "ambiguous_deferred"
+                fallback_reason = "UNSEEN_TERM_CANDIDATE"
+                fine_candidates = fe["candidates"]
+            elif (
+                len(fe["candidates"]) >= 2
+                and fe["margin"] < 0.15
+                and not fe["core_field_hit"]
+                and not fe["admin_decision_id"]
+            ):
+                mapping_tier = "ambiguous_deferred"
+                fallback_reason = "AMBIGUOUS_MULTI_EQUIP"
+                fine_candidates = fe["candidates"]
+            elif (
+                fe["eq_sub_grp"]
+                and fe["confidence"] >= 0.80
+                and (fe["margin"] >= 0.15 or fe["core_field_hit"] or fe["admin_decision_id"])
+                and (bucket_counts[(eg, fe["eq_sub_grp"])] >= 5 or fe["official_master_exact"] or fe["admin_decision_id"])
+            ):
+                mapping_tier = "fine"
+                fallback_reason = ""
+                eq_sub_grp = fe["eq_sub_grp"]
+                eq_part = fe["eq_part"]
+                sub_process_detail = _shorten_sub_process_detail(rec.get("sub_process", ""), eq_sub_grp, task_action)
+            elif (
+                fe["eq_sub_grp"]
+                and fe["confidence"] >= 0.80
+                and bucket_counts[(eg, fe["eq_sub_grp"])] < 5
+                and not fe["official_master_exact"]
+                and not fe["admin_decision_id"]
+            ):
+                mapping_tier = "ambiguous_deferred"
+                fallback_reason = "FINE_MEASURE_SPARSE"
+                fine_candidates = fe["candidates"]
+            else:
+                mapping_tier = "ambiguous_deferred"
+                fallback_reason = fe["ambiguity_code"] or (
+                    "AMBIGUOUS_MULTI_PROCESS" if fp["ambiguity_code"] == "AMBIGUOUS_MULTI_PROCESS" else "CAUSE_PARSE_LOW_CONF"
+                )
+                fine_candidates = fe["candidates"]
+
+            if mapping_tier == "fine":
+                top14_fine_count += 1
+            else:
+                top14_ambiguous_count += 1
+
+        tier_counts[mapping_tier] += 1
+        if fallback_reason:
+            reason_counts[fallback_reason] += 1
+        if eq_sub_grp:
+            eq_sub_counts[f"{eg}:{eq_sub_grp}"] += 1
+        if task_action:
+            task_action_counts[task_action] += 1
+        if cause_mechanism:
+            cause_mech_counts[cause_mechanism] += 1
+        per_eq_grp[eg]["total"] += 1
+        per_eq_grp[eg][mapping_tier] += 1
+
+        records_meta[rid] = {
+            "id": rid,
+            "eq_grp": eg,
+            "eq_sub_grp": eq_sub_grp,
+            "eq_part": eq_part,
+            "sub_process_detail": sub_process_detail,
+            "task_action": task_action,
+            "cause_mechanism": cause_mechanism,
+            "mapping_tier": mapping_tier,
+            "fallback_reason": fallback_reason,
+            "confidence": fe["confidence"],
+            "margin": fe["margin"],
+            "admin_decision_id": fe["admin_decision_id"],
+            "_fine_candidates": fine_candidates,
+        }
+
+    summary = {
+        "by_mapping_tier": {
+            "fine": tier_counts.get("fine", 0),
+            "parent_fallback": tier_counts.get("parent_fallback", 0),
+            "ambiguous_deferred": tier_counts.get("ambiguous_deferred", 0),
+        },
+        "by_fallback_reason": dict(reason_counts.most_common()),
+        "top14_active_total": top14_active_total,
+        "top14_fine_count": top14_fine_count,
+        "top14_fine_pct": round((top14_fine_count / top14_active_total * 100), 1) if top14_active_total else 0.0,
+        "top14_ambiguous_count": top14_ambiguous_count,
+        "top14_ambiguous_pct": round((top14_ambiguous_count / top14_active_total * 100), 1) if top14_active_total else 0.0,
+        "deferred_15_count": deferred_15_count,
+        "eq_sub_grp_counts": dict(eq_sub_counts.most_common()),
+        "task_action_counts": dict(task_action_counts.most_common()),
+        "cause_mechanism_counts": dict(cause_mech_counts.most_common()),
+        "by_eq_grp": {eg: dict(stats) for eg, stats in sorted(per_eq_grp.items()) if eg in _ACTIVE_TOP14_SET},
+    }
+    return {"records_meta": records_meta, "summary": summary}
+
+
 def enrich_records_with_taxonomy_and_sif_matching(records):
     """
     1) Preserves original pre-reclassification API provenance (`orig_cls` / `oc`) without
@@ -2113,11 +3503,14 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
        `orgtNm`, `occurred_date`, `source_ref`, `sif_meta`, `title`).
     2) Applies conservative industry isolation (`resolve_industry_conservative`), 26 granular
        `work_type`s, 65 canonical `sub_process`es, 27 `legal_grp`s, and 5-axis taxonomy.
-    3) Runs traceable 3-stage SIF official measure cross-matching strictly inside
+    3) Runs Top 14 fine taxonomy parsing & 3-tier fallback gate (was Pass 3) BEFORE building
+       SIF indexes so Pass 2 matching leverages `eq_sub_grp`, `eq_part`, `task_action`, and
+       `cause_mechanism` without mutating parent classification or Read-Only facts.
+    4) Runs traceable 3-stage SIF official measure cross-matching strictly inside
        `(cand["industry"] == ind AND cand["eq_grp"] == eq_grp)` for BOTH `FATALITY` and `CASE`:
-         - Stage 1A: Direct / learned co-occurrence / sub-process high-precision match (`>= 88`)
-         - Stage 1B: Exact `(ind, eq_grp, rf_cat)` bucket consensus match (`>= 2` SIF, score `85`)
-         - Stage 1C: Exact `(ind, eq_grp)` compatible hazard-type guard (`>= 2` SIF, score `82`)
+         - Stage 1A: Direct / learned co-occurrence / sub-process / fine-subtype high-precision match (`>= 88`)
+         - Stage 1B: Exact `(ind, eq_grp, rf_cat)` bucket consensus match (`>= 2` SIF, score `85`+)
+         - Stage 1C: Exact `(ind, eq_grp)` compatible hazard-type guard (`>= 2` SIF, score `82`+)
     """
     sif_by_ind_rf = defaultdict(list)
     sif_by_ind_eq = defaultdict(list)
@@ -2125,6 +3518,7 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
     aux_upgraded_from_gf = 0
     aux_vague_evidence_tagged = 0
 
+    # Pass 1A: Parent classification & SIF official measure deduplication
     for rec in records:
         st = rec.get("source_type", "CASE")
         orig_ind = rec.get("industry", "건설현장")
@@ -2226,35 +3620,82 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
                     dedup_pm.append(m)
             if dedup_pm:
                 rec["preventive_measures"] = dedup_pm
-                entry = {
-                    "id": rec["id"],
-                    "industry": new_ind,
-                    "eq_grp": eq_grp,
-                    "rf_cat": rf_cat,
-                    "trade_grp": tg,
-                    "sub_process": sp,
-                    "eq_norm": re.sub(r"\s+", "", eq.lower()),
-                    "p2": p2,
-                    "p3": p3,
-                    "hw": hw,
-                    "hazard_type": hz,
-                    "tokens": _extract_tokens(f"{eq} {sp} {hf} {ti} {hw} {p2} {p3}"),
-                    "measures": dedup_pm,
-                }
-                sif_by_ind_rf[(new_ind, rf_cat)].append(entry)
-                sif_by_ind_eq[(new_ind, eq_grp)].append(entry)
         else:
             rec["measure_source"] = "equip_standard"
             rec.pop("preventive_measures", None)
             rec.pop("sif_match_ref", None)
             rec.pop("sif_match_score", None)
 
+    # Pass 1B (moved from Pass 3): Top 14 Fine Taxonomy Parsing & 3-Tier Hierarchical Fallback Gate
+    # Runs immediately after Pass 1 parent classification and BEFORE SIF index construction so
+    # Pass 2 can leverage fine attributes while keeping mapping_tier/eq_sub_grp 100% consistent.
+    fine_eval = evaluate_fine_taxonomy_for_records(records)
+    fine_meta = fine_eval["records_meta"]
+    for rec in records:
+        rid = str(rec.get("id") or "")
+        fm = fine_meta.get(rid)
+        if not fm:
+            continue
+        rec["eq_sub_grp"] = fm["eq_sub_grp"]
+        rec["eq_part"] = fm["eq_part"]
+        rec["sub_process_detail"] = fm["sub_process_detail"]
+        rec["task_action"] = fm["task_action"]
+        rec["cause_mechanism"] = fm["cause_mechanism"]
+        rec["mapping_tier"] = fm["mapping_tier"]
+        rec["fallback_reason"] = fm["fallback_reason"]
+        if fm["mapping_tier"] == "ambiguous_deferred":
+            rec["_fine_candidates"] = fm["_fine_candidates"]
+        else:
+            rec.pop("_fine_candidates", None)
+
+    # Pass 1C: Build strict (industry, rf_cat) and (industry, eq_grp) SIF indexes enriched with fine metadata
+    for rec in records:
+        if rec.get("source_type") != "SIF":
+            continue
+        dedup_pm = rec.get("preventive_measures") or []
+        if not dedup_pm:
+            continue
+        new_ind = rec["industry"]
+        eq_grp = rec["eq_grp"]
+        rf_cat = rec["rf_cat"]
+        tg = rec["trade_grp"]
+        sp = rec["sub_process"]
+        p2 = rec.get("p2", "")
+        p3 = rec.get("p3", "")
+        hw = rec.get("high_risk_work", "")
+        hz = rec.get("hazard_type", "")
+        ti = rec.get("title", "")
+        hf = rec.get("hazard_factor", "")
+        eq = (rec.get("sif_meta") or {}).get("orgtNm") or rec.get("equipment") or ""
+        entry = {
+            "id": rec["id"],
+            "industry": new_ind,
+            "eq_grp": eq_grp,
+            "rf_cat": rf_cat,
+            "trade_grp": tg,
+            "sub_process": sp,
+            "eq_norm": re.sub(r"\s+", "", eq.lower()),
+            "p2": p2,
+            "p3": p3,
+            "hw": hw,
+            "hazard_type": hz,
+            "eq_sub_grp": rec.get("eq_sub_grp", ""),
+            "eq_part": rec.get("eq_part", ""),
+            "task_action": rec.get("task_action", ""),
+            "cause_mechanism": rec.get("cause_mechanism", ""),
+            "mapping_tier": rec.get("mapping_tier", "parent_fallback"),
+            "tokens": _extract_tokens(f"{eq} {sp} {hf} {ti} {hw} {p2} {p3}"),
+            "measures": dedup_pm,
+        }
+        sif_by_ind_rf[(new_ind, rf_cat)].append(entry)
+        sif_by_ind_eq[(new_ind, eq_grp)].append(entry)
+
     # Load learned API dictionaries once for Pass 2 synonym/co-occurrence bonuses
     ref_master = load_kosha_ref_master()
     learned_mach = ref_master.get("learned_mach_to_eq") or {}
     learned_cooccur = ref_master.get("learned_sif_cooccur") or {}
 
-    # Pass 2: 3-Stage Same-(industry, eq_grp) SIF -> FATALITY & CASE Official Measure Cross-Matching
+    # Pass 2: Fine-Weighted 3-Stage Same-(industry, eq_grp) SIF -> FATALITY & CASE Official Measure Cross-Matching
     fat_total = 0
     fat_matched = 0
     case_total = 0
@@ -2262,6 +3703,10 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
     stage_1a = 0
     stage_1b = 0
     stage_1c = 0
+    fine_target_total = 0
+    fine_sif_exact_matched = 0
+    fine_sif_part_matched = 0
+    fine_sif_parent_fallback = 0
     fat_scores = []
     all_scores = []
 
@@ -2287,6 +3732,15 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
         target_tokens = _extract_tokens(target_text)
         concrete_eq = eq_grp != "general_facility"
 
+        t_mt = rec.get("mapping_tier", "parent_fallback")
+        t_esg = rec.get("eq_sub_grp", "")
+        t_ep = rec.get("eq_part", "")
+        t_ta = rec.get("task_action", "")
+        t_cm = rec.get("cause_mechanism", "")
+        is_fine_target = bool(t_mt == "fine" and t_esg)
+        if is_fine_target:
+            fine_target_total += 1
+
         # Skip vague catch-all buckets unless strongly grounded by >= 2 specific tokens
         if not concrete_eq and len(target_tokens) < 2:
             continue
@@ -2295,6 +3749,7 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
         top_score = 0
         top_ref_id = ""
         matched_stage = ""
+        matched_fine_tier = ""  # "exact" | "part" | "parent_fallback"
 
         # Strict invariant pool for Stage 1A & 1B: same industry AND exact eq_grp AND exact rf_cat
         same_ir_eq_pool = [
@@ -2302,7 +3757,7 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
             if cand["industry"] == ind and cand["eq_grp"] == eq_grp
         ]
 
-        # ---- Stage 1A: Direct / Co-occurrence / Sub-process High-Precision Match ----
+        # ---- Stage 1A: Direct / Co-occurrence / Sub-process / Fine-Subtype High-Precision Match ----
         if not (rf_cat in ("RF_DROWNING_OTHER", "RF_SLIP_TRIP_FALL") and len(target_tokens) < 2):
             scored_cands = []
             for cand in same_ir_eq_pool:
@@ -2317,7 +3772,12 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
                 same_sp = bool(sp and cand["sub_process"] and sp == cand["sub_process"])
                 same_tg = bool(tg and cand["trade_grp"] and tg == cand["trade_grp"])
 
-                if not (eq_direct or cooccur_confirmed or shared_toks or same_sp):
+                is_esg_exact = bool(is_fine_target and cand.get("eq_sub_grp") == t_esg)
+                is_part_hit = bool(is_fine_target and _eq_parts_overlap(t_ep, cand.get("eq_part", "")))
+                is_ta_exact = bool(is_fine_target and t_ta and cand.get("task_action") == t_ta)
+                is_cm_exact = bool(is_fine_target and t_cm and cand.get("cause_mechanism") == t_cm)
+
+                if not (eq_direct or cooccur_confirmed or shared_toks or same_sp or is_esg_exact or is_part_hit):
                     continue
 
                 score = 83  # exact industry + exact rf_cat + exact eq_grp
@@ -2332,55 +3792,230 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
                 score += min(16, len(shared_toks) * 6)
                 if concrete_eq:
                     score += 2
+                if is_fine_target:
+                    if is_esg_exact:
+                        score += 14
+                    if is_part_hit:
+                        score += 6
+                    if is_ta_exact:
+                        score += 5
+                    if is_cm_exact:
+                        score += 8
 
                 if score >= 88:
-                    scored_cands.append((min(100, score), cand))
+                    scored_cands.append((
+                        min(100, score),
+                        1 if is_esg_exact else 0,
+                        1 if is_part_hit else 0,
+                        1 if is_cm_exact else 0,
+                        1 if is_ta_exact else 0,
+                        cand,
+                    ))
 
             if scored_cands:
-                scored_cands.sort(key=lambda x: x[0], reverse=True)
-                top_pool = scored_cands[:30]
-                cand_chosen = _select_consensus_measures(
-                    top_pool, eq_grp, target_compact, target_tokens, hz_t, allow_concise_actionable=False
-                )
-                if cand_chosen:
-                    chosen = cand_chosen
-                    top_score = top_pool[0][0]
-                    top_ref_id = top_pool[0][1]["id"]
-                    matched_stage = "stage_1a"
+                # Sort by score descending, with `fine_exact` as primary tie-breaker (2nd key)
+                scored_cands.sort(key=lambda x: (x[0], x[1], x[2], x[3], x[4]), reverse=True)
+                target_sub_guard = t_esg if is_fine_target else ""
+
+                if is_fine_target:
+                    fine_exact_cands = [x for x in scored_cands if x[1] == 1]
+                    if fine_exact_cands:
+                        top_exact_pool = [(x[0], x[5]) for x in fine_exact_cands[:30]]
+                        cand_chosen = _select_consensus_measures(
+                            top_exact_pool,
+                            eq_grp,
+                            target_compact,
+                            target_tokens,
+                            hz_t,
+                            allow_concise_actionable=False,
+                            target_eq_sub_grp=target_sub_guard,
+                        )
+                        if cand_chosen:
+                            chosen = cand_chosen
+                            top_score = top_exact_pool[0][0]
+                            top_ref_id = top_exact_pool[0][1]["id"]
+                            matched_stage = "stage_1a"
+                            matched_fine_tier = "exact"
+
+                    if not chosen:
+                        fine_part_cands = [x for x in scored_cands if x[1] == 1 or x[2] == 1]
+                        if fine_part_cands and len(fine_part_cands) > len(fine_exact_cands):
+                            top_part_pool = [(x[0], x[5]) for x in fine_part_cands[:30]]
+                            cand_chosen = _select_consensus_measures(
+                                top_part_pool,
+                                eq_grp,
+                                target_compact,
+                                target_tokens,
+                                hz_t,
+                                allow_concise_actionable=False,
+                                target_eq_sub_grp=target_sub_guard,
+                            )
+                            if cand_chosen:
+                                chosen = cand_chosen
+                                top_score = top_part_pool[0][0]
+                                top_ref_id = top_part_pool[0][1]["id"]
+                                matched_stage = "stage_1a"
+                                matched_fine_tier = "part"
+
+                # Parent (ind, eq_grp, rf_cat) fallback pool (runs for non-fine targets or sparse fine buckets < 2 measures)
+                if not chosen:
+                    top_pool = [(x[0], x[5]) for x in scored_cands[:30]]
+                    cand_chosen = _select_consensus_measures(
+                        top_pool,
+                        eq_grp,
+                        target_compact,
+                        target_tokens,
+                        hz_t,
+                        allow_concise_actionable=False,
+                        target_eq_sub_grp=target_sub_guard,
+                    )
+                    if cand_chosen:
+                        chosen = cand_chosen
+                        top_score = top_pool[0][0]
+                        top_ref_id = top_pool[0][1]["id"]
+                        matched_stage = "stage_1a"
+                        if is_fine_target:
+                            matched_fine_tier = "parent_fallback"
 
         # ---- Stage 1B: Exact (ind, eq_grp, rf_cat) Bucket Consensus Match ----
         if not chosen and concrete_eq and len(same_ir_eq_pool) >= 2:
-            ranked_pool = sorted(
-                same_ir_eq_pool,
-                key=lambda c: (
-                    1 if (sp and c["sub_process"] == sp) else 0,
-                    1 if (tg and c["trade_grp"] == tg) else 0,
-                    len(target_tokens & c["tokens"]),
-                ),
-                reverse=True,
-            )
-            top_pool_1b = [(85, c) for c in ranked_pool[:40]]
-            cand_chosen = _select_consensus_measures(
-                top_pool_1b, eq_grp, target_compact, target_tokens, hz_t, allow_concise_actionable=True
-            )
-            if cand_chosen:
-                chosen = cand_chosen
-                top_score = 85
-                top_ref_id = top_pool_1b[0][1]["id"]
-                matched_stage = "stage_1b"
+            target_sub_guard = t_esg if is_fine_target else ""
+            if is_fine_target:
+                fine_1b_pool = [c for c in same_ir_eq_pool if c.get("eq_sub_grp") == t_esg]
+                if len(fine_1b_pool) >= 2:
+                    ranked_fine_1b = sorted(
+                        fine_1b_pool,
+                        key=lambda c: (
+                            1 if (t_ep and _eq_parts_overlap(t_ep, c.get("eq_part", ""))) else 0,
+                            1 if (t_cm and c.get("cause_mechanism") == t_cm) else 0,
+                            1 if (t_ta and c.get("task_action") == t_ta) else 0,
+                            1 if (sp and c["sub_process"] == sp) else 0,
+                            1 if (tg and c["trade_grp"] == tg) else 0,
+                            len(target_tokens & c["tokens"]),
+                        ),
+                        reverse=True,
+                    )
+                    top_fine_1b = [
+                        (
+                            min(
+                                100,
+                                85
+                                + 14
+                                + (6 if _eq_parts_overlap(t_ep, c.get("eq_part", "")) else 0)
+                                + (5 if (t_ta and c.get("task_action") == t_ta) else 0)
+                                + (8 if (t_cm and c.get("cause_mechanism") == t_cm) else 0),
+                            ),
+                            c,
+                        )
+                        for c in ranked_fine_1b[:40]
+                    ]
+                    cand_chosen = _select_consensus_measures(
+                        top_fine_1b,
+                        eq_grp,
+                        target_compact,
+                        target_tokens,
+                        hz_t,
+                        allow_concise_actionable=True,
+                        target_eq_sub_grp=target_sub_guard,
+                    )
+                    if cand_chosen:
+                        chosen = cand_chosen
+                        top_score = top_fine_1b[0][0]
+                        top_ref_id = top_fine_1b[0][1]["id"]
+                        matched_stage = "stage_1b"
+                        matched_fine_tier = "exact"
+
+            if not chosen:
+                ranked_pool = sorted(
+                    same_ir_eq_pool,
+                    key=lambda c: (
+                        1 if (is_fine_target and c.get("eq_sub_grp") == t_esg) else 0,
+                        1 if (is_fine_target and _eq_parts_overlap(t_ep, c.get("eq_part", ""))) else 0,
+                        1 if (sp and c["sub_process"] == sp) else 0,
+                        1 if (tg and c["trade_grp"] == tg) else 0,
+                        len(target_tokens & c["tokens"]),
+                    ),
+                    reverse=True,
+                )
+                top_pool_1b = [(85, c) for c in ranked_pool[:40]]
+                cand_chosen = _select_consensus_measures(
+                    top_pool_1b,
+                    eq_grp,
+                    target_compact,
+                    target_tokens,
+                    hz_t,
+                    allow_concise_actionable=True,
+                    target_eq_sub_grp=target_sub_guard,
+                )
+                if cand_chosen:
+                    chosen = cand_chosen
+                    top_score = 85
+                    top_ref_id = top_pool_1b[0][1]["id"]
+                    matched_stage = "stage_1b"
+                    if is_fine_target:
+                        matched_fine_tier = "parent_fallback"
 
         # ---- Stage 1C: Exact (ind, eq_grp) Compatible Hazard-Type Guard ----
         if not chosen and concrete_eq:
+            target_sub_guard = t_esg if is_fine_target else ""
             same_ie_hz_pool = [
                 cand for cand in sif_by_ind_eq.get((ind, eq_grp), [])
                 if cand["industry"] == ind
                 and cand["eq_grp"] == eq_grp
                 and _hazards_compatible(hz_t, cand["hazard_type"])
             ]
-            if len(same_ie_hz_pool) >= 2:
+            if is_fine_target and len(same_ie_hz_pool) >= 2:
+                fine_1c_pool = [c for c in same_ie_hz_pool if c.get("eq_sub_grp") == t_esg]
+                if len(fine_1c_pool) >= 2:
+                    ranked_fine_1c = sorted(
+                        fine_1c_pool,
+                        key=lambda c: (
+                            1 if c["hazard_type"] == hz_t else 0,
+                            1 if (t_ep and _eq_parts_overlap(t_ep, c.get("eq_part", ""))) else 0,
+                            1 if (t_cm and c.get("cause_mechanism") == t_cm) else 0,
+                            1 if (t_ta and c.get("task_action") == t_ta) else 0,
+                            1 if (sp and c["sub_process"] == sp) else 0,
+                            1 if (tg and c["trade_grp"] == tg) else 0,
+                            len(target_tokens & c["tokens"]),
+                        ),
+                        reverse=True,
+                    )
+                    top_fine_1c = [
+                        (
+                            min(
+                                100,
+                                82
+                                + 14
+                                + (6 if _eq_parts_overlap(t_ep, c.get("eq_part", "")) else 0)
+                                + (5 if (t_ta and c.get("task_action") == t_ta) else 0)
+                                + (8 if (t_cm and c.get("cause_mechanism") == t_cm) else 0),
+                            ),
+                            c,
+                        )
+                        for c in ranked_fine_1c[:40]
+                    ]
+                    cand_chosen = _select_consensus_measures(
+                        top_fine_1c,
+                        eq_grp,
+                        target_compact,
+                        target_tokens,
+                        hz_t,
+                        allow_concise_actionable=True,
+                        target_eq_sub_grp=target_sub_guard,
+                    )
+                    if cand_chosen:
+                        chosen = cand_chosen
+                        top_score = top_fine_1c[0][0]
+                        top_ref_id = top_fine_1c[0][1]["id"]
+                        matched_stage = "stage_1c"
+                        matched_fine_tier = "exact"
+
+            if not chosen and len(same_ie_hz_pool) >= 2:
                 ranked_pool = sorted(
                     same_ie_hz_pool,
                     key=lambda c: (
+                        1 if (is_fine_target and c.get("eq_sub_grp") == t_esg) else 0,
+                        1 if (is_fine_target and _eq_parts_overlap(t_ep, c.get("eq_part", ""))) else 0,
                         1 if c["hazard_type"] == hz_t else 0,
                         1 if (sp and c["sub_process"] == sp) else 0,
                         1 if (tg and c["trade_grp"] == tg) else 0,
@@ -2390,13 +4025,21 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
                 )
                 top_pool_1c = [(82, c) for c in ranked_pool[:40]]
                 cand_chosen = _select_consensus_measures(
-                    top_pool_1c, eq_grp, target_compact, target_tokens, hz_t, allow_concise_actionable=True
+                    top_pool_1c,
+                    eq_grp,
+                    target_compact,
+                    target_tokens,
+                    hz_t,
+                    allow_concise_actionable=True,
+                    target_eq_sub_grp=target_sub_guard,
                 )
                 if cand_chosen:
                     chosen = cand_chosen
                     top_score = 82
                     top_ref_id = top_pool_1c[0][1]["id"]
                     matched_stage = "stage_1c"
+                    if is_fine_target:
+                        matched_fine_tier = "parent_fallback"
 
         if len(chosen) >= 2 and top_ref_id:
             rec["preventive_measures"] = chosen
@@ -2409,6 +4052,13 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
                 stage_1b += 1
             elif matched_stage == "stage_1c":
                 stage_1c += 1
+            if is_fine_target:
+                if matched_fine_tier == "exact":
+                    fine_sif_exact_matched += 1
+                elif matched_fine_tier == "part":
+                    fine_sif_part_matched += 1
+                else:
+                    fine_sif_parent_fallback += 1
             if st == "FATALITY":
                 fat_matched += 1
                 fat_scores.append(top_score)
@@ -2452,6 +4102,10 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
         "stage_1a": stage_1a,
         "stage_1b": stage_1b,
         "stage_1c": stage_1c,
+        "fine_target_total": fine_target_total,
+        "fine_sif_exact_matched": fine_sif_exact_matched,
+        "fine_sif_part_matched": fine_sif_part_matched,
+        "fine_sif_parent_fallback": fine_sif_parent_fallback,
         "fatality_total": fat_total,
         "fatality_sif_matched": fat_matched,
         "fatality_sif_match_pct": round((fat_matched / fat_total * 100), 1) if fat_total else 0.0,
@@ -2461,6 +4115,7 @@ def enrich_records_with_taxonomy_and_sif_matching(records):
         "case_sif_match_pct": round((case_matched / case_total * 100), 1) if case_total else 0.0,
         "total_sif_tbm_synced": total_sif_tbm_synced,
         "avg_score": round(sum(all_scores) / len(all_scores), 1) if all_scores else 0.0,
+        "fine_taxonomy_summary": fine_eval["summary"],
     }
 
 
@@ -2609,6 +4264,57 @@ def build_taxonomy_index_payload(records, updated_at, match_stats, shard_stats):
         },
     }
 
+    # Fine taxonomy summary (uses already-attached record metadata when present, else computes cleanly)
+    fine_summary = ms_dict.get("fine_taxonomy_summary")
+    if not isinstance(fine_summary, dict):
+        if any(r.get("mapping_tier") for r in records):
+            f_tiers = Counter()
+            f_reasons = Counter()
+            f_eq_subs = Counter()
+            f_actions = Counter()
+            f_causes = Counter()
+            t14_tot = t14_fine = t14_amb = def_15 = 0
+            for r in records:
+                eg_r = r.get("eq_grp", "general_facility")
+                mt = r.get("mapping_tier") or ("ambiguous_deferred" if eg_r in _ACTIVE_TOP14_SET else "parent_fallback")
+                fr = r.get("fallback_reason") or ""
+                f_tiers[mt] += 1
+                if fr:
+                    f_reasons[fr] += 1
+                if r.get("eq_sub_grp"):
+                    f_eq_subs[f"{eg_r}:{r['eq_sub_grp']}"] += 1
+                if r.get("task_action"):
+                    f_actions[r["task_action"]] += 1
+                if r.get("cause_mechanism"):
+                    f_causes[r["cause_mechanism"]] += 1
+                if eg_r in _ACTIVE_TOP14_SET:
+                    t14_tot += 1
+                    if mt == "fine":
+                        t14_fine += 1
+                    else:
+                        t14_amb += 1
+                else:
+                    def_15 += 1
+            fine_summary = {
+                "by_mapping_tier": {
+                    "fine": f_tiers.get("fine", 0),
+                    "parent_fallback": f_tiers.get("parent_fallback", 0),
+                    "ambiguous_deferred": f_tiers.get("ambiguous_deferred", 0),
+                },
+                "by_fallback_reason": dict(f_reasons.most_common()),
+                "top14_active_total": t14_tot,
+                "top14_fine_count": t14_fine,
+                "top14_fine_pct": round((t14_fine / t14_tot * 100), 1) if t14_tot else 0.0,
+                "top14_ambiguous_count": t14_amb,
+                "top14_ambiguous_pct": round((t14_amb / t14_tot * 100), 1) if t14_tot else 0.0,
+                "deferred_15_count": def_15,
+                "eq_sub_grp_counts": dict(f_eq_subs.most_common()),
+                "task_action_counts": dict(f_actions.most_common()),
+                "cause_mechanism_counts": dict(f_causes.most_common()),
+            }
+        else:
+            fine_summary = evaluate_fine_taxonomy_for_records(records)["summary"]
+
     return {
         "format": "kosha-taxonomy-v1",
         "updated_at": updated_at,
@@ -2619,6 +4325,7 @@ def build_taxonomy_index_payload(records, updated_at, match_stats, shard_stats):
         },
         "sif_fatality_matching": match_stats,
         "aux_equipment_inference": aux_equipment_inference,
+        "fine_taxonomy_summary": fine_summary,
         "equipment_groups": [
             {"id": gid, "label": glabel, "count": eq_counts.get(gid, 0)}
             for gid, glabel in EQUIP_GROUP_DEFS

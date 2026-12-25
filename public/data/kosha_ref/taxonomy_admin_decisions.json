@@ -1,0 +1,68 @@
+{
+  "format": "kosha-admin-decisions-v1",
+  "updated_at": "2026-12-25T21:10:00+09:00",
+  "description": "Round 2~3 관리자 인터뷰 확정 도메인 분류 결정 시드 규칙 및 개별 사례 오버라이드 맵 (Read-Only 원문 무변경 원칙 준수)",
+  "pattern_rules": [
+    {
+      "id": "ADM-ROOF-01",
+      "eq_grp": "roof_skylight",
+      "priority": 100,
+      "title": "지붕·채광창 직접 추락 부위 우선 분류",
+      "rule_type": "direct_fall_surface_priority",
+      "target_sub_grp": "채광창(밟음·교체)",
+      "note": "복합 키워드(예: 판넬+채광창, 태양광+채광창, 슬레이트+채광창) 출현 시 직접 파손·추락 부위인 채광창(밟음·교체)(skylight_break)을 최우선 배정하고, 차순위로 태양광 지붕(roof_solar) > 슬레이트·노후지붕(roof_slate_aged) > 경사지붕·RC지붕(roof_sloped_rc) > 판넬·지붕단부(roof_panel_edge) 순서를 적용한다.",
+      "legal_ref": "산업안전보건기준에 관한 규칙 제45조(지붕 위에서의 위험 방지), 제42조(추락의 방지)"
+    },
+    {
+      "id": "ADM-CRANE-01",
+      "eq_grp": "crane_rigging",
+      "priority": 95,
+      "title": "크레인 본체 유형 우선 및 달기구·부위 동시 기록",
+      "rule_type": "body_primary_with_part",
+      "target_sub_grp": "타워크레인|이동식·카고크레인",
+      "note": "eq_sub_grp는 크레인 본체 기준(타워크레인 vs 이동식·카고크레인)으로 우선 분류하되, 사고 직접 부위(줄걸이·와이어로프·인양물, 아웃트리거, 선회부·붐대)는 eq_part에 동시 기록하여 본체·부위 이중 정보 손실을 방지한다.",
+      "legal_ref": "산업안전보건기준에 관한 규칙 제140조(폭풍에 의한 이탈 방지), 제146조(크레인 작업 시의 조치), 제163조(와이어로프 등 달기구의 안전계수)"
+    },
+    {
+      "id": "ADM-VEH-01",
+      "eq_grp": "forklift|cargo_vehicle",
+      "priority": 95,
+      "title": "지게차·화물차 사고상황 주분류 및 차량형태 부위 분리",
+      "rule_type": "situation_primary_vehicle_part",
+      "target_sub_grp": "포크 위 고소작업 추락|후진·주행 충돌·전도|적재물 낙하|적재함 상하차 추락|후진·통행 충돌|덤프·윙바디·게이트 끼임",
+      "note": "지게차(forklift)와 화물차(cargo_vehicle)의 Main(eq_sub_grp)은 재해예방 대책과 직결되는 사고·작업 상황으로 분류하고, 차량 형태(좌식·입승식·전동 / 덤프·레미콘·카고·탱크로리·윙바디) 및 세부 부위는 eq_part에 분리 기록한다.",
+      "legal_ref": "산업안전보건기준에 관한 규칙 제171조(전도 등의 방지), 제172조(접촉의 방지), 제173조(화물적재 시의 조치), 제179조(전조등 등의 설치)"
+    },
+    {
+      "id": "ADM-AWP-01",
+      "eq_grp": "awp",
+      "priority": 95,
+      "title": "고소작업대 차량탑재형(스카이차) vs 시저형(수직/실내) 구분",
+      "rule_type": "awp_subtype_safety_mechanism",
+      "target_sub_grp": "차량탑재형(스카이차)|시저형(수직/실내)",
+      "note": "차량탑재형(스카이차)은 아웃트리거·지반 전도 및 난간 임의해체·안전대 미체결 추락을 핵심 위험으로, 시저형(수직/실내)은 과상승방지장치 미설치·오작동에 따른 상부 구조물 협착(「위험기계·기구 안전인증 고시」)을 핵심 위험으로 분리하여 관리한다.",
+      "legal_ref": "산업안전보건기준에 관한 규칙 제186조(고소작업대 설치 등의 조치), 위험기계·기구 안전인증 고시"
+    },
+    {
+      "id": "ADM-EDGE-01",
+      "eq_grp": "edge_opening",
+      "priority": 90,
+      "title": "단부·개구부·작업발판 3계열 정밀 분리",
+      "rule_type": "opening_location_priority",
+      "target_sub_grp": "옥상·슬라브 단부|바닥·승강로·피트 개구부|작업발판·가설통로",
+      "note": "단부·개구부(edge_opening)는 추락 위치 및 법적 방호조치 기준에 따라 옥상·슬라브 단부, 바닥·승강로·피트 개구부(안전보건규칙 제43조), 작업발판·가설통로 3계열로 구분한다.",
+      "legal_ref": "산업안전보건기준에 관한 규칙 제42조(추락의 방지), 제43조(개구부 등의 방호조치), 제56조(작업발판의 구조)"
+    },
+    {
+      "id": "ADM-OBJ-01",
+      "eq_grp": "electrical|confined_space|hot_work_fire",
+      "priority": 100,
+      "title": "물리적 재해 시 대상물과 사고 원인 기인물 분리 원칙",
+      "rule_type": "cause_equipment_precedence_over_object",
+      "target_sub_grp": "overhead_hoist|crane_rigging|forklift|ladder|awp|edge_opening|cargo_vehicle|excavator|mixer_machine_tool",
+      "note": "변압기·배전반·정화조·맨홀·보일러·열교환기 등 대상물이 등장하더라도 재해유형이 감전·질식·화재·폭발이 아닌 물리적 사고(물체에 맞음·떨어짐·깔림·끼임·부딪힘·붕괴)이고 원문에 감전·가스·화재 기전이 없으면, 실제 사고를 유발한 양중·접근·운반 기인물(예: 체인블럭+변압기 → overhead_hoist) 기준으로 분류한다.",
+      "legal_ref": "산업안전보건기준에 관한 규칙 제146조·제163조(양중기), 제42조·제43조(추락·개구부), 제171조~제179조(차량계 하역운반기계)"
+    }
+  ],
+  "case_overrides": {}
+}
