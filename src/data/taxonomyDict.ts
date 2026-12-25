@@ -208,6 +208,19 @@ export interface ComputedTaxonomyFacets {
   matchedCount: number;
 }
 
+export function getIndustryProcessAxisLabels(industry?: string): {
+  tradeLabel: string;
+  subProcessLabel: string;
+} {
+  if (industry === '제조업') {
+    return { tradeLabel: '제조 공정군', subProcessLabel: '단위공정' };
+  }
+  if (industry === '서비스업') {
+    return { tradeLabel: '서비스 업무군', subProcessLabel: '단위작업' };
+  }
+  return { tradeLabel: '공종', subProcessLabel: '세부공정' };
+}
+
 /**
  * Computes cascading cross-filtered taxonomy facet counts from a scoped case list.
  * Each axis is filtered by the other active axes so users can freely switch sibling
@@ -216,7 +229,7 @@ export interface ComputedTaxonomyFacets {
 export function computeTaxonomyFacets(
   scopedCases: AccidentCase[],
   filter: TaxonomyFilter,
-  maxSubProcesses = 30
+  maxSubProcesses = 60
 ): ComputedTaxonomyFacets {
   const eqCounts = new Map<string, number>();
   const tgCounts = new Map<string, number>();

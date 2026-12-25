@@ -10,12 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'E2E 점검 모드 선택 (daily: 전체 기능 클릭-스루 / deep: 심층 DB 전수 스캔 포함)'
+        description: 'E2E 점검 모드 선택 (daily: 전체 기능 클릭-스루 / stratified: 층화 대표 12~18건 회귀 점검 / deep: 심층 DB 전수 스캔 포함)'
         required: true
         default: 'daily'
         type: choice
         options:
           - daily
+          - stratified
           - deep
 
 permissions:
@@ -70,6 +71,8 @@ jobs:
           set +e
           if [ "$E2E_MODE" = "deep" ]; then
             npm run test:e2e:deep
+          elif [ "$E2E_MODE" = "stratified" ]; then
+            npm run test:e2e:stratified
           else
             npm run test:e2e:daily
           fi

@@ -369,6 +369,22 @@ const LEGAL_ROAD_PAVING_ROLLER_RE =
 const LEGAL_AERIAL_TRUCK_RE =
   /사다리차|고소작업차|스카이차|차량탑재형\s*고소작업대/;
 
+const LEGACY_LEGAL_GROUP_FALLBACK: Record<string, string> = {
+  '공작기계·혼합기·절삭 가공 작업': '컨베이어·회전체 점검/청소',
+  '굴착기·건설기계 작업': '굴착·가시설 토목 작업',
+};
+
+function resolveAvailableLegalGroupKey(
+  legalDb: RefsLegalData,
+  candidateKey: string | null | undefined
+): string | null {
+  if (!candidateKey) return null;
+  if (legalDb.groups[candidateKey]) return candidateKey;
+  const fallback = LEGACY_LEGAL_GROUP_FALLBACK[candidateKey];
+  if (fallback && legalDb.groups[fallback]) return fallback;
+  return null;
+}
+
 /**
  * Priority 0 Single Source of Truth: maps Page 1's resolved `matched_profile_id`
  * directly to its canonical Page 2 `refs_legal.json` group key so 1면 and 2면 never Split-Brain.
@@ -434,12 +450,13 @@ function resolveLegalGroupFromProfileId(
       return '화물차·트레일러·운반차량 작업';
     case 'excavator':
     case 'construction_machinery':
+      return '굴착기·건설기계 작업';
     case 'excavation_shoring':
       return '굴착·가시설 토목 작업';
     case 'press':
       return '프레스·절곡·전단기 작업';
     case 'mixer_machine_tool':
-      return '컨베이어·회전체 점검/청소';
+      return '공작기계·혼합기·절삭 가공 작업';
     case 'conveyor_rotary':
       if (
         primaryCase.equip_group === 'waste_crusher' ||
@@ -498,8 +515,9 @@ export function resolveLegalReferenceForCase(
   let matchedBy: ResolvedLegalReference['matchedBy'] = 'case_keyword';
 
   // Priority 0: Single Source of Truth from build-time 5-axis taxonomy (`legal_group_key`) or Page 1 profile (`matched_profile_id`)
-  if (primaryCase.legal_group_key && legalDb.groups[primaryCase.legal_group_key]) {
-    bestKey = primaryCase.legal_group_key;
+  const explicitGroupKey = resolveAvailableLegalGroupKey(legalDb, primaryCase.legal_group_key);
+  if (explicitGroupKey) {
+    bestKey = explicitGroupKey;
     bestScore = 1000;
     matchedBy = 'profile_hint';
   } else {
@@ -508,8 +526,9 @@ export function resolveLegalReferenceForCase(
       primaryCase,
       fullContextText
     );
-    if (profileHintKey && legalDb.groups[profileHintKey]) {
-      bestKey = profileHintKey;
+    const resolvedProfileKey = resolveAvailableLegalGroupKey(legalDb, profileHintKey);
+    if (resolvedProfileKey) {
+      bestKey = resolvedProfileKey;
       bestScore = 999;
       matchedBy = 'profile_hint';
     }
@@ -522,6 +541,9 @@ export function resolveLegalReferenceForCase(
     (primaryCase.industry === '건설현장' &&
       /롤러/.test(combinedEquipTitle) &&
       !/컨베이어/.test(fullContextText));
+  const roadRollerTargetKey = legalDb.groups['굴착기·건설기계 작업']
+    ? '굴착기·건설기계 작업'
+    : '굴착·가시설 토목 작업';
 
   const isMobileScaffoldOrLadder =
     !isAerialTruck &&
@@ -539,12 +561,19 @@ export function resolveLegalReferenceForCase(
     for (let i = 0; i < groupKeys.length; i++) {
       const key = groupKeys[i];
       if (isAerialTruck && key === '이동식 비계·사다리 작업') continue;
-      if (isRoadPavingRoller && key === '컨베이어·회전체 점검/청소') continue;
+      if (
+        isRoadPavingRoller &&
+        (key === '컨베이어·회전체 점검/청소' || key === '공작기계·혼합기·절삭 가공 작업')
+      ) {
+        continue;
+      }
       if (isMobileScaffoldOrLadder && key === '시스템·강관·외부 비계 작업') continue;
       if (isSystemOrExternalScaffold && key === '이동식 비계·사다리 작업') continue;
       if (
         isFireExplosionHazard &&
-        (key === '컨베이어·회전체 점검/청소' || key === '프레스·절곡·전단기 작업')
+        (key === '컨베이어·회전체 점검/청소' ||
+          key === '프레스·절곡·전단기 작업' ||
+          key === '공작기계·혼합기·절삭 가공 작업')
       ) {
         continue;
       }
@@ -563,7 +592,7 @@ export function resolveLegalReferenceForCase(
         }
       }
 
-      if (isRoadPavingRoller && key === '굴착·가시설 토목 작업') {
+      if (isRoadPavingRoller && key === roadRollerTargetKey) {
         score += 48;
       }
       if (
@@ -589,8 +618,8 @@ export function resolveLegalReferenceForCase(
   }
 
   if (!bestKey || bestScore < 18) {
-    if (isRoadPavingRoller && legalDb.groups['굴착·가시설 토목 작업']) {
-      bestKey = '굴착·가시설 토목 작업';
+    if (isRoadPavingRoller && legalDb.groups[roadRollerTargetKey]) {
+      bestKey = roadRollerTargetKey;
       matchedBy = 'case_keyword';
     } else if (legalDb.groups[primaryCase.work_type]) {
       bestKey = primaryCase.work_type;

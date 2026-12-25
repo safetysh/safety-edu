@@ -1753,6 +1753,10 @@ def _decode_shard_cases(shard):
             rec["sub_process"] = rec["work_type"]
         if "eg" in row:
             rec["eq_grp"] = get_s(row["eg"])
+        if "eif" in row:
+            rec["eq_inferred_from"] = get_s(row["eif"])
+        if "err" in row:
+            rec["eq_residual_reason"] = get_s(row["err"])
         if "rf" in row:
             rec["rf_cat"] = get_s(row["rf"])
         if "lg" in row:
@@ -1994,6 +1998,10 @@ def _encode_v4_shard_payload(industry, updated_at, cases_list, templates_out):
             row["tg"] = intern_s(rec["trade_grp"])
         if rec.get("eq_grp"):
             row["eg"] = intern_s(rec["eq_grp"])
+        if rec.get("eq_inferred_from"):
+            row["eif"] = intern_s(rec["eq_inferred_from"])
+        if rec.get("eq_residual_reason"):
+            row["err"] = intern_s(rec["eq_residual_reason"])
         if rec.get("rf_cat"):
             row["rf"] = intern_s(rec["rf_cat"])
         lg_str = (rec.get("legal_grp") or "").strip()
@@ -2452,7 +2460,11 @@ LEGAL_LAW_WHITELIST = [
     {"id": "R-60", "article_no": "제60조", "query": "강관비계의 구조", "short_label": "안전보건규칙 제60조(강관비계 구조)"},
     {"id": "R-68", "article_no": "제68조", "query": "이동식비계", "short_label": "안전보건규칙 제68조(이동식비계)"},
     {"id": "R-87", "article_no": "제87조", "query": "덮개", "short_label": "안전보건규칙 제87조(원동기·회전축 방지)"},
+    {"id": "R-88", "article_no": "제88조", "query": "동력차단장치", "short_label": "안전보건규칙 제88조(기계 동력차단장치)"},
+    {"id": "R-89", "article_no": "제89조", "query": "운전 시작 전 조치", "short_label": "안전보건규칙 제89조(운전 시작 전 조치)"},
+    {"id": "R-90", "article_no": "제90조", "query": "날아오는 가공물", "short_label": "안전보건규칙 제90조(비래 가공물 위험 방지)"},
     {"id": "R-92", "article_no": "제92조", "query": "정비 등의 작업 시의 운전정지 등", "short_label": "안전보건규칙 제92조(정비 시 운전정지)"},
+    {"id": "R-93", "article_no": "제93조", "query": "방호장치의 해체 금지", "short_label": "안전보건규칙 제93조(방호장치 해체 금지)"},
     {"id": "R-103", "article_no": "제103조", "query": "프레스 등의 위험 방지", "short_label": "안전보건규칙 제103조(프레스 위험 방지)"},
     {"id": "R-140", "article_no": "제140조", "query": "폭풍에 의한 이탈 방지", "short_label": "안전보건규칙 제140조(크레인 이탈 방지)"},
     {"id": "R-146", "article_no": "제146조", "query": "크레인 작업 시의 조치", "short_label": "안전보건규칙 제146조(크레인 작업 조치)"},
@@ -2469,6 +2481,9 @@ LEGAL_LAW_WHITELIST = [
     {"id": "R-186", "article_no": "제186조", "query": "고소작업대 설치 등의 조치", "short_label": "안전보건규칙 제186조(고소작업대 조치)"},
     {"id": "R-191", "article_no": "제191조", "query": "컨베이어", "short_label": "안전보건규칙 제191조(컨베이어 이탈 방지)"},
     {"id": "R-198", "article_no": "제198조", "query": "건설기계", "short_label": "안전보건규칙 제198조(건설기계 낙하물 보호)"},
+    {"id": "R-199", "article_no": "제199조", "query": "전도 등의 방지", "short_label": "안전보건규칙 제199조(건설기계 전도 방지)"},
+    {"id": "R-200", "article_no": "제200조", "query": "접촉 방지", "short_label": "안전보건규칙 제200조(건설기계 접촉 방지)"},
+    {"id": "R-204", "article_no": "제204조", "query": "주용도 외의 사용 제한", "short_label": "안전보건규칙 제204조(건설기계 주용도 외 사용 제한)"},
     {"id": "R-205", "article_no": "제205조", "query": "안전블록", "short_label": "안전보건규칙 제205조(건설기계 붐·암 강하 방지)"},
     {"id": "R-206", "article_no": "제206조", "query": "안전블록", "short_label": "안전보건규칙 제206조(차량계 건설기계 수리 조치)"},
     {"id": "R-232", "article_no": "제232조", "query": "폭발 또는 화재 등의 예방", "short_label": "안전보건규칙 제232조(폭발·화재 예방)"},
@@ -2482,6 +2497,8 @@ LEGAL_LAW_WHITELIST = [
     {"id": "R-619", "article_no": "제619조", "query": "밀폐공간", "short_label": "안전보건규칙 제619조(밀폐공간 작업 프로그램)"},
     {"id": "R-619-2", "article_no": "제619조의2", "query": "밀폐공간", "short_label": "안전보건규칙 제619조의2(산소·유해가스 측정·기록)"},
 ]
+WHITELISTED_LAWS = LEGAL_LAW_WHITELIST
+VERIFIED_SPLIT_LAW_IDS = ["R-88", "R-89", "R-90", "R-93", "R-199", "R-200", "R-204"]
 
 # Conflict Blocklist: outdated cat 5 notices whose thresholds contradict amended cat 4 rules
 CONFLICT_NOTICE_BLOCKLIST = [
@@ -2801,6 +2818,78 @@ LEGAL_WORK_GROUPS = [
         "guide_preferred_prefixes": ["M", "C", "G"],
     },
 ]
+
+# Empirically verified 6-axis legal split candidates (probed live against MOLEG eflaw MST=273603
+# & KOSHA Open API getKoshaGuide/smartSearch cat 5·6 on 2026-12-23).
+# Only candidates passing ALL 6 axes (mandatory laws, unique KOSHA GUIDE, Korean QR,
+# multilingual media, 0 conflicts, 0 impact on existing 25 groups) are registered here.
+VERIFIED_LEGAL_SPLIT_GROUPS = [
+    {
+        "work_type": "공작기계·혼합기·절삭 가공 작업",
+        "industry": "제조업",
+        "match_keywords": [
+            "공작기계", "선반", "밀링", "보링", "머시닝센터", "드릴기", "연삭기", "그라인더",
+            "절삭", "혼합기", "배합기", "교반기", "분쇄기", "톱기계",
+        ],
+        "law_ids": ["R-87", "R-88", "R-89", "R-90", "R-92", "R-93"],
+        "notice_query": "공작기계",
+        "media_queries": ["혼합기 끼임", "공작기계 안전", "절삭기계", "선반 밀링", "교반기 끼임"],
+        "guide_keywords": ["혼합기", "연삭기", "파쇄기", "공작기계", "교반기", "선반", "밀링", "절삭", "분쇄기"],
+        "guide_exclude_keywords": ["컨베이어", "공기질", "방사선", "인화성"],
+        "guide_preferred_prefixes": ["M", "G"],
+    },
+    {
+        "work_type": "굴착기·건설기계 작업",
+        "industry": "건설현장",
+        "match_keywords": [
+            "굴착기", "포크레인", "백호", "차량계 건설기계", "건설기계", "불도저", "로더",
+            "타이어롤러", "진동롤러", "로드롤러", "도로롤러", "로울러", "항타기", "천공기",
+            "그레이더", "아스팔트 피니셔",
+        ],
+        "law_ids": ["R-198", "R-199", "R-200", "R-204", "R-205", "R-206"],
+        "notice_query": "건설기계",
+        "media_queries": ["차량계 건설기계", "건설기계 충돌", "항타기 작업안전", "굴착기"],
+        "guide_keywords": ["건설기계", "건설장비", "굴착기", "항타기", "덤프트럭"],
+        "guide_exclude_keywords": ["롤러기", "흙막이", "지보공", "공기질", "방사선"],
+        "guide_preferred_prefixes": ["C", "M", "G"],
+    },
+]
+
+LEGAL_SPLIT_PROBE_SUMMARY = {
+    "공작기계·혼합기·절삭 가공 작업": {
+        "status": "PASS",
+        "equip_groups": ["mixer_machine_tool"],
+        "laws": "6/6 (R-87, R-88*, R-89*, R-90*, R-92, R-93* — 제98조·제223조는 실조회 결과 차량계 제한속도/산업용 로봇 조문으로 제외)",
+        "guides": "3/3 신규 고유 (B-M-2-2025, B-M-39-2026, B-M-3-2025)",
+        "korean_qr": "4/4 신규 고유 + aux 3",
+        "i18n_media": "6/6개국어 6건 (전체 신규 고유)",
+        "conflicts": 0,
+        "notes": "6축 전수 통과 — LEGAL_WORK_GROUPS / VERIFIED_LEGAL_SPLIT_GROUPS 등록 완료",
+    },
+    "지붕·채광창·슬레이트 작업": {
+        "status": "HOLD",
+        "equip_groups": ["roof_skylight"],
+        "laws": "4/4 (R-45, R-42, R-13*, R-14)",
+        "guides": "1/3 (C-59-2022 1건만 존재하며 기존 '철골·지붕 고소 작업'과 100% 중복 · 신규 고유 지침 0건)",
+        "korean_qr": "4/4 확보 가능 (채광창/슬레이트/지붕공사/지붕 판넬 확장 질의 시 신규 4건+ 존재)",
+        "i18n_media": "7개 언어(multi 포함) 13건 (신규 6건)",
+        "conflicts": 0,
+        "notes": "보류(HOLD): Axis 2(고유 KOSHA GUIDE) 미충족 — 엄격한 6축 정책에 따라 기존 그룹 복제 없이 미등록",
+    },
+    "굴착기·건설기계 작업": {
+        "status": "PASS",
+        "equip_groups": ["excavator", "construction_machinery"],
+        "laws": "6/6 (R-198, R-199*, R-200*, R-204*, R-205, R-206 — 제221조 항타기 가스배관 조문은 항타기 단독 분리 시 검토)",
+        "guides": "3/3 (D-C-10-2026 신규, C-48-2022 신규, D-C-4-2025 핵심 — M-135-2023 롤러기 오매칭 제외)",
+        "korean_qr": "4/4 (신규 2건: 차량계 건설기계 OPL·건설기계 충돌 포스터 + 핵심 굴착기 2건)",
+        "i18n_media": "7개 언어(multi 포함) 15건 (건설기계 충돌 예방 포스터 6개국어 + 굴착기 16개국어 포함)",
+        "conflicts": 0,
+        "notes": "6축 전수 통과 — LEGAL_WORK_GROUPS / VERIFIED_LEGAL_SPLIT_GROUPS 등록 완료",
+    },
+}
+
+LEGAL_WORK_GROUPS.extend(VERIFIED_LEGAL_SPLIT_GROUPS)
+
 
 QR_MEDIA_PRIORITY = {"동영상": 5, "OPS": 4, "포스터": 3, "리플릿": 2, "애니메이션": 1}
 AUX_MEDIA_STYLES = {"교안(PPT)", "책자"}
@@ -3665,6 +3754,17 @@ def build_legal_references_db(service_key, output_dir, secrets, law_oc=None):
         "groups": i18n_groups_out,
     }
 
+    if len(groups_out) < LEGAL_BASELINE_MIN_GROUPS:
+        raise RuntimeError(f"법령 그룹 수 기준 미달({len(groups_out)} < {LEGAL_BASELINE_MIN_GROUPS}) — 기존 파일 유지")
+    if len(laws_by_id) < LEGAL_BASELINE_MIN_LAWS:
+        raise RuntimeError(f"법령 조문 수 기준 미달({len(laws_by_id)} < {LEGAL_BASELINE_MIN_LAWS}) — 기존 파일 유지")
+    if len(guides_by_no) < LEGAL_BASELINE_MIN_GUIDES:
+        raise RuntimeError(f"코샤가이드 수 기준 미달({len(guides_by_no)} < {LEGAL_BASELINE_MIN_GUIDES}) — 기존 파일 유지")
+    if len(i18n_groups_out) < I18N_BASELINE_MIN_GROUPS:
+        raise RuntimeError(f"다국어 그룹 수 기준 미달({len(i18n_groups_out)} < {I18N_BASELINE_MIN_GROUPS}) — 기존 파일 유지")
+    if total_i18n_media < I18N_BASELINE_MIN_ITEMS:
+        raise RuntimeError(f"다국어 미디어 건수 기준 미달({total_i18n_media} < {I18N_BASELINE_MIN_ITEMS}) — 기존 파일 유지")
+
     os.makedirs(output_dir, exist_ok=True)
     tmp_path = out_path + ".tmp"
     with open(tmp_path, "w", encoding="utf-8") as f:
@@ -4065,6 +4165,236 @@ def _sync_local_i18n_media_hygiene(output_dir):
     )
 
 
+LEGAL_BASELINE_MIN_GROUPS = 25
+LEGAL_BASELINE_MIN_LAWS = 41
+LEGAL_BASELINE_MIN_GUIDES = 58
+I18N_BASELINE_MIN_GROUPS = 25
+I18N_BASELINE_MIN_ITEMS = 203
+
+
+def _assert_legal_preservation_guard(before_leg, after_leg, before_i18n, after_i18n):
+    """
+    Fail-Closed Drop Guard guaranteeing existing 25 groups / 41 laws / 58 guides and
+    25 i18n groups / 203 media items are NEVER reduced or deleted.
+    """
+    b_groups = before_leg.get("groups") or {}
+    a_groups = after_leg.get("groups") or {}
+    b_laws = before_leg.get("laws_by_id") or {}
+    a_laws = after_leg.get("laws_by_id") or {}
+    b_guides = before_leg.get("guides_by_no") or {}
+    a_guides = after_leg.get("guides_by_no") or {}
+    b_ig = before_i18n.get("groups") or {}
+    a_ig = after_i18n.get("groups") or {}
+    a_i18n_total = sum(len(v) for lm in a_ig.values() for v in lm.values())
+
+    errors = []
+    missing_groups = sorted(set(b_groups) - set(a_groups))
+    missing_laws = sorted(set(b_laws) - set(a_laws))
+    missing_guides = sorted(set(b_guides) - set(a_guides))
+    missing_i18n_groups = sorted(set(b_ig) - set(a_ig))
+
+    if missing_groups:
+        errors.append(f"기존 법령 그룹 누락: {missing_groups}")
+    if missing_laws:
+        errors.append(f"기존 법령 조문 누락: {missing_laws}")
+    if missing_guides:
+        errors.append(f"기존 코샤가이드 누락: {missing_guides[:10]}")
+    if missing_i18n_groups:
+        errors.append(f"기존 다국어 그룹 누락: {missing_i18n_groups}")
+    if len(a_groups) < max(LEGAL_BASELINE_MIN_GROUPS, len(b_groups)):
+        errors.append(f"법령 그룹 수 감소: {len(b_groups)} -> {len(a_groups)}")
+    if len(a_laws) < max(LEGAL_BASELINE_MIN_LAWS, len(b_laws)):
+        errors.append(f"법령 조문 수 감소: {len(b_laws)} -> {len(a_laws)}")
+    if len(a_guides) < max(LEGAL_BASELINE_MIN_GUIDES, len(b_guides)):
+        errors.append(f"코샤가이드 수 감소: {len(b_guides)} -> {len(a_guides)}")
+    if len(a_ig) < max(I18N_BASELINE_MIN_GROUPS, len(b_ig)):
+        errors.append(f"다국어 그룹 수 감소: {len(b_ig)} -> {len(a_ig)}")
+    if a_i18n_total < I18N_BASELINE_MIN_ITEMS:
+        errors.append(f"다국어 미디어 건수 미달: {a_i18n_total} < {I18N_BASELINE_MIN_ITEMS}")
+
+    if errors:
+        raise RuntimeError("법령·다국어 보존 가드(Drop Guard) 위반 — 기존 파일 보존: " + " | ".join(errors))
+
+
+def run_sync_verified_legal_splits(output_dir):
+    """
+    Surgically adds ONLY 6-axis API-verified legal split groups (`VERIFIED_LEGAL_SPLIT_GROUPS`)
+    and their new whitelisted mandatory laws / guides / Korean QR / multilingual media into
+    existing `refs_legal.json` and `refs_media_i18n.json`.
+    Preserves all existing 25 groups / 41 laws / 58 guides / 203 i18n items 100%.
+    """
+    load_dotenv_file(DEFAULT_ENV_PATH)
+    raw_base_key = (
+        os.environ.get("KOSHA_API_KEY", "").strip()
+        or os.environ.get("DATA_GO_KR_API_KEY", "").strip()
+    )
+    raw_law_oc = os.environ.get("LAW_OC", "").strip()
+    if not raw_base_key:
+        print("ERROR: KOSHA_API_KEY (또는 DATA_GO_KR_API_KEY) 환경변수가 설정되지 않았습니다.")
+        sys.exit(1)
+
+    base_key = unquote(raw_base_key)
+    secrets = [s for s in (raw_base_key, base_key, raw_law_oc) if s]
+
+    refs_path = os.path.join(output_dir, REFS_LEGAL_FILENAME)
+    i18n_path = os.path.join(output_dir, REFS_MEDIA_I18N_FILENAME)
+    if not os.path.exists(refs_path) or not os.path.exists(i18n_path):
+        print(f"ERROR: 기존 참조 파일이 없습니다: {refs_path} / {i18n_path}")
+        sys.exit(1)
+
+    with open(refs_path, "r", encoding="utf-8") as f:
+        before_leg = json.load(f)
+    with open(i18n_path, "r", encoding="utf-8") as f:
+        before_i18n = json.load(f)
+
+    after_leg = copy.deepcopy(before_leg)
+    after_i18n = copy.deepcopy(before_i18n)
+
+    laws_by_id = after_leg.setdefault("laws_by_id", {})
+    notices_by_id = after_leg.setdefault("notices_by_id", {})
+    guides_by_no = after_leg.setdefault("guides_by_no", {})
+    groups_out = after_leg.setdefault("groups", {})
+    i18n_groups_out = after_i18n.setdefault("groups", {})
+
+    # 1. Fetch fresh whitelisted laws (MOLEG primary / cat 4 fallback) and ONLY merge new IDs
+    fetched_laws = fetch_whitelisted_laws(base_key, secrets, law_oc=raw_law_oc or None)
+    added_laws = 0
+    for lid in VERIFIED_SPLIT_LAW_IDS:
+        if lid in fetched_laws and lid not in laws_by_id:
+            laws_by_id[lid] = fetched_laws[lid]
+            added_laws += 1
+
+    # 2. Fetch live KOSHA guide catalog
+    all_guides = fetch_all_kosha_guides(base_key, secrets)
+    if len(all_guides) < 100:
+        raise RuntimeError(f"코샤가이드 수집 건수 부족({len(all_guides)}건) — 기존 파일 유지")
+
+    synced_at = time.strftime("%Y-%m-%d")
+    added_groups = 0
+    added_i18n_groups = 0
+
+    for gcfg in VERIFIED_LEGAL_SPLIT_GROUPS:
+        wt = gcfg["work_type"]
+        valid_law_ids = [lid for lid in gcfg["law_ids"] if lid in laws_by_id]
+        group_latest_amended = max(
+            (laws_by_id[lid].get("latest_amended_date", "") for lid in valid_law_ids if laws_by_id[lid].get("latest_amended_date")),
+            default="",
+        )
+
+        notice_ids = []
+        blocked_conflicts = []
+        nq = gcfg.get("notice_query")
+        if nq:
+            try:
+                cat5_items = _smart_search_items(base_key, nq, 5, 5, secrets)
+            except Exception as e:
+                print(f"[WARN] smartSearch cat5 '{nq}' 실패: {mask_secrets(e, secrets)}")
+                cat5_items = []
+            time.sleep(0.1)
+            for it in cat5_items:
+                ntitle = re.sub(r"\s+", " ", str(it.get("title") or "")).strip()
+                ncontent = clean_legal_text(it.get("content") or "")
+                if is_noise_legal_title(ntitle) or not ncontent:
+                    continue
+                conflict_reason = check_conflict_blocklist(ntitle, ncontent)
+                if conflict_reason:
+                    blocked_conflicts.append({"title": ntitle, "reason": conflict_reason})
+                    continue
+                if len(notice_ids) < 1:
+                    nid = "N-" + hashlib.sha1(ntitle.encode("utf-8")).hexdigest()[:8].upper()
+                    if nid not in notices_by_id:
+                        notices_by_id[nid] = {
+                            "id": nid,
+                            "doc_id": str(it.get("doc_id") or "").strip(),
+                            "tier": 2,
+                            "tier_label": "고시·표준안전작업지침",
+                            "title": ntitle,
+                            "latest_amended_date": extract_latest_amended_date(ncontent),
+                            "content": ncontent[:900],
+                        }
+                    notice_ids.append(nid)
+
+        matched_guides = match_guides_for_group(all_guides, gcfg, group_latest_amended, synced_at)
+        group_guide_refs = []
+        for mg in matched_guides:
+            g = mg["guide"]
+            if g["no"] not in guides_by_no:
+                guides_by_no[g["no"]] = {
+                    "no": g["no"],
+                    "name": g["name"],
+                    "published_date": g["published_date"],
+                    "download_url": g["download_url"],
+                    "file_format": g["file_format"],
+                }
+            group_guide_refs.append({
+                "no": g["no"],
+                "staleness_level": mg["staleness_level"],
+                "staleness_note": mg["staleness_note"],
+            })
+
+        qr_media, aux_media, i18n_by_lang, _media_calls = fetch_media_for_group(base_key, gcfg, secrets)
+        if not valid_law_ids or not group_guide_refs or not qr_media or not i18n_by_lang:
+            raise RuntimeError(
+                f"검증 분리 그룹 '{wt}' 6축 데이터 확보 실패 "
+                f"(laws={len(valid_law_ids)}, guides={len(group_guide_refs)}, qr={len(qr_media)}, i18n={len(i18n_by_lang)}) — 기존 파일 유지"
+            )
+
+        if wt not in groups_out:
+            added_groups += 1
+        groups_out[wt] = {
+            "work_type": wt,
+            "industry": gcfg["industry"],
+            "match_keywords": gcfg["match_keywords"],
+            "law_ids": valid_law_ids,
+            "notice_ids": notice_ids,
+            "blocked_conflicts": blocked_conflicts,
+            "guides": group_guide_refs,
+            "qr_media": qr_media,
+            "aux_media": aux_media,
+        }
+
+        if wt not in i18n_groups_out:
+            added_i18n_groups += 1
+        i18n_groups_out[wt] = i18n_by_lang
+
+    total_media = sum(
+        len(g.get("qr_media") or []) + len(g.get("aux_media") or [])
+        for g in groups_out.values()
+    )
+    total_i18n_media = sum(
+        len(v) for lm in i18n_groups_out.values() for v in lm.values()
+    )
+
+    after_leg["synced_at"] = synced_at
+    leg_stats = after_leg.setdefault("stats", {})
+    leg_stats["groups_count"] = len(groups_out)
+    leg_stats["group_count"] = len(groups_out)
+    leg_stats["laws_count"] = len(laws_by_id)
+    leg_stats["law_count"] = len(laws_by_id)
+    leg_stats["notices_count"] = len(notices_by_id)
+    leg_stats["guides_catalog_count"] = len(all_guides)
+    leg_stats["guides_mapped_count"] = len(guides_by_no)
+    leg_stats["guide_count"] = len(guides_by_no)
+    leg_stats["media_mapped_count"] = total_media
+
+    after_i18n["synced_at"] = synced_at
+    after_i18n["stats"] = {
+        "groups_with_i18n": len(i18n_groups_out),
+        "total_i18n_media": total_i18n_media,
+    }
+
+    # Strict Fail-Closed Drop Guard before atomic write
+    _assert_legal_preservation_guard(before_leg, after_leg, before_i18n, after_i18n)
+
+    _atomic_write_json(refs_path, after_leg)
+    _atomic_write_json(i18n_path, after_i18n)
+    print(
+        f"[검증 법령그룹 외과적 동기화 완료] groups={len(groups_out)} (+{added_groups}) · "
+        f"laws={len(laws_by_id)} (+{added_laws}) · guides={len(guides_by_no)} · "
+        f"media={total_media} | i18n={len(i18n_groups_out)}그룹 (+{added_i18n_groups}) · {total_i18n_media}건"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description="KOSHA 통합 오픈API + 국가법령정보센터(MOLEG) 수집 파이프라인")
     parser.add_argument(
@@ -4085,17 +4415,26 @@ def main():
     parser.add_argument(
         "--only-legal",
         action="store_true",
-        help="1단계 DB는 유지하고 2단계 법령·코샤가이드·공단 미디어(refs_legal.json)만 갱신합니다.",
+        help="1단계 DB는 유지하고 2단계 법령·코샤가이드·공단 미디어(refs_legal.json)만 갱신합니다 (검증 분리 후보 자동 포함).",
+    )
+    parser.add_argument(
+        "--sync-verified-legal-splits",
+        action="store_true",
+        help="실 API 6축 검증 통과 법령 분리 후보와 신규 화이트리스트 조문·지침·QR·다국어만 refs_legal.json / refs_media_i18n.json에 외과적으로 추가합니다 (기존 25개 그룹 보존 가드 적용).",
     )
     parser.add_argument(
         "--audit-laws-moleg",
+        "--audit-moleg-laws",
+        dest="audit_laws_moleg",
         action="store_true",
-        help="국가법령정보센터(LAW_OC, eflaw) 최신 현행 조문과 로컬 refs_legal.json을 대조·검증합니다 (읽기 전용).",
+        help="국가법령정보센터(LAW_OC, eflaw) 최신 현행 조문과 로컬 refs_legal.json을 대조·검증합니다 (읽기 전용, 별칭: --audit-moleg-laws).",
     )
     parser.add_argument(
         "--sync-laws-moleg",
+        "--sync-moleg-laws",
+        dest="sync_laws_moleg",
         action="store_true",
-        help="국가법령정보센터(LAW_OC, eflaw) 최신 현행 조문으로 refs_legal.json의 강제 법규(laws_by_id)만 갱신합니다.",
+        help="국가법령정보센터(LAW_OC, eflaw) 최신 현행 조문으로 refs_legal.json의 강제 법규(laws_by_id)만 갱신합니다 (별칭: --sync-moleg-laws).",
     )
     parser.add_argument(
         "--output-dir",
@@ -4106,6 +4445,8 @@ def main():
 
     if args.reclassify_local:
         reclassify_local_shards(args.output_dir)
+    elif args.sync_verified_legal_splits:
+        run_sync_verified_legal_splits(args.output_dir)
     elif args.audit_laws_moleg:
         run_moleg_laws_sync_or_audit(args.output_dir, apply_changes=False)
     elif args.sync_laws_moleg:

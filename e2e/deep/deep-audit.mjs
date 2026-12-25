@@ -16,18 +16,26 @@ function loadAllShardCasesMeta() {
     const raw = JSON.parse(fs.readFileSync(path.join(dataDir, sf), 'utf-8'));
     const ind = raw.industry;
     const sDict = raw.s_dict || [];
+    const fDict = raw.f_dict || [];
     const resolveS = (v) => (typeof v === 'number' ? sDict[v] || '' : v || '');
+    const resolveF = (v) => (typeof v === 'number' ? fDict[v] || '' : v || '');
     for (const c of raw.cases || []) {
+      const workType = resolveS(c.w);
+      const eqGrp = resolveS(c.eg) || 'general_facility';
+      const legalGrp = resolveS(c.lg) || workType;
+      const title = String(resolveF(c.ti) || resolveF(c.hf) || '').trim();
       records.push({
         id: c.id,
         industry: ind,
         sourceType: c.st === 'F' ? 'FATALITY' : c.st === 'S' ? 'SIF' : 'CASE',
-        workType: resolveS(c.w),
+        workType,
         equipment: resolveS(c.e),
         hazardType: resolveS(c.h),
-        title: String(c.ti || '').trim(),
+        eqGrp,
+        legalGrp,
+        title,
         overviewLen: String(c.ov || '').trim().length,
-        hasSpecialChars: /[<>『』"'\[\]()]/.test(String(c.ti || '') + String(c.ov || '')),
+        hasSpecialChars: /[<>『』"'\[\]()]/.test(title + String(c.ov || '')),
       });
     }
   }
@@ -52,7 +60,27 @@ export function buildSmartSample(maxCases = 130) {
     }
   }
 
-  // 2. Representative for every distinct hazardType per industry
+  // 2. Stratified representative for every (industry, eq_grp)
+  const eqSeen = new Set();
+  for (const r of all) {
+    const key = `${r.industry}|${r.eqGrp}`;
+    if (!eqSeen.has(key)) {
+      eqSeen.add(key);
+      add(r, `설비그룹(${r.industry}/${r.eqGrp})`);
+    }
+  }
+
+  // 3. Stratified representative for every (legal_grp)
+  const lgSeen = new Set();
+  for (const r of all) {
+    const key = r.legalGrp;
+    if (key && !lgSeen.has(key)) {
+      lgSeen.add(key);
+      add(r, `법령그룹(${r.legalGrp})`);
+    }
+  }
+
+  // 4. Representative for every distinct hazardType per industry
   const hazSeen = new Set();
   for (const r of all) {
     const key = `${r.industry}|${r.hazardType}`;
@@ -62,24 +90,24 @@ export function buildSmartSample(maxCases = 130) {
     }
   }
 
-  // 3. Longest titles (top 20)
+  // 5. Longest titles (top 20)
   const byTitleLen = [...all].sort((a, b) => b.title.length - a.title.length);
   for (const r of byTitleLen.slice(0, 20)) {
     add(r, `극단-장문제목(${r.title.length}자)`);
   }
 
-  // 4. Shortest titles (top 8)
+  // 6. Shortest titles (top 8)
   for (const r of byTitleLen.slice(-8)) {
     add(r, `극단-단문제목(${r.title.length}자)`);
   }
 
-  // 5. Longest overviews (top 25)
+  // 7. Longest overviews (top 25)
   const byOvLen = [...all].sort((a, b) => b.overviewLen - a.overviewLen);
   for (const r of byOvLen.slice(0, 25)) {
     add(r, `극단-장문개요(${r.overviewLen}자)`);
   }
 
-  // 6. Special-character / angle-bracket / double-corner-bracket cases (top 20)
+  // 8. Special-character / angle-bracket / double-corner-bracket cases (top 20)
   const special = all.filter((r) => /[<>『』]/.test(r.title));
   for (const r of special.slice(0, 20)) {
     add(r, '특수문자-포함');
@@ -106,11 +134,24 @@ export async function runDeepAudit(page, ctx, globalStartMs) {
 
   await runScenario(ctx, page, {
     id: 'D01-smart-db-overflow-scan',
-    name: `DB 스마트 샘플링 ${samples.length}건 A4/화면 넘침 전수 스캔 (10건 체크포인트)`,
+    name: `DB 스마트 샘플링 ${samples.length}건 A4 1·2면 넘침 전수 스캔 (10건 체크포인트)`,
     featureGroup: 'Deep 전수 스캔',
     async fn(p, c, api) {
       await p.setViewportSize({ width: 1440, height: 900 });
       const aside = p.locator('aside');
+
+      // Enable 2면 참고 별지 so both Page 1 and Page 2 are verified for overflow
+      await aside.getByRole('button', { name: '제작 설정' }).click();
+      await p.waitForTimeout(150);
+      const p2Switch = aside
+        .locator('label', { hasText: '2면 참고 별지 출력' })
+        .first()
+        .getByRole('switch');
+      const prevP2State = await p2Switch.getAttribute('aria-checked');
+      if (prevP2State !== 'true') {
+        await p2Switch.click();
+        await p.waitForTimeout(200);
+      }
 
       api.step('사례 검색 탭 진입 및 전 업종 DB 로드 완료 대기');
       await aside.getByRole('button', { name: /사례 검색/ }).click();
@@ -172,24 +213,32 @@ export async function runDeepAudit(page, ctx, globalStartMs) {
 
         const screenOv = await measureA4PagesOverflow(p, 'main');
         const p1 = screenOv.pages[0];
+        const p2 = screenOv.pages[1];
         deepSummary.checkedCount += 1;
 
-        if (p1 && p1.hasOverflow) {
+        const badPages = [];
+        if (p1 && p1.hasOverflow) badPages.push({ label: 'P1', page: p1 });
+        if (p2 && p2.hasOverflow) badPages.push({ label: 'P2', page: p2 });
+
+        if (badPages.length > 0) {
           const snap =
             deepSummary.overflowCases.length < 15
               ? await c.captureScreenshot(p, `deep_overflow_${item.id}`)
               : null;
-          deepSummary.overflowCases.push({
-            id: item.id,
-            industry: item.industry,
-            sourceType: item.sourceType,
-            sampleReason: item.sampleReason,
-            title: item.title.slice(0, 60),
-            pageOverflowPx: p1.pageOverflowPx,
-            maxInnerOverflowPx: p1.maxInnerOverflowPx,
-            footerClippedPx: p1.footerClippedPx,
-            screenshot: snap,
-          });
+          for (const bp of badPages) {
+            deepSummary.overflowCases.push({
+              id: item.id,
+              pageLabel: bp.label,
+              industry: item.industry,
+              sourceType: item.sourceType,
+              sampleReason: item.sampleReason,
+              title: item.title.slice(0, 60),
+              pageOverflowPx: bp.page.pageOverflowPx,
+              maxInnerOverflowPx: bp.page.maxInnerOverflowPx,
+              footerClippedPx: bp.page.footerClippedPx,
+              screenshot: snap,
+            });
+          }
         }
 
         // Save checkpoint every 10 cases
@@ -206,22 +255,36 @@ export async function runDeepAudit(page, ctx, globalStartMs) {
         }
       }
 
+      // Restore previous Page 2 Appendix toggle state before D02
+      await aside.getByRole('button', { name: '제작 설정' }).click();
+      await p.waitForTimeout(120);
+      if (prevP2State !== 'true') {
+        const sw = aside
+          .locator('label', { hasText: '2면 참고 별지 출력' })
+          .first()
+          .getByRole('switch');
+        if ((await sw.getAttribute('aria-checked')) === 'true') {
+          await sw.click();
+          await p.waitForTimeout(150);
+        }
+      }
+
       api.setDetail('checkedCount', deepSummary.checkedCount);
       api.setDetail('overflowCount', deepSummary.overflowCases.length);
       if (deepSummary.overflowCases.length > 0) {
         const sampleList = deepSummary.overflowCases
           .slice(0, 5)
-          .map((o) => `${o.id}(inner+${o.maxInnerOverflowPx}px)`)
+          .map((o) => `${o.id}#${o.pageLabel}(inner+${o.maxInnerOverflowPx}px)`)
           .join(', ');
         await api.failWithSnap(
-          `스마트 샘플 ${deepSummary.checkedCount}건 중 ${deepSummary.overflowCases.length}건 A4 1면 넘침 감지: ${sampleList}`,
+          `스마트 샘플 ${deepSummary.checkedCount}건 중 ${deepSummary.overflowCases.length}건 A4 1·2면 넘침 감지: ${sampleList}`,
           '보통',
           'deep-a4-overflow'
         );
       } else {
         api.assert(
           deepSummary.checkedCount > 0,
-          `스마트 샘플 ${deepSummary.checkedCount}건 A4 1면 넘침 0건 통과`
+          `스마트 샘플 ${deepSummary.checkedCount}건 A4 1·2면 넘침 0건 통과`
         );
       }
     },

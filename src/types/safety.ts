@@ -111,6 +111,14 @@ export interface AccidentCase {
   sif_match_score?: number;
   /** Original pre-reclassification KOSHA API classification provenance (`orig_ind|orig_wt|orig_sp_or_pr`). */
   orig_classification?: string;
+  /** Auxiliary equipment inference provenance (e.g. `overview_situation_aux`). */
+  eq_inferred_from?: string;
+  /** Residual reason when equipment remained unmapped (e.g. `NO_MACHINERY_MENTION`). */
+  eq_residual_reason?: string;
+  /** Canonical `(equip_group::risk_factor_code)` composite hazard matrix key. */
+  composite_hazard_key?: string;
+  /** Source of composite hazard O·X / KYT / TBM enrichment. */
+  composite_hazard_source?: 'explicit_matrix' | 'dynamic_combiner';
 }
 
 export type MeasureSourceFilter =
