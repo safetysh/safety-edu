@@ -1,7 +1,7 @@
 {
   "version": "2.0",
-  "generated_at": "2026-12-25T21:57:00+09:00",
-  "sha256": "a29884074c0ee88092f1e2dcacedecd03daa31ed835610f341b59856e3d0e2e8",
+  "generated_at": "2026-12-26T08:47:06+09:00",
+  "sha256": "e63a4c7019cff55b06a2557e2680991e61e9501b4bc3971e39d75826d9007374",
   "api_9_health": {
     "ref_1_industry_codes": {
       "count": 232,
@@ -46,7 +46,7 @@
   "learned_counts": {
     "machinery_to_eq_grp": 1125,
     "sif_observed_added": 437,
-    "sif_cooccur_eq_grp": 313,
+    "sif_cooccur_eq_grp": 311,
     "con_trade_to_work_type": 51,
     "con_sub_to_work_type": 169,
     "industry_code_to_industry": 232,
@@ -1213,7 +1213,6 @@
     "고온물질고온의수첨유|질식중독": "confined_space",
     "고온물질스팀|질식중독": "confined_space",
     "고온물질스팀|화재폭발": "hot_work_fire",
-    "구조물선박블록|깔림뒤집힘": "hot_work_fire",
     "굴착기백호우|깔림뒤집힘": "excavator",
     "굴착기백호우|끼임": "excavator",
     "굴착기백호우|떨어짐": "excavator",
@@ -1236,7 +1235,6 @@
     "기타설비공기압축기|물체에맞음": "construction_machinery",
     "기타설비기계톱|물체에맞음": "forestry_agri",
     "기타설비배선용차단기|감전": "electrical",
-    "기타설비소각로|물체에맞음": "hot_work_fire",
     "기타설비예초기|물체에맞음": "forestry_agri",
     "기타설비코팅기냉각롤|끼임": "mixer_machine_tool",
     "기타차량농기계트랙터|깔림뒤집힘": "forestry_agri",
@@ -1378,7 +1376,7 @@
     "전기충전부고압충전전로|감전": "electrical",
     "전기충전부전선|감전": "electrical",
     "전기충전부콘센트|감전": "electrical",
-    "전주철탑|떨어짐": "edge_opening",
+    "전주철탑|떨어짐": "steel_structure",
     "전주철탑|물체에맞음": "crane_rigging",
     "절단기톱|끼임": "mixer_machine_tool",
     "줄걸이기구|물체에맞음": "crane_rigging",
