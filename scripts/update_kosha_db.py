@@ -3994,6 +3994,7 @@ def run_moleg_laws_sync_or_audit(output_dir, apply_changes=False):
 
     stats = refs_data.setdefault("stats", {})
     stats["laws_count"] = len(merged_laws)
+    stats["law_count"] = len(merged_laws)
     _refresh_group_guide_staleness(refs_data, synced_at)
 
     _atomic_write_json(refs_path, refs_data)

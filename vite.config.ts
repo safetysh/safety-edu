@@ -56,6 +56,31 @@ export default defineConfig(() => {
         '@': path.resolve(import.meta.dirname, '.'),
       },
     },
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              {
+                name: 'vendor-react',
+                test: /[\\/]node_modules[\\/](react|react-dom|scheduler|lucide-react)[\\/]/,
+                priority: 30,
+              },
+              {
+                name: 'data-i18n',
+                test: /[\\/]src[\\/]data[\\/](multilingualDict|equipCoreI18n)\.ts$/,
+                priority: 20,
+              },
+              {
+                name: 'data-hazard-matrix',
+                test: /[\\/]src[\\/]data[\\/](compositeHazardMatrix|fineHazardOverrides)\.ts$/,
+                priority: 20,
+              },
+            ],
+          },
+        },
+      },
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.

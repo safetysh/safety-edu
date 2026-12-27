@@ -34,7 +34,6 @@ import {
   AccidentCase,
   CustomSiteInfo,
   ForeignLanguageCode,
-  INDUSTRY_WORK_TYPES,
   IndustryType,
   MeasureSourceFilter,
   MetaSummaryData,
@@ -46,7 +45,6 @@ import {
   SourceType,
   TaxonomyFilter,
   VariationOption,
-  normalizeWorkTypeForIndustry,
 } from '../types/safety';
 import { FOREIGN_LANGUAGE_OPTIONS } from '../data/multilingualDict';
 import { SEASONAL_RISKS, SEASONAL_RISK_LIST } from '../data/seasonalRisks';
@@ -167,7 +165,7 @@ function getCaseShortBadge(item: AccidentCase): { label: string; color: string }
 
 export const ControlSidebar: React.FC<ControlSidebarProps> = ({
   industry,
-  workType,
+  workType: _workType,
   sourceFilter,
   taxonomyFilter,
   pinnedCaseId,
@@ -184,7 +182,7 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
   customDbCount,
   measurePresets,
   onSelectIndustry,
-  onSelectWorkType,
+  onSelectWorkType: _onSelectWorkType,
   onChangeSourceFilter,
   onChangeTaxonomyFilter,
   onPinCase,
@@ -2085,8 +2083,6 @@ export const ControlSidebar: React.FC<ControlSidebarProps> = ({
                         const st: SourceType = item.source_type || 'CASE';
                         const badge = getCaseShortBadge(item);
                         const isSelected = item.id === activeCaseId;
-                        const isNew =
-                          !isStd && st === 'FATALITY' && isOccurredWithinDays(item.occurred_date, 30);
                         const isSifMatchedFatal =
                           !isStd && st === 'FATALITY' && item.measure_source === 'kosha_sif_matched';
 

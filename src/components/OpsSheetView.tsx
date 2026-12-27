@@ -44,7 +44,6 @@ import {
   getResetMeasuresLabel,
   getSourceBrandStyle,
   getTbmSourceCaption,
-  hasOfficialKoshaMeasures,
   isOfficialKoshaApiCase,
   splitSifBracketHighlights,
 } from '../utils/textFit';
@@ -275,7 +274,6 @@ export const OpsSheetView: React.FC<OpsSheetViewProps> = React.memo(({
   const overviewFontPx = Math.min(OPS_MAX_OVERVIEW_PX, rawOverviewFontPx);
 
   const isOfficialKosha = isOfficialKoshaApiCase(c);
-  const hasOfficialMeasures = hasOfficialKoshaMeasures(c);
 
   const measuresSourceCaption = getMeasuresSourceCaption(c, isMeasuresEdited);
   const tbmSourceCaption = getTbmSourceCaption(c, isTbmEdited);

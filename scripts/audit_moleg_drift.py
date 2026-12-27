@@ -492,11 +492,13 @@ def extract_composite_matrix_entries(
     array_bracket_depth = 0
 
     block_start_re = re.compile(
-        r"export\s+const\s+(RF_DYNAMIC_OVERLAYS|COMPOSITE_HAZARD_PROFILES|FINE_HAZARD_OVERRIDES|EQ_PART_TBM_SUPPLEMENTS)\b"
+        r"export\s+const\s+(RF_DYNAMIC_OVERLAYS|COMPOSITE_HAZARD_PROFILES|FINE_HAZARD_OVERRIDES|EQ_PART_TBM_SUPPLEMENTS|RF_WORKER_SLOGANS|HAZARD_CANONICAL_SLOGANS|HAZARD_CANONICAL_TBM)\b"
     )
     overlay_key_re = re.compile(r"^\s*(RF_[A-Z0-9_]+)\s*:\s*\{")
     profile_key_re = re.compile(r"^\s*['\"]([^'\"]+::[^'\"]+)['\"]\s*:\s*\{")
     flat_kv_re = re.compile(r"^\s*['\"]([^'\"]+)['\"]\s*:\s*['\"]((?:\\.|[^'\"\\]){2,})['\"]")
+    unquoted_kv_re = re.compile(r"^\s*([A-Z0-9_]+)\s*:\s*['\"]((?:\\.|[^'\"\\]){2,})['\"]")
+    quoted_arr_start_re = re.compile(r"^\s*['\"]([^'\"]+)['\"]\s*:\s*\[(.*)")
     single_field_re = re.compile(r"^\s*(right|note|question)\s*:\s*(.+)")
     array_field_re = re.compile(r"^\s*(answers|tbm_supplement)\s*:\s*\[(.*)")
     str_literal_re = re.compile(r"['\"]((?:\\.|[^'\"\\]){2,})['\"]")
@@ -533,9 +535,9 @@ def extract_composite_matrix_entries(
             elif m_ov:
                 current_key = m_ov.group(1)
 
-        # Deliberately skip negative `wrong:` O·X examples
-        if current_block == "EQ_PART_TBM_SUPPLEMENTS" and brace_depth == 1:
-            m_kv = flat_kv_re.match(line)
+        # Flat string-map blocks (EQ_PART_TBM_SUPPLEMENTS, RF_WORKER_SLOGANS, HAZARD_CANONICAL_SLOGANS)
+        if current_block in ("EQ_PART_TBM_SUPPLEMENTS", "RF_WORKER_SLOGANS", "HAZARD_CANONICAL_SLOGANS") and brace_depth == 1:
+            m_kv = flat_kv_re.match(line) or unquoted_kv_re.match(line)
             if m_kv:
                 entries.append({
                     "target": target_label,
@@ -543,6 +545,40 @@ def extract_composite_matrix_entries(
                     "line": str(i + 1),
                     "text": m_kv.group(2).strip(),
                 })
+        elif current_block == "HAZARD_CANONICAL_TBM" and brace_depth == 1:
+            if in_array_field:
+                for m_str in str_literal_re.finditer(line):
+                    txt = m_str.group(1).strip()
+                    if txt:
+                        entries.append({
+                            "target": target_label,
+                            "item_id": f"{current_block}.{current_key}",
+                            "line": str(i + 1),
+                            "text": txt,
+                        })
+                array_bracket_depth += line.count("[") - line.count("]")
+                if array_bracket_depth <= 0:
+                    in_array_field = None
+                    array_bracket_depth = 0
+            else:
+                m_qarr = quoted_arr_start_re.match(line)
+                if m_qarr:
+                    current_key = m_qarr.group(1)
+                    rest = m_qarr.group(2)
+                    for m_str in str_literal_re.finditer(rest):
+                        txt = m_str.group(1).strip()
+                        if txt:
+                            entries.append({
+                                "target": target_label,
+                                "item_id": f"{current_block}.{current_key}",
+                                "line": str(i + 1),
+                                "text": txt,
+                            })
+                    depth_delta = 1 + rest.count("[") - rest.count("]")
+                    if depth_delta > 0:
+                        in_array_field = current_key
+                        array_bracket_depth = depth_delta
+        # Deliberately skip negative `wrong:` O·X examples
         elif not stripped.startswith("wrong:"):
             if in_array_field:
                 for m_str in str_literal_re.finditer(line):

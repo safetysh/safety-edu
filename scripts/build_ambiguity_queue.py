@@ -25,10 +25,8 @@ import argparse
 import glob
 import json
 import os
-import re
 import sys
 import tempfile
-import time
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
