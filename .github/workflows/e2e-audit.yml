@@ -52,11 +52,11 @@ jobs:
       - name: Install Playwright Chromium browser
         run: npx playwright install --with-deps chromium
 
-      - name: Static checks (lint & production build)
+      - name: Static checks (lint, production build & property tests)
         id: static_check
         run: |
           set +e
-          npm run lint && npm run build
+          npm run lint && npm run build && npm run test:health
           EC=$?
           echo "exit_code=$EC" >> "$GITHUB_OUTPUT"
           exit 0

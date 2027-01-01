@@ -73,7 +73,7 @@ export default defineConfig(() => {
               },
               {
                 name: 'data-hazard-matrix',
-                test: /[\\/]src[\\/]data[\\/](compositeHazardMatrix|fineHazardOverrides)\.ts$/,
+                test: /[\\/]src[\\/]data[\\/](compositeHazardMatrix|fineHazardOverrides|seedCases|taxonomyDict|seasonalRisks)\.ts$/,
                 priority: 20,
               },
             ],
