@@ -9,13 +9,12 @@ Validates 8 integrity axes:
   4. kosha-shard-v4 dict/template integrity (0 OOB, 0 orphans, 0 empty refs)
   5. Verbatim Read-Only hygiene (AGENTS.md §4: 0 HTML tags/entities, 0 newlines, 0 missing SIF od)
   6. SIF match ref & legal ref integrity (0 dangling sif_match_ref / lg, Tier1 + 4 QR slots)
-  7. refs_media_i18n.json 18/18 legal group completeness
+  7. refs_media_i18n.json legal group completeness (all active groups, e.g. 27/27)
   8. Taxonomy code/label sync (scripts/taxonomy_engine.py <-> src/data/taxonomyDict.ts <-> taxonomy_index.json)
 """
 
 import argparse
 import json
-import os
 import re
 import subprocess
 import sys
@@ -323,7 +322,17 @@ def run_checks(compare_ref: str = "", min_ratio: float = 0.85) -> int:
     if dirty_legal:
         errors.append(f"[6. LegalHtmlHygiene] refs_legal 본문 HTML/엔티티 잔존 {len(dirty_legal)}건 (예: {dirty_legal[:3]})")
 
-    # 7. refs_media_i18n 18/18 completeness
+    leg_stats = legal.get("stats") or {}
+    if leg_stats.get("laws_count") is not None and leg_stats.get("laws_count") != len(laws_map):
+        errors.append(
+            f"[6. LegalStatsDrift] refs_legal stats.laws_count({leg_stats.get('laws_count')}) != len(laws_by_id)({len(laws_map)})"
+        )
+    if leg_stats.get("law_count") is not None and leg_stats.get("law_count") != len(laws_map):
+        errors.append(
+            f"[6. LegalStatsDrift] refs_legal stats.law_count({leg_stats.get('law_count')}) != len(laws_by_id)({len(laws_map)})"
+        )
+
+    # 7. refs_media_i18n completeness across all active legal groups (e.g. 27/27)
     i18n_groups = i18n.get("groups", {})
     missing_i18n = sorted(legal_group_keys - set(i18n_groups.keys()))
     if missing_i18n:

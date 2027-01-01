@@ -3455,7 +3455,7 @@ export function resolveCompositeHazardContent(
 const ELEC_ONLY_CONTENT_RE =
   /전원\s*차단.*(?:전로|LOTO|잠금)|전원\s*차단!|검전기|무전압|잔류전하|절연장갑|절연화|절연용\s*보호구|활선\s*접근|충전부\s*접근/;
 const CONFINED_ONLY_CONTENT_RE =
-  /산소\s*농도|유해가스\s*측정|송기마스크|밀폐공간\s*환기|갈탄\s*연소|황화수소\s*측정/;
+  /산소\s*농도|산소\s*18~23\.5%|유해가스\s*측정|송기마스크|밀폐공간\s*환기|갈탄\s*연소|황화수소\s*측정/;
 const FIRE_ONLY_CONTENT_RE =
   /화기작업허가|불티\s*비산|유증기\s*농도|인화성\s*가스\s*측정|소화기\s*근접\s*비치/;
 

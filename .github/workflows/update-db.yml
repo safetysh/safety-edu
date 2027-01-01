@@ -68,6 +68,9 @@ jobs:
       - name: Learn All 9 APIs Vocabulary & Strict Fail-Closed Alignment Audit
         run: python scripts/learn_from_kosha_api.py --strict-audit
 
+      - name: Rebuild Fine-Taxonomy Ambiguity Review Queue
+        run: python scripts/build_ambiguity_queue.py
+
       - name: Front-to-Back Coherence Audit (Strict Gate)
         id: coherence
         run: |
@@ -142,7 +145,7 @@ jobs:
             PR_BRANCH="auto/weekly-taxonomy-feedback"
             PR_TITLE="chore(auto-feedback): 주간 자동학습 임계치 초과 변경분 검토 요청"
             git checkout -B "$PR_BRANCH"
-            git add -A public/data/
+            git add -A public/data/ reports/taxonomy_ambiguity_summary.md
             if ! git diff --staged --quiet; then
               git commit -m "chore: 주간 자동학습 피드백 임계치 초과 변경분 (Draft 검토 대기)"
               git fetch origin "$PR_BRANCH" 2>/dev/null || true
@@ -157,7 +160,7 @@ jobs:
               fi
             fi
           elif [ "${DRIFT_EC:-1}" = "0" ] && [ "${COHERENCE_EC:-1}" = "0" ]; then
-            git add -A public/data/
+            git add -A public/data/ reports/taxonomy_ambiguity_summary.md
             if ! git diff --staged --quiet; then
               git commit -m "chore: 공단 통합 재해·SIF·사망속보 DB 자동 업데이트"
               git pull --rebase

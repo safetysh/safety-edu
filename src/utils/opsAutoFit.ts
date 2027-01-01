@@ -531,7 +531,6 @@ function estimateOpsRequiredAndAvailHeight(
   const ultraDense = tier === 0;
   const spacious = tier >= 5;
 
-  const isReconstruction = input.perspectiveMode === 'reconstruction';
   const isOxCompare = input.perspectiveMode === 'ox_compare';
   const isKytQuiz = input.perspectiveMode === 'kyt_quiz';
 

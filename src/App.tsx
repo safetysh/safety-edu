@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   Image as ImageIcon,
@@ -30,7 +30,6 @@ import {
   CustomSiteInfo,
   EducationHistoryRecord,
   GeneratedMaterial,
-  INDUSTRY_WORK_TYPES,
   IndustryType,
   MetaSummaryData,
   OutputFormat,
