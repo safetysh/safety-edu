@@ -26,6 +26,7 @@ import {
 import {
   HAZARD_CANONICAL_TBM,
   isContentCompatibleWithHazard,
+  resolveAlignedOxAndKyt,
   resolveAlignedWorkerSlogan,
   resolveCompositeHazardContent,
 } from '../data/compositeHazardMatrix';
@@ -314,6 +315,14 @@ export function scoreCaseMatch(
   industry: IndustryType,
   workType: string
 ): ScoredCase {
+  if (candidate.work_type === workType) {
+    return {
+      item: candidate,
+      score: candidate.industry === industry ? 120 : 100,
+      isExact: true,
+      reason: '선택 작업유형 정확 일치',
+    };
+  }
   return scoreCaseMatchFast(
     candidate,
     industry,
@@ -341,22 +350,40 @@ interface CachedPrimaryPools {
 
 interface AllCasesIndex {
   byId: Map<string, AccidentCase>;
+  apiByIndustry: Record<IndustryType, AccidentCase[]>;
   apiByIndustrySource: Map<string, AccidentCase[]>;
   apiBySource: Record<SourceFilterTab, AccidentCase[]>;
+  apiByIndEqNonVague: Map<string, AccidentCase[]>;
+  apiByIndWtNonVague: Map<string, AccidentCase[]>;
   fallbackByIndustry: Record<IndustryType, AccidentCase[]>;
   otherIndustryApi: Record<IndustryType, AccidentCase[]>;
   otherIndustryFallback: Record<IndustryType, AccidentCase[]>;
+  caseOrder: Map<AccidentCase, number>;
+  caseEquipFamily: Map<AccidentCase, string>;
+  caseHazardFamily: Map<AccidentCase, string>;
+  caseIsVague: Set<AccidentCase>;
   primaryPools: Map<string, CachedPrimaryPools>;
   crossPools: Map<string, AccidentCase[]>;
 }
 
 const allCasesIndexCache = new WeakMap<AccidentCase[], AllCasesIndex>();
 
+function safeNonNegInt(n: unknown, fallback = 0): number {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return fallback;
+  return Math.abs(Math.trunc(n));
+}
+
 function getOrCreateCasesIndex(allCases: AccidentCase[]): AllCasesIndex {
   let idx = allCasesIndexCache.get(allCases);
   if (!idx) {
     const byId = new Map<string, AccidentCase>();
     const apiByIndustrySource = new Map<string, AccidentCase[]>();
+    const apiByIndEqNonVague = new Map<string, AccidentCase[]>();
+    const apiByIndWtNonVague = new Map<string, AccidentCase[]>();
+    const caseOrder = new Map<AccidentCase, number>();
+    const caseEquipFamily = new Map<AccidentCase, string>();
+    const caseHazardFamily = new Map<AccidentCase, string>();
+    const caseIsVague = new Set<AccidentCase>();
     const apiBySource: Record<SourceFilterTab, AccidentCase[]> = {
       ALL: [],
       FATALITY: [],
@@ -373,11 +400,11 @@ function getOrCreateCasesIndex(allCases: AccidentCase[]): AllCasesIndex {
       서비스업: [],
     };
 
-    const pushMap = (key: string, c: AccidentCase) => {
-      let arr = apiByIndustrySource.get(key);
+    const pushBucket = (map: Map<string, AccidentCase[]>, key: string, c: AccidentCase) => {
+      let arr = map.get(key);
       if (!arr) {
         arr = [];
-        apiByIndustrySource.set(key, arr);
+        map.set(key, arr);
       }
       arr.push(c);
     };
@@ -385,20 +412,36 @@ function getOrCreateCasesIndex(allCases: AccidentCase[]): AllCasesIndex {
     for (let i = 0; i < allCases.length; i++) {
       const c = allCases[i];
       byId.set(c.id, c);
+      caseOrder.set(c, i);
+      caseEquipFamily.set(c, getCrossEquipmentFamily(c));
+      caseHazardFamily.set(c, getCrossHazardFamily(c.hazard_type));
+      const titleVague = VAGUE_TITLE_OR_EQUIP_RE.test((c.title || '').trim());
+      if (titleVague || VAGUE_EQUIP_ONLY_RE.test((c.equipment || '').trim())) {
+        caseIsVague.add(c);
+      }
+
       const isStd = isStandardModelCase(c);
       if (isStd) {
         fallbackByIndustry[c.industry].push(c);
       } else {
         apiByIndustry[c.industry].push(c);
         apiBySource.ALL.push(c);
-        pushMap(`${c.industry}|ALL`, c);
+        pushBucket(apiByIndustrySource, `${c.industry}|ALL`, c);
+        if (!titleVague) {
+          if (c.equip_group) {
+            pushBucket(apiByIndEqNonVague, `${c.industry}|${c.equip_group}`, c);
+          }
+          if (c.work_type) {
+            pushBucket(apiByIndWtNonVague, `${c.industry}|${c.work_type}`, c);
+          }
+        }
         const st = c.source_type || 'CASE';
         if (st === 'FATALITY') {
           apiBySource.FATALITY.push(c);
-          pushMap(`${c.industry}|FATALITY`, c);
+          pushBucket(apiByIndustrySource, `${c.industry}|FATALITY`, c);
         } else if (st === 'SIF') {
           apiBySource.SIF.push(c);
-          pushMap(`${c.industry}|SIF`, c);
+          pushBucket(apiByIndustrySource, `${c.industry}|SIF`, c);
         }
       }
     }
@@ -416,11 +459,18 @@ function getOrCreateCasesIndex(allCases: AccidentCase[]): AllCasesIndex {
 
     idx = {
       byId,
+      apiByIndustry,
       apiByIndustrySource,
       apiBySource,
+      apiByIndEqNonVague,
+      apiByIndWtNonVague,
       fallbackByIndustry,
       otherIndustryApi,
       otherIndustryFallback,
+      caseOrder,
+      caseEquipFamily,
+      caseHazardFamily,
+      caseIsVague,
       primaryPools: new Map(),
       crossPools: new Map(),
     };
@@ -615,6 +665,7 @@ function isCrossHazardCompatible(h1: string, h2: string): boolean {
 }
 
 const VAGUE_TITLE_OR_EQUIP_RE = /^(?:분류\s*불가|분류불능|기타(?:\s*설비)?\s*·)/;
+const VAGUE_EQUIP_ONLY_RE = /^분류\s*불가|분류불능/;
 
 function findCrossProcessCase(
   allCases: AccidentCase[],
@@ -625,7 +676,8 @@ function findCrossProcessCase(
 ): AccidentCase | null {
   if (allCases.length <= 1) return null;
 
-  const primaryFamily = getCrossEquipmentFamily(primary);
+  const primaryFamily = index.caseEquipFamily.get(primary) ?? getCrossEquipmentFamily(primary);
+  const primaryHzFam = index.caseHazardFamily.get(primary) ?? getCrossHazardFamily(primary.hazard_type);
   const pEqGrp = primary.equip_group || '';
   const pRfCat = primary.risk_factor_code || '';
   const crossKey = `${primary.industry}|${primary.work_type}|${primary.hazard_type}|${primaryFamily}|${pEqGrp}|${pRfCat}`;
@@ -635,43 +687,93 @@ function findCrossProcessCase(
     const pMask = getCaseFullMask(primary);
     const pRelated = primary.related_work_types;
 
-    // Decision 2 (Same-Industry First -> Cross-Industry Fallback):
-    // 1) Prefer same-industry KOSHA API cases sharing equip_group + compatible hazard_type
-    // 2) Automatically fall back to cross-industry KOSHA API cases when same-industry has no strong match
-    // Note: Do NOT filter out `primary.id` when building the shared `crossPools` cache;
-    // the selection loop below always skips `cand.id === primary.id`.
-    const sameIndustryApi = allCases.filter(
-      (c) =>
-        c.industry === primary.industry &&
-        !isStandardModelCase(c) &&
-        isCrossHazardCompatible(primary.hazard_type, c.hazard_type)
-    );
-    const strongSameInd = sameIndustryApi.filter(
-      (c) =>
-        ((pEqGrp && c.equip_group === pEqGrp) || c.work_type === primary.work_type) &&
-        (c.hazard_type === primary.hazard_type ||
-          getCrossHazardFamily(c.hazard_type) === getCrossHazardFamily(primary.hazard_type)) &&
-        !VAGUE_TITLE_OR_EQUIP_RE.test((c.title || '').trim())
-    );
+    // Decision 2 (Same-Industry First -> Cross-Industry Fallback) via O(1) pre-bucketed maps:
+    // 1) Prefer same-industry KOSHA API cases sharing equip_group/work_type + same hazard family
+    // 2) Only scan broader same-industry or cross-industry buckets when strongSameInd < 2
+    const strongSameInd: AccidentCase[] = [];
+    const eqBucket = pEqGrp
+      ? index.apiByIndEqNonVague.get(`${primary.industry}|${pEqGrp}`)
+      : undefined;
+    const wtBucket = primary.work_type
+      ? index.apiByIndWtNonVague.get(`${primary.industry}|${primary.work_type}`)
+      : undefined;
 
-    const otherApi = index.otherIndustryApi[primary.industry];
-    const crossCompatApi = otherApi.filter((c) =>
-      isCrossHazardCompatible(primary.hazard_type, c.hazard_type)
-    );
+    if (eqBucket && wtBucket) {
+      const seenStrong = new Set<AccidentCase>();
+      for (let i = 0; i < eqBucket.length; i++) {
+        const c = eqBucket[i];
+        if (
+          c.hazard_type === primary.hazard_type ||
+          index.caseHazardFamily.get(c) === primaryHzFam
+        ) {
+          seenStrong.add(c);
+          strongSameInd.push(c);
+        }
+      }
+      let addedFromWt = false;
+      for (let i = 0; i < wtBucket.length; i++) {
+        const c = wtBucket[i];
+        if (
+          !seenStrong.has(c) &&
+          (c.hazard_type === primary.hazard_type ||
+            index.caseHazardFamily.get(c) === primaryHzFam)
+        ) {
+          seenStrong.add(c);
+          strongSameInd.push(c);
+          addedFromWt = true;
+        }
+      }
+      if (addedFromWt && strongSameInd.length > 1) {
+        strongSameInd.sort((a, b) => (index.caseOrder.get(a) ?? 0) - (index.caseOrder.get(b) ?? 0));
+      }
+    } else {
+      const singleBucket = eqBucket ?? wtBucket;
+      if (singleBucket) {
+        for (let i = 0; i < singleBucket.length; i++) {
+          const c = singleBucket[i];
+          if (
+            c.hazard_type === primary.hazard_type ||
+            index.caseHazardFamily.get(c) === primaryHzFam
+          ) {
+            strongSameInd.push(c);
+          }
+        }
+      }
+    }
 
     let effectivePool: AccidentCase[];
     if (strongSameInd.length >= 2) {
       effectivePool = strongSameInd;
-    } else if (sameIndustryApi.length >= 2) {
-      effectivePool = sameIndustryApi;
-    } else if (crossCompatApi.length >= 2) {
-      effectivePool = crossCompatApi;
-    } else if (otherApi.length >= 2) {
-      effectivePool = otherApi;
-    } else if (index.otherIndustryFallback[primary.industry].length >= 2) {
-      effectivePool = index.otherIndustryFallback[primary.industry];
     } else {
-      effectivePool = allCases;
+      const indApi = index.apiByIndustry[primary.industry] ?? [];
+      const sameIndustryApi: AccidentCase[] = [];
+      for (let i = 0; i < indApi.length; i++) {
+        const c = indApi[i];
+        if (isCrossHazardCompatible(primary.hazard_type, c.hazard_type)) {
+          sameIndustryApi.push(c);
+        }
+      }
+      if (sameIndustryApi.length >= 2) {
+        effectivePool = sameIndustryApi;
+      } else {
+        const otherApi = index.otherIndustryApi[primary.industry] ?? [];
+        const crossCompatApi: AccidentCase[] = [];
+        for (let i = 0; i < otherApi.length; i++) {
+          const c = otherApi[i];
+          if (isCrossHazardCompatible(primary.hazard_type, c.hazard_type)) {
+            crossCompatApi.push(c);
+          }
+        }
+        if (crossCompatApi.length >= 2) {
+          effectivePool = crossCompatApi;
+        } else if (otherApi.length >= 2) {
+          effectivePool = otherApi;
+        } else if ((index.otherIndustryFallback[primary.industry]?.length ?? 0) >= 2) {
+          effectivePool = index.otherIndustryFallback[primary.industry];
+        } else {
+          effectivePool = allCases;
+        }
+      }
     }
 
     let topScore = -999;
@@ -682,7 +784,7 @@ function findCrossProcessCase(
       let score = c.industry === primary.industry ? 40 : 10;
       if (c.hazard_type === primary.hazard_type) {
         score += 52;
-      } else if (getCrossHazardFamily(c.hazard_type) === getCrossHazardFamily(primary.hazard_type)) {
+      } else if ((index.caseHazardFamily.get(c) ?? getCrossHazardFamily(c.hazard_type)) === primaryHzFam) {
         score += 24;
       }
       if (pEqGrp && c.equip_group && c.equip_group === pEqGrp) {
@@ -702,7 +804,7 @@ function findCrossProcessCase(
       const overlap = countBits5(pMask & getCaseFullMask(c));
       if (overlap > 0) score += overlap * 14;
 
-      const candFamily = getCrossEquipmentFamily(c);
+      const candFamily = index.caseEquipFamily.get(c) ?? getCrossEquipmentFamily(c);
       if (primaryFamily !== 'general') {
         if (candFamily === primaryFamily) {
           score += 32;
@@ -725,7 +827,7 @@ function findCrossProcessCase(
       }
 
       // Deprioritize vague "분류 불가 · ..." headlines so Section 03 always presents a concrete case
-      if (VAGUE_TITLE_OR_EQUIP_RE.test((c.title || '').trim()) || /^분류\s*불가|분류불능/.test((c.equipment || '').trim())) {
+      if (index.caseIsVague.has(c)) {
         score -= 55;
       }
 
@@ -757,20 +859,23 @@ function findCrossProcessCase(
 
   const recentSet = recentRelatedIds.length > 0 ? new Set(recentRelatedIds) : null;
   const primaryTitleNorm = (primary.title || '').trim();
+  const safeSeed = safeNonNegInt(seed, 0);
 
   const len = topPool.length;
-  const startIdx = Math.abs(seed) % len;
   let fallbackAny: AccidentCase | null = null;
   let fallbackDiffTitle: AccidentCase | null = null;
 
-  for (let offset = 0; offset < len; offset++) {
-    const cand = topPool[(startIdx + offset) % len];
-    if (cand.id === primary.id) continue;
-    if (!fallbackAny) fallbackAny = cand;
-    const isDiffTitle = (cand.title || '').trim() !== primaryTitleNorm;
-    if (isDiffTitle && !fallbackDiffTitle) fallbackDiffTitle = cand;
-    if (isDiffTitle && (!recentSet || !recentSet.has(cand.id))) {
-      return cand;
+  if (len > 0) {
+    const startIdx = safeSeed % len;
+    for (let offset = 0; offset < len; offset++) {
+      const cand = topPool[(startIdx + offset) % len];
+      if (!cand || cand.id === primary.id) continue;
+      if (!fallbackAny) fallbackAny = cand;
+      const isDiffTitle = (cand.title || '').trim() !== primaryTitleNorm;
+      if (isDiffTitle && !fallbackDiffTitle) fallbackDiffTitle = cand;
+      if (isDiffTitle && (!recentSet || !recentSet.has(cand.id))) {
+        return cand;
+      }
     }
   }
 
@@ -778,13 +883,14 @@ function findCrossProcessCase(
   if (fallbackAny) return fallbackAny;
 
   // 5-tier guarded fallback (never jumps straight to unfiltered allCases[0])
+  const allStartIdx = safeSeed % allCases.length;
   const pickFromCandidates = (predicate: (c: AccidentCase) => boolean): AccidentCase | null => {
     let sameEquipMatch: AccidentCase | null = null;
     let firstDiffTitle: AccidentCase | null = null;
     let firstAny: AccidentCase | null = null;
     for (let i = 0; i < allCases.length; i++) {
-      const cand = allCases[(startIdx + i) % allCases.length];
-      if (cand.id === primary.id || !predicate(cand)) continue;
+      const cand = allCases[(allStartIdx + i) % allCases.length];
+      if (!cand || cand.id === primary.id || !predicate(cand)) continue;
       if (!firstAny) firstAny = cand;
       const isDiffTitle = (cand.title || '').trim() !== primaryTitleNorm;
       if (isDiffTitle && !firstDiffTitle) firstDiffTitle = cand;
@@ -822,7 +928,7 @@ function pickNextNonRepeating<T>(
     previous !== undefined && pool.length > 1
       ? pool.filter((item) => item !== previous)
       : pool;
-  return filtered[Math.abs(seed) % filtered.length];
+  return filtered[safeNonNegInt(seed, 0) % filtered.length];
 }
 
 function pickCaseFromPool(
@@ -839,8 +945,10 @@ function pickCaseFromPool(
   if (!isRegenerate) return pool[0];
 
   const len = pool.length;
-  const entropy = regenNonce > 0 ? regenNonce : seed;
-  const startIdx = Math.abs(seed * 73 + entropy * 131 + len * 17) % len;
+  const safeSeed = safeNonNegInt(seed, 0);
+  const safeNonce = safeNonNegInt(regenNonce, 0);
+  const entropy = safeNonce > 0 ? safeNonce : safeSeed;
+  const startIdx = safeNonNegInt(safeSeed * 73 + entropy * 131 + len * 17, 0) % len;
 
   const recentIdSet = new Set(recentIds);
   const recentTitleSet = new Set(recentTitles.map((t) => t.trim()).filter(Boolean));
@@ -908,25 +1016,21 @@ export function generateEducationMaterial(params: {
 
   const isTaxonomyActive = hasActiveTaxonomyFilter(taxonomyFilter);
   const shouldPreserve = preservePrimaryCase && !isRegenerate;
+  const safeHistVersion = safeNonNegInt(history?.version, 0);
+  const safeNonce = safeNonNegInt(regenNonce, 0);
   const nextVersion =
-    shouldPreserve && history.version > 0 ? history.version : history.version + 1;
+    shouldPreserve && safeHistVersion > 0 ? safeHistVersion : safeHistVersion + 1;
   const seedHash =
-    nextVersion * 37 + workType.length * 13 + industry.length * 7 + (regenNonce % 997);
+    nextVersion * 37 + workType.length * 13 + industry.length * 7 + (safeNonce % 997);
 
   const index = getOrCreateCasesIndex(allCases);
-  const poolWorkType = taxonomyFilter?.equipGroup ? 'ALL' : workType;
-  const pools = getCachedPrimaryPools(allCases, index, industry, poolWorkType, sourceFilter);
-
-  const exactTaxonomyPool = isTaxonomyActive
-    ? pools.exactPool.filter((s) => matchesTaxonomyFilter(s.item, taxonomyFilter))
-    : pools.exactPool;
 
   const recentPrimary =
-    history.recentPrimaryIds ?? (history.lastPrimaryCaseId ? [history.lastPrimaryCaseId] : []);
+    history?.recentPrimaryIds ?? (history?.lastPrimaryCaseId ? [history.lastPrimaryCaseId] : []);
   const recentPrimaryTitles =
-    history.recentPrimaryTitles ?? (history.lastPrimaryTitle ? [history.lastPrimaryTitle] : []);
+    history?.recentPrimaryTitles ?? (history?.lastPrimaryTitle ? [history.lastPrimaryTitle] : []);
   const recentRelated =
-    history.recentRelatedIds ?? (history.lastRelatedCaseId ? [history.lastRelatedCaseId] : []);
+    history?.recentRelatedIds ?? (history?.lastRelatedCaseId ? [history.lastRelatedCaseId] : []);
 
   const pinnedMatch =
     !isRegenerate && pinnedCaseId
@@ -934,32 +1038,13 @@ export function generateEducationMaterial(params: {
       : undefined;
 
   const preservedItem =
-    !pinnedMatch && shouldPreserve && history.lastPrimaryCaseId
+    !pinnedMatch && shouldPreserve && history?.lastPrimaryCaseId
       ? index.byId.get(history.lastPrimaryCaseId)
       : undefined;
   const preservedValidForSource =
     preservedItem &&
     (sourceFilter === 'ALL' || (preservedItem.source_type || 'CASE') === sourceFilter) &&
     (!isTaxonomyActive || matchesTaxonomyFilter(preservedItem, taxonomyFilter));
-
-  const widenPoolIfSingleOnRegen = (initialPool: ScoredCase[]): ScoredCase[] => {
-    if (!isRegenerate) return initialPool;
-    if (isTaxonomyActive && initialPool.length > 0) return initialPool;
-    if (initialPool.length > 1) return initialPool;
-    if (initialPool.length === 1 && initialPool[0].item.id !== history.lastPrimaryCaseId) {
-      return initialPool;
-    }
-
-    if (pools.sameIndustryFallback.some((s) => s.item.id !== history.lastPrimaryCaseId)) {
-      return pools.sameIndustryFallback;
-    }
-    if (pools.similarPool.some((s) => s.item.id !== history.lastPrimaryCaseId)) {
-      return pools.similarPool;
-    }
-    // Widen to same-source or allCases fallback
-    const wide = allCases.slice(0, 60).map((c) => scoreCaseMatch(c, industry, workType));
-    return wide.length > 0 ? wide : initialPool;
-  };
 
   let chosen: ScoredCase;
 
@@ -972,77 +1057,105 @@ export function generateEducationMaterial(params: {
     };
   } else if (preservedValidForSource && preservedItem) {
     chosen = scoreCaseMatch(preservedItem, industry, workType);
-  } else if (exactTaxonomyPool.length > 0) {
-    const primaryPool = widenPoolIfSingleOnRegen(exactTaxonomyPool);
-    chosen = pickCaseFromPool(
-      primaryPool,
-      recentPrimary,
-      recentPrimaryTitles,
-      history.lastPrimaryCaseId,
-      history.lastPrimaryTitle,
-      isRegenerate,
-      seedHash,
-      regenNonce
-    );
-  } else if (isTaxonomyActive) {
-    const fallbackTaxPool = pools.sameIndustryFallback.filter((s) =>
-      matchesTaxonomyFilter(s.item, taxonomyFilter)
-    );
-    const activePool =
-      fallbackTaxPool.length > 0
-        ? fallbackTaxPool
-        : pools.exactPool.length > 0
-          ? widenPoolIfSingleOnRegen(pools.exactPool)
-          : widenPoolIfSingleOnRegen(pools.similarPool);
-    chosen = pickCaseFromPool(
-      activePool,
-      recentPrimary,
-      recentPrimaryTitles,
-      history.lastPrimaryCaseId,
-      history.lastPrimaryTitle,
-      isRegenerate,
-      seedHash,
-      regenNonce
-    );
   } else {
-    const topSimilar = widenPoolIfSingleOnRegen(pools.similarPool);
-    chosen = pickCaseFromPool(
-      topSimilar,
-      recentPrimary,
-      recentPrimaryTitles,
-      history.lastPrimaryCaseId,
-      history.lastPrimaryTitle,
-      isRegenerate,
-      seedHash,
-      regenNonce
-    );
+    const poolWorkType = taxonomyFilter?.equipGroup ? 'ALL' : workType;
+    const pools = getCachedPrimaryPools(allCases, index, industry, poolWorkType, sourceFilter);
+
+    const exactTaxonomyPool = isTaxonomyActive
+      ? pools.exactPool.filter((s) => matchesTaxonomyFilter(s.item, taxonomyFilter))
+      : pools.exactPool;
+
+    const widenPoolIfSingleOnRegen = (initialPool: ScoredCase[]): ScoredCase[] => {
+      if (!isRegenerate) return initialPool;
+      if (isTaxonomyActive && initialPool.length > 0) return initialPool;
+      if (initialPool.length > 1) return initialPool;
+      if (initialPool.length === 1 && initialPool[0].item.id !== history?.lastPrimaryCaseId) {
+        return initialPool;
+      }
+
+      if (pools.sameIndustryFallback.some((s) => s.item.id !== history?.lastPrimaryCaseId)) {
+        return pools.sameIndustryFallback;
+      }
+      if (pools.similarPool.some((s) => s.item.id !== history?.lastPrimaryCaseId)) {
+        return pools.similarPool;
+      }
+      // Widen to same-source or allCases fallback
+      const wide = allCases.slice(0, 60).map((c) => scoreCaseMatch(c, industry, workType));
+      return wide.length > 0 ? wide : initialPool;
+    };
+
+    if (exactTaxonomyPool.length > 0) {
+      const primaryPool = widenPoolIfSingleOnRegen(exactTaxonomyPool);
+      chosen = pickCaseFromPool(
+        primaryPool,
+        recentPrimary,
+        recentPrimaryTitles,
+        history?.lastPrimaryCaseId,
+        history?.lastPrimaryTitle,
+        isRegenerate,
+        seedHash,
+        safeNonce
+      );
+    } else if (isTaxonomyActive) {
+      const fallbackTaxPool = pools.sameIndustryFallback.filter((s) =>
+        matchesTaxonomyFilter(s.item, taxonomyFilter)
+      );
+      const activePool =
+        fallbackTaxPool.length > 0
+          ? fallbackTaxPool
+          : pools.exactPool.length > 0
+            ? widenPoolIfSingleOnRegen(pools.exactPool)
+            : widenPoolIfSingleOnRegen(pools.similarPool);
+      chosen = pickCaseFromPool(
+        activePool,
+        recentPrimary,
+        recentPrimaryTitles,
+        history?.lastPrimaryCaseId,
+        history?.lastPrimaryTitle,
+        isRegenerate,
+        seedHash,
+        safeNonce
+      );
+    } else {
+      const topSimilar = widenPoolIfSingleOnRegen(pools.similarPool);
+      chosen = pickCaseFromPool(
+        topSimilar,
+        recentPrimary,
+        recentPrimaryTitles,
+        history?.lastPrimaryCaseId,
+        history?.lastPrimaryTitle,
+        isRegenerate,
+        seedHash,
+        safeNonce
+      );
+    }
   }
 
   // 2. Perspective mode
   let perspectiveMode: PerspectiveMode;
   if (variationOption === 'auto') {
     perspectiveMode =
-      shouldPreserve && history.lastMode
+      shouldPreserve && history?.lastMode
         ? history.lastMode
-        : pickNextNonRepeating(ALL_MODES, history.lastMode, seedHash);
+        : pickNextNonRepeating(ALL_MODES, history?.lastMode, seedHash);
   } else {
     perspectiveMode = variationOption;
   }
 
   // 3. Header/Visual style
   const layoutStyle: LayoutStyleId =
-    shouldPreserve && history.lastLayoutId
+    shouldPreserve && history?.lastLayoutId
       ? history.lastLayoutId
       : pickNextNonRepeating(
           ALL_LAYOUTS,
-          isRegenerate ? history.lastLayoutId : undefined,
+          isRegenerate ? history?.lastLayoutId : undefined,
           seedHash + 1
         );
 
   // 4. Safety color theme
   const nativeThemeId = getNativeThemeForHazard(chosen.item.hazard_type, chosen.item.source_type);
   let themeId: SafetyThemeId;
-  if (shouldPreserve && history.lastThemeId) {
+  if (shouldPreserve && history?.lastThemeId) {
     themeId = history.lastThemeId;
   } else if (!isRegenerate) {
     themeId = nativeThemeId;
@@ -1051,7 +1164,7 @@ export function generateEducationMaterial(params: {
       nativeThemeId,
       ...ALL_THEMES.filter((t) => t !== nativeThemeId),
     ];
-    themeId = pickNextNonRepeating(orderedPool, history.lastThemeId, nextVersion);
+    themeId = pickNextNonRepeating(orderedPool, history?.lastThemeId, nextVersion);
   }
 
   const theme: SafetyThemeConfig = SAFETY_THEMES[themeId];
@@ -1060,7 +1173,7 @@ export function generateEducationMaterial(params: {
   let relatedCase: AccidentCase | null = null;
   if (includeCrossProcess) {
     const preservedRelatedCandidate =
-      shouldPreserve && history.lastRelatedCaseId
+      shouldPreserve && history?.lastRelatedCaseId
         ? index.byId.get(history.lastRelatedCaseId)
         : undefined;
     const preservedRelated =
@@ -1076,6 +1189,13 @@ export function generateEducationMaterial(params: {
         seedHash + nextVersion * 11,
         isRegenerate ? recentRelated : []
       );
+  }
+
+  // Materialize lazy detail fields on the selected primary & related cases so
+  // React views, object spreads (`{ ...baseCase }`), and exports always see plain own properties.
+  materializeCase(chosen.item);
+  if (relatedCase) {
+    materializeCase(relatedCase);
   }
 
   const nextRecentPrimary =
@@ -2775,6 +2895,11 @@ const EXTRA_EQUIP_GUIDES: Record<string, EquipmentPriorityGuide> = {
   },
 };
 
+const EQUIPMENT_PRIORITY_GUIDES_BY_ID = new Map<string, EquipmentPriorityGuide>(
+  EQUIPMENT_PRIORITY_GUIDES.map((g) => [g.id, g])
+);
+const INDUSTRY_CONTEXT_CACHE = new Map<string, EquipmentPriorityGuide>();
+
 function applyIndustryEquipmentContext(
   guide: EquipmentPriorityGuide | null,
   industry: IndustryType
@@ -2782,13 +2907,18 @@ function applyIndustryEquipmentContext(
   if (!guide) return null;
   const override = INDUSTRY_EQUIP_OVERRIDES[industry]?.[guide.id];
   if (!override) return guide;
-  return {
+  const key = `${industry}|${guide.id}`;
+  const cached = INDUSTRY_CONTEXT_CACHE.get(key);
+  if (cached) return cached;
+  const merged: EquipmentPriorityGuide = {
     ...guide,
     preventive_measures: override.preventive_measures,
     tbm_checklist: override.tbm_checklist,
     ox_comparison: override.ox_comparison,
     worker_slogan: override.worker_slogan,
   };
+  INDUSTRY_CONTEXT_CACHE.set(key, merged);
+  return merged;
 }
 
 /**
@@ -2808,10 +2938,7 @@ function resolveEquipmentProfileFromTaxonomy(
     return applyIndustryEquipmentContext(EXTRA_EQUIP_GUIDES.hot_work_fire, industry);
   }
   const byId = (id: string) =>
-    applyIndustryEquipmentContext(
-      EQUIPMENT_PRIORITY_GUIDES.find((g) => g.id === id) || null,
-      industry
-    );
+    applyIndustryEquipmentContext(EQUIPMENT_PRIORITY_GUIDES_BY_ID.get(id) || null, industry);
   if (riskFactorCode === 'RF_ELECTRIC_ARC_SHOCK' || equipGroup === 'electrical') {
     return byId('electrical');
   }
@@ -2967,13 +3094,724 @@ interface PreNormalizedTemplate {
   legal_ref: string;
 }
 
+interface LazyHydrationContext {
+  entry: Record<string, unknown>;
+  preTpl: PreNormalizedTemplate | undefined;
+  mDict: string[];
+  isV3Format: boolean;
+  source: 'builtin' | 'custom';
+  sourceType: SourceType;
+  industry: IndustryType;
+  workType: string;
+  hazardType: HazardType;
+  title: string;
+  equipmentVal: string;
+  processVal: string;
+  highRiskWorkVal: string;
+  hazardFactorVal: string;
+  overviewVerbatim: string;
+  occurredDateVal: string;
+  regionVal: string;
+  equipGroupVal: string;
+  riskFactorCodeVal: string;
+  eqSubGrpVal: string;
+  eqPartVal: string;
+  taskActionVal: string;
+  causeMechanismVal: string;
+  mappingTierVal: 'fine' | 'parent_fallback' | 'ambiguous_deferred' | undefined;
+  entrySummaryRaw: string[];
+}
+
+interface HydratedCaseDetails {
+  summary_3lines: [string, string, string];
+  timeline: [TimelineStep, TimelineStep, TimelineStep, TimelineStep];
+  direct_causes: [string, string, string];
+  root_causes: [string, string];
+  preventive_measures: string[];
+  tbm_checklist: string[];
+  ox_comparison: [OXComparisonPair, OXComparisonPair];
+  kyt_quiz: AccidentCase['kyt_quiz'];
+  worker_slogan: string;
+  has_official_measures: boolean;
+  matched_profile_id: string | undefined;
+  measure_source: 'kosha_sif_official' | 'kosha_sif_matched' | 'equip_standard';
+  composite_hazard_key: string | undefined;
+  composite_hazard_source: 'explicit_matrix' | 'dynamic_combiner' | undefined;
+  fine_measure_applied: boolean;
+}
+
+const PLACEHOLDER_MEASURE_RE = /^원인\s*미상$|^미상$|^조사\s*중$|^해당\s*없음$/;
+
+function hydrateCaseDetails(ctx: LazyHydrationContext): HydratedCaseDetails {
+  const {
+    entry,
+    preTpl,
+    mDict,
+    isV3Format,
+    source,
+    sourceType,
+    industry,
+    workType,
+    hazardType,
+    title,
+    equipmentVal,
+    processVal,
+    highRiskWorkVal,
+    hazardFactorVal,
+    overviewVerbatim,
+    occurredDateVal,
+    regionVal,
+    equipGroupVal,
+    riskFactorCodeVal,
+    eqSubGrpVal,
+    eqPartVal,
+    taskActionVal,
+    causeMechanismVal,
+    mappingTierVal,
+    entrySummaryRaw,
+  } = ctx;
+
+  const tpl: Record<string, unknown> = preTpl ? preTpl.raw : {};
+  const overviewForTimeline = cleanFactualDisplayText(overviewVerbatim) || overviewVerbatim;
+
+  let summary_3lines: [string, string, string];
+  if (entrySummaryRaw.length >= 3) {
+    summary_3lines = [
+      cleanFactualDisplayText(entrySummaryRaw[0]) || entrySummaryRaw[0],
+      cleanFactualDisplayText(entrySummaryRaw[1]) || entrySummaryRaw[1],
+      cleanFactualDisplayText(entrySummaryRaw[2]) || `${hazardType} 중대재해 발생`,
+    ];
+  } else if (sourceType === 'SIF' && overviewVerbatim) {
+    summary_3lines = [
+      overviewForTimeline,
+      highRiskWorkVal || `기인물: ${equipmentVal}`,
+      hazardFactorVal || `${hazardType} 사망·중대재해 위험`,
+    ];
+  } else {
+    const fallback3 = splitVerbatimClausesFast(overviewForTimeline, title, workType);
+    summary_3lines = [
+      cleanFactualDisplayText(entrySummaryRaw[0] || '') || fallback3[0],
+      cleanFactualDisplayText(entrySummaryRaw[1] || '') || fallback3[1],
+      cleanFactualDisplayText(entrySummaryRaw[2] || '') || fallback3[2],
+    ];
+  }
+
+  const directRaw = Array.isArray(entry.direct_causes)
+    ? pickStringArray(entry.direct_causes, undefined)
+    : [];
+  const root_causes: [string, string] = Array.isArray(entry.root_causes)
+    ? (() => {
+        const r = pickStringArray(entry.root_causes, undefined);
+        return [r[0] || DEFAULT_ROOT_CAUSES[0], r[1] || DEFAULT_ROOT_CAUSES[1]];
+      })()
+    : preTpl
+      ? preTpl.root_causes
+      : DEFAULT_ROOT_CAUSES;
+
+  const eqPriorityGuide = equipGroupVal
+    ? resolveEquipmentProfileFromTaxonomy(
+        equipGroupVal,
+        riskFactorCodeVal,
+        equipmentVal,
+        title,
+        overviewVerbatim,
+        industry
+      )
+    : applyIndustryEquipmentContext(
+        matchEquipmentPriorityGuide(
+          equipmentVal,
+          title,
+          workType,
+          hazardType,
+          industry,
+          overviewVerbatim
+        ),
+        industry
+      );
+
+  let preventive_measures: string[];
+  let hasOfficialMeasures = false;
+  let measureSource: 'kosha_sif_official' | 'kosha_sif_matched' | 'equip_standard' =
+    'equip_standard';
+  if (isV3Format && Array.isArray(entry.pm) && entry.pm.length > 0) {
+    const decodedPm: string[] = [];
+    for (let mIdx = 0; mIdx < entry.pm.length; mIdx++) {
+      const ref = entry.pm[mIdx];
+      const sentence =
+        typeof ref === 'number' && ref >= 0 && ref < mDict.length
+          ? mDict[ref]
+          : String(ref ?? '').trim();
+      if (sentence && !PLACEHOLDER_MEASURE_RE.test(sentence)) {
+        decodedPm.push(sentence);
+      }
+    }
+    if (decodedPm.length > 0) {
+      preventive_measures = decodedPm;
+      if (entry.ms === 'M' || (sourceType === 'FATALITY' && entry.ms !== 'O')) {
+        measureSource = 'kosha_sif_matched';
+        hasOfficialMeasures = false;
+      } else {
+        measureSource = 'kosha_sif_official';
+        hasOfficialMeasures = true;
+      }
+    } else {
+      preventive_measures = eqPriorityGuide
+        ? eqPriorityGuide.preventive_measures
+        : preTpl
+          ? preTpl.preventive_measures
+          : DEFAULT_PREVENTIVE_MEASURES;
+    }
+  } else if (Array.isArray(entry.preventive_measures)) {
+    const p = pickStringArray(entry.preventive_measures, undefined);
+    if (p.length > 0) {
+      preventive_measures = p;
+      hasOfficialMeasures = source === 'builtin' && sourceType !== 'FATALITY';
+      measureSource = hasOfficialMeasures ? 'kosha_sif_official' : 'equip_standard';
+    } else {
+      preventive_measures = eqPriorityGuide
+        ? eqPriorityGuide.preventive_measures
+        : preTpl
+          ? preTpl.preventive_measures
+          : DEFAULT_PREVENTIVE_MEASURES;
+    }
+  } else {
+    preventive_measures = eqPriorityGuide
+      ? eqPriorityGuide.preventive_measures
+      : preTpl
+        ? preTpl.preventive_measures
+        : DEFAULT_PREVENTIVE_MEASURES;
+  }
+
+  const baseTbmChecklist: string[] = Array.isArray(entry.tbm_checklist)
+    ? (() => {
+        const t = pickStringArray(entry.tbm_checklist, undefined);
+        return t.length > 0
+          ? t
+          : eqPriorityGuide
+            ? eqPriorityGuide.tbm_checklist
+            : preTpl
+              ? preTpl.tbm_checklist
+              : DEFAULT_TBM_CHECKLIST;
+      })()
+    : eqPriorityGuide
+      ? eqPriorityGuide.tbm_checklist
+      : preTpl
+        ? preTpl.tbm_checklist
+        : DEFAULT_TBM_CHECKLIST;
+
+  const hasCustomTbm = Array.isArray(entry.tbm_checklist) && entry.tbm_checklist.length > 0;
+  const hasSifOriginMeasures =
+    sourceType === 'SIF' ||
+    hasOfficialMeasures ||
+    measureSource === 'kosha_sif_official' ||
+    measureSource === 'kosha_sif_matched';
+
+  // Decision 3: Sync top 1~3 official KOSHA SIF reduction measures directly into 5-min TBM checklist
+  const tbm_checklist: string[] = (() => {
+    if (hasCustomTbm || !hasSifOriginMeasures || preventive_measures.length === 0) {
+      return baseTbmChecklist;
+    }
+
+    const toTbmQuestion = (rawMeasure: string): string => {
+      const clean = rawMeasure.replace(/[.。!?\s]+$/, '').trim();
+      if (!clean || clean.length < 6 || clean.length > 68) return '';
+      if (/(?:금지|제한)$/.test(clean)) return `${clean} 원칙을 작업자 전원에게 주지했는가?`;
+      if (/(?:설치|부착|구비|배치|구획)$/.test(clean)) return `${clean} 상태를 작업 전 확인했는가?`;
+      if (/(?:착용|체결|지급)$/.test(clean)) return `${clean} 여부를 작업 전 점검했는가?`;
+      if (/(?:점검|확인|측정|조사)$/.test(clean)) return `${clean}을(를) 작업 전 완료했는가?`;
+      if (/(?:준수|유지|확보|관리)$/.test(clean)) return `${clean} 여부를 사전에 확인했는가?`;
+      if (/(?:실시|수행|시행|이행|조치)$/.test(clean)) return `${clean} 준비 및 이행 상태를 확인했는가?`;
+      return `${clean} 조치가 작업 전 완료되었는가?`;
+    };
+
+    const normCore = (s: string) => s.replace(/[^가-힣a-zA-Z0-9]/g, '').slice(0, 14);
+    const synced: string[] = [];
+    const seenCores = new Set<string>();
+
+    for (let i = 0; i < Math.min(3, preventive_measures.length); i++) {
+      const q = toTbmQuestion(preventive_measures[i]);
+      if (!q) continue;
+      const core = normCore(preventive_measures[i]);
+      if (core && !seenCores.has(core)) {
+        seenCores.add(core);
+        synced.push(q);
+      }
+    }
+
+    if (synced.length === 0) {
+      return baseTbmChecklist.filter((item) =>
+        isContentCompatibleWithHazard(item, hazardType, riskFactorCodeVal)
+      );
+    }
+
+    const targetCount = Math.min(5, Math.max(4, baseTbmChecklist.length));
+    for (const item of baseTbmChecklist) {
+      if (synced.length >= targetCount) break;
+      if (!isContentCompatibleWithHazard(item, hazardType, riskFactorCodeVal)) continue;
+      const itemCore = normCore(item);
+      const dup = synced.some((sq) => {
+        const sqCore = normCore(sq);
+        return (
+          sq === item ||
+          (sqCore.length >= 6 &&
+            itemCore.length >= 6 &&
+            (sqCore.includes(itemCore.slice(0, 8)) || itemCore.includes(sqCore.slice(0, 8))))
+        );
+      });
+      if (!dup) synced.push(item);
+    }
+    return synced;
+  })();
+
+  const direct_causes: [string, string, string] =
+    directRaw.length >= 3
+      ? [directRaw[0], directRaw[1], directRaw[2]]
+      : sourceType === 'SIF'
+        ? [
+            directRaw[0] || hazardFactorVal || overviewVerbatim,
+            directRaw[1] ||
+              (highRiskWorkVal ? `고위험작업·상황: ${highRiskWorkVal}` : `기인물: ${equipmentVal}`),
+            directRaw[2] || (processVal ? `업종·공종 분류: ${processVal}` : `재해유형: ${hazardType}`),
+          ]
+        : sourceType === 'FATALITY'
+          ? [
+              directRaw[0] || `[속보 확인] ${title}`,
+              directRaw[1] || `기인물(${equipmentVal}) 관련 ${hazardType} 위험 통제 필요`,
+              directRaw[2] || '세부 발생원인은 공단·관계기관 조사 결과에 따름',
+            ]
+          : [
+              directRaw[0] || `기인물(${equipmentVal}) 관련 ${hazardType} 방호조치 확인 필요`,
+              directRaw[1] || '작업 전 위험요인 사전 점검 및 표준 안전작업절차 준수 필요',
+              directRaw[2] || '위험구역 출입 통제 및 작업 특성별 개인보호구 착용 철저',
+            ];
+
+  const rawTimeline =
+    Array.isArray(entry.timeline) && entry.timeline.length > 0
+      ? entry.timeline
+      : Array.isArray(tpl.timeline) && tpl.timeline.length > 0
+        ? tpl.timeline
+        : null;
+
+  let timeline: [TimelineStep, TimelineStep, TimelineStep, TimelineStep];
+  if (rawTimeline) {
+    const defaultLabels = ['작업 상황', '위험 요인', '사고 발생', '골든타임 예방'];
+    const makeStep = (idx: number): TimelineStep => {
+      const raw = rawTimeline[idx];
+      if (raw && typeof raw === 'object') {
+        const obj = raw as Record<string, unknown>;
+        return {
+          step: String(obj.step || `${idx + 1}단계`).trim(),
+          label: String(obj.label || defaultLabels[idx]).trim(),
+          detail: String(
+            obj.detail || (idx < 3 ? summary_3lines[idx] : preventive_measures[0])
+          ).trim(),
+        };
+      }
+      return {
+        step: `${idx + 1}단계`,
+        label: defaultLabels[idx],
+        detail:
+          typeof raw === 'string' && raw.trim()
+            ? raw.trim()
+            : idx < 3
+              ? summary_3lines[idx]
+              : preventive_measures[0],
+      };
+    };
+    timeline = [makeStep(0), makeStep(1), makeStep(2), makeStep(3)];
+  } else if (sourceType === 'SIF') {
+    timeline = [
+      { step: '1단계', label: '고위험 작업', detail: highRiskWorkVal || workType },
+      { step: '2단계', label: '재해유발요인', detail: hazardFactorVal || summary_3lines[1] },
+      { step: '3단계', label: '재해 결과', detail: `${hazardType} 사망·중대재해 위험` },
+      { step: '4단계', label: '핵심 감소대책', detail: preventive_measures[0] },
+    ];
+  } else if (sourceType === 'FATALITY') {
+    timeline = buildFatalityTimeline({
+      overviewVerbatim,
+      occurredDate: occurredDateVal,
+      region: regionVal,
+      title,
+      equipment: equipmentVal,
+      hazardType,
+      firstMeasure: preventive_measures[0],
+    });
+  } else {
+    timeline = [
+      { step: '1단계', label: '작업 상황', detail: summary_3lines[0] },
+      { step: '2단계', label: '위험 경위', detail: summary_3lines[1] },
+      { step: '3단계', label: '재해 발생', detail: summary_3lines[2] },
+      { step: '4단계', label: '골든타임 예방', detail: preventive_measures[0] },
+    ];
+  }
+
+  timeline = [
+    { ...timeline[0], detail: cleanFactualDisplayText(timeline[0].detail) || timeline[0].detail },
+    { ...timeline[1], detail: cleanFactualDisplayText(timeline[1].detail) || timeline[1].detail },
+    {
+      ...timeline[2],
+      detail: cleanFactualDisplayText(timeline[2].detail) || `${hazardType} 중대재해 발생`,
+    },
+    { ...timeline[3], detail: cleanFactualDisplayText(timeline[3].detail) || timeline[3].detail },
+  ];
+
+  const hasCustomOx = Array.isArray(entry.ox_comparison) && entry.ox_comparison.length > 0;
+  const baseOxComparison: [OXComparisonPair, OXComparisonPair] = hasCustomOx
+    ? [
+        normalizeOxPair((entry.ox_comparison as unknown[])[0]),
+        normalizeOxPair(
+          (entry.ox_comparison as unknown[])[1] ?? (entry.ox_comparison as unknown[])[0]
+        ),
+      ]
+    : eqPriorityGuide
+      ? eqPriorityGuide.ox_comparison
+      : preTpl
+        ? preTpl.ox_comparison
+        : DEFAULT_OX_PAIR;
+
+  const hasCustomKyt = Boolean(entry.kyt_quiz && typeof entry.kyt_quiz === 'object');
+  const rawKyt = hasCustomKyt
+    ? (entry.kyt_quiz as Record<string, unknown>)
+    : tpl.kyt_quiz && typeof tpl.kyt_quiz === 'object'
+      ? (tpl.kyt_quiz as Record<string, unknown>)
+      : null;
+
+  const rawKytAns =
+    rawKyt && Array.isArray(rawKyt.answers)
+      ? rawKyt.answers.map((a) => String(a ?? '').trim()).filter(Boolean)
+      : [];
+
+  const kytQuestion =
+    rawKyt && typeof rawKyt.question === 'string' && rawKyt.question.trim()
+      ? rawKyt.question.trim()
+      : `“${title}” 유사 작업 시작 전, 반드시 점검해야 할 핵심 안전조치 3가지는?`;
+
+  const kytFallbackPool = [
+    ...rawKytAns,
+    ...preventive_measures,
+    ...(eqPriorityGuide?.preventive_measures ?? []),
+    ...(preTpl?.preventive_measures ?? []),
+    '작업 전 핵심 방호장치 및 안전시설 설치 상태 확인',
+    '위험구역 출입 통제 및 작업지휘자·신호수 배치 확인',
+    '작업 특성별 필수 개인보호구 착용 및 체결 상태 점검',
+  ];
+  const uniqueKytAns: string[] = [];
+  const seenKytNorm = new Set<string>();
+  for (const cand of kytFallbackPool) {
+    const t = String(cand || '').trim();
+    if (!t || t === '원인미상' || t.length < 6) continue;
+    const nk = t.replace(/[\s·•\-.,()]+/g, '');
+    if (seenKytNorm.has(nk)) continue;
+    seenKytNorm.add(nk);
+    uniqueKytAns.push(t);
+    if (uniqueKytAns.length >= 3) break;
+  }
+  const baseKytQuiz = {
+    question: kytQuestion,
+    answers: [
+      uniqueKytAns[0] || '작업 전 핵심 방호장치 확인',
+      uniqueKytAns[1] || '위험구역 출입 통제 및 신호수 배치',
+      uniqueKytAns[2] || '필수 개인보호구 착용 점검',
+    ] as [string, string, string],
+  };
+
+  const compositeHazard =
+    !hasCustomOx ||
+    !hasCustomKyt ||
+    (!hasCustomTbm && (measureSource === 'equip_standard' || tbm_checklist.length < 3))
+      ? resolveCompositeHazardContent(
+          equipGroupVal || eqPriorityGuide?.id || undefined,
+          riskFactorCodeVal || undefined,
+          baseOxComparison,
+          baseKytQuiz,
+          tbm_checklist,
+          hazardType
+        )
+      : null;
+
+  const fineOverride =
+    mappingTierVal === 'fine'
+      ? resolveFineHazardContent({
+          eqGrp: equipGroupVal,
+          eqSubGrp: eqSubGrpVal,
+          eqPart: eqPartVal,
+          taskAction: taskActionVal,
+          causeMechanism: causeMechanismVal,
+          mappingTier: mappingTierVal,
+        })
+      : null;
+
+  // CE-4 (Invariant I4b): Guarantee O·X and KYT never leak electrical/confined/fire rules
+  // onto incompatible physical accidents while prioritizing hazard-compatible fine overrides.
+  const alignedOxKyt =
+    !hasCustomOx || !hasCustomKyt
+      ? resolveAlignedOxAndKyt({
+          candidateOxSources: [
+            fineOverride?.ox_comparison,
+            compositeHazard?.ox_comparison,
+            baseOxComparison,
+          ],
+          candidateKytSources: [
+            fineOverride?.kyt_quiz,
+            compositeHazard?.kyt_quiz,
+            baseKytQuiz,
+          ],
+          hazardType,
+          rfCat: riskFactorCodeVal || undefined,
+          preventiveMeasures: preventive_measures,
+          title,
+        })
+      : null;
+
+  const fineMeasureApplied = Boolean(
+    fineOverride && (!hasCustomOx || !hasCustomKyt) && alignedOxKyt?.usedFirstSource
+  );
+
+  const ox_comparison: [OXComparisonPair, OXComparisonPair] = hasCustomOx
+    ? baseOxComparison
+    : alignedOxKyt
+      ? alignedOxKyt.ox_comparison
+      : baseOxComparison;
+  const kyt_quiz = hasCustomKyt
+    ? baseKytQuiz
+    : alignedOxKyt
+      ? alignedOxKyt.kyt_quiz
+      : baseKytQuiz;
+
+  // Preserve all official/matched SIF-synced 5-min TBM items while stripping cross-domain padding.
+  const finalTbmChecklist: string[] = (() => {
+    if (hasCustomTbm) return tbm_checklist;
+    const safeCurrent = tbm_checklist.filter((s) =>
+      isContentCompatibleWithHazard(s, hazardType, riskFactorCodeVal)
+    );
+    if (hasSifOriginMeasures && safeCurrent.length >= 3) {
+      return safeCurrent;
+    }
+    const candidates: string[] = [];
+    if (hasSifOriginMeasures) {
+      candidates.push(...safeCurrent);
+    }
+    if (fineOverride) {
+      candidates.push(...fineOverride.tbm_supplement);
+    }
+    if (compositeHazard) {
+      candidates.push(...compositeHazard.tbm_supplement);
+      candidates.push(...compositeHazard.tbm_checklist);
+    }
+    candidates.push(...safeCurrent);
+    if (HAZARD_CANONICAL_TBM[hazardType]) {
+      candidates.push(...HAZARD_CANONICAL_TBM[hazardType]);
+    }
+
+    const merged: string[] = [];
+    const seen = new Set<string>();
+    for (const raw of candidates) {
+      const s = String(raw || '').trim();
+      if (!s || !isContentCompatibleWithHazard(s, hazardType, riskFactorCodeVal)) continue;
+      const norm = s.replace(/[\s·•\-.,()?!]+/g, '');
+      if (seen.has(norm)) continue;
+      seen.add(norm);
+      merged.push(s);
+      if (merged.length >= 5) break;
+    }
+    if (merged.length >= 3) return merged;
+    const fallbackPool = HAZARD_CANONICAL_TBM[hazardType] || DEFAULT_TBM_CHECKLIST;
+    for (const fb of fallbackPool) {
+      const norm = fb.replace(/[\s·•\-.,()?!]+/g, '');
+      if (!seen.has(norm)) {
+        seen.add(norm);
+        merged.push(fb);
+        if (merged.length >= 3) break;
+      }
+    }
+    return merged.length > 0 ? merged : fallbackPool;
+  })();
+
+  const worker_slogan = resolveAlignedWorkerSlogan({
+    customSlogan: typeof entry.worker_slogan === 'string' ? entry.worker_slogan : undefined,
+    eqPrioritySlogan: eqPriorityGuide?.worker_slogan,
+    templateSlogan: preTpl?.worker_slogan,
+    rfCat: riskFactorCodeVal || undefined,
+    hazardType,
+  });
+
+  return {
+    summary_3lines,
+    timeline,
+    direct_causes,
+    root_causes,
+    preventive_measures,
+    tbm_checklist: finalTbmChecklist,
+    ox_comparison,
+    kyt_quiz,
+    worker_slogan,
+    has_official_measures: hasOfficialMeasures,
+    matched_profile_id: eqPriorityGuide?.id,
+    measure_source: measureSource,
+    composite_hazard_key: compositeHazard?.composite_hazard_key,
+    composite_hazard_source: compositeHazard?.composite_hazard_source,
+    fine_measure_applied: fineMeasureApplied,
+  };
+}
+
+const lazyHydrationCtxMap = new WeakMap<AccidentCase, LazyHydrationContext>();
+
+interface LazyShardMeta {
+  mDict: string[];
+  isV3Format: boolean;
+  source: 'builtin' | 'custom';
+}
+
+interface LazyShardBinding {
+  meta: LazyShardMeta;
+  entry: Record<string, unknown>;
+  preTpl: PreNormalizedTemplate | undefined;
+  rawProcess: string;
+  entrySummaryRaw: string[];
+}
+
+const lazyBindingMap = new WeakMap<AccidentCase, LazyShardBinding>();
+
 /**
- * Hydrates `kosha-shard-v2`, `kosha-lite-v1`, AND standard JSON arrays into
- * normalized AccidentCase records while preserving 100% of factual KOSHA fields.
+ * Materializes all lazy derived fields (timeline, measures, TBM, O·X, KYT, slogan, profile)
+ * onto `c` as plain own enumerable data properties. Idempotent and O(1) once materialized.
+ */
+export function materializeCase(c: AccidentCase): AccidentCase {
+  const binding = lazyBindingMap.get(c);
+  if (binding) {
+    lazyBindingMap.delete(c);
+    const details = hydrateCaseDetails({
+      entry: binding.entry,
+      preTpl: binding.preTpl,
+      mDict: binding.meta.mDict,
+      isV3Format: binding.meta.isV3Format,
+      source: binding.meta.source,
+      sourceType: c.source_type || 'CASE',
+      industry: c.industry,
+      workType: c.work_type,
+      hazardType: c.hazard_type,
+      title: c.title,
+      equipmentVal: c.equipment,
+      processVal: binding.rawProcess,
+      highRiskWorkVal: c.high_risk_work || '',
+      hazardFactorVal: c.hazard_factor || '',
+      overviewVerbatim: c.overview_raw || '',
+      occurredDateVal: c.occurred_date || '',
+      regionVal: c.region || '',
+      equipGroupVal: c.equip_group || '',
+      riskFactorCodeVal: c.risk_factor_code || '',
+      eqSubGrpVal: c.eq_sub_grp || '',
+      eqPartVal: c.eq_part || '',
+      taskActionVal: c.task_action || '',
+      causeMechanismVal: c.cause_mechanism || '',
+      mappingTierVal: c.mapping_tier,
+      entrySummaryRaw: binding.entrySummaryRaw,
+    });
+    Object.assign(c, details);
+    return c;
+  }
+  const ctx = lazyHydrationCtxMap.get(c);
+  if (!ctx) return c;
+  lazyHydrationCtxMap.delete(c);
+  const details = hydrateCaseDetails(ctx);
+  Object.assign(c, details);
+  return c;
+}
+
+class LazyAccidentCase {
+  id!: string;
+  source_type?: SourceType;
+  facts_locked?: boolean;
+  boardno?: string;
+  atcflcnt?: number;
+  occurred_date?: string;
+  sort_ts?: string;
+  region?: string;
+  industry!: IndustryType;
+  process?: string;
+  work_type!: string;
+  equipment!: string;
+  hazard_type!: HazardType;
+  season_tag!: string;
+  severity!: string;
+  title!: string;
+  overview_raw?: string;
+  high_risk_work?: string;
+  hazard_factor?: string;
+  sif_meta?: SifMetadata;
+  legal_ref!: string;
+  related_work_types!: string[];
+  source_ref?: string;
+  source_image_url?: string | null;
+  disclaimer?: string;
+  source?: 'builtin' | 'custom';
+  has_official_measures?: boolean;
+  trade_group?: string;
+  sub_process?: string;
+  equip_group?: string;
+  risk_factor_code?: string;
+  legal_group_key?: string;
+  measure_source?: 'kosha_sif_official' | 'kosha_sif_matched' | 'equip_standard';
+  sif_match_ref?: string;
+  sif_match_score?: number;
+  orig_classification?: string;
+  eq_inferred_from?: string;
+  eq_residual_reason?: string;
+  eq_sub_grp?: string;
+  eq_part?: string;
+  sub_process_detail?: string;
+  task_action?: string;
+  cause_mechanism?: string;
+  mapping_tier?: 'fine' | 'parent_fallback' | 'ambiguous_deferred';
+  fallback_reason?: string;
+}
+
+const LAZY_DETAIL_KEYS: ReadonlyArray<keyof HydratedCaseDetails> = [
+  'summary_3lines',
+  'timeline',
+  'direct_causes',
+  'root_causes',
+  'preventive_measures',
+  'tbm_checklist',
+  'ox_comparison',
+  'kyt_quiz',
+  'worker_slogan',
+  'matched_profile_id',
+  'composite_hazard_key',
+  'composite_hazard_source',
+  'fine_measure_applied',
+];
+for (const propKey of LAZY_DETAIL_KEYS) {
+  Object.defineProperty(LazyAccidentCase.prototype, propKey, {
+    enumerable: false,
+    configurable: true,
+    get(this: AccidentCase) {
+      materializeCase(this);
+      return this[propKey];
+    },
+    set(this: AccidentCase, value: unknown) {
+      Object.defineProperty(this, propKey, {
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    },
+  });
+}
+
+const EMPTY_STRING_ARR: string[] = [];
+
+/**
+ * Hydrates `kosha-shard-v4`, `kosha-shard-v3`, `kosha-shard-v2`, `kosha-lite-v1`, AND
+ * standard JSON arrays into normalized AccidentCase records while preserving 100% of
+ * Read-Only factual KOSHA fields. Built-in v3/v4 shards use 2-stage lazy detail hydration
+ * (monomorphic V8 `LazyAccidentCase` metadata + on-demand `materializeCase`).
  */
 export function parseCasesData(
   parsed: unknown,
-  source: 'builtin' | 'custom' = 'custom'
+  source: 'builtin' | 'custom' = 'custom',
+  options?: { eager?: boolean }
 ): { cases: AccidentCase[]; error?: string; isLiteFormat: boolean } {
   const rootObj =
     parsed && typeof parsed === 'object' && !Array.isArray(parsed)
@@ -3082,6 +3920,8 @@ export function parseCasesData(
     S: 'SIF',
     C: 'CASE',
   };
+  const useLazy = source === 'builtin' && isV3Format && !options?.eager;
+  const shardMeta: LazyShardMeta = { mDict, isV3Format, source };
   const normalized: AccidentCase[] = [];
 
   for (let i = 0; i < list.length; i++) {
@@ -3108,7 +3948,9 @@ export function parseCasesData(
     if (!title || !workType) continue;
 
     const rawIndustry = isV3Format
-      ? pickString(entry.industry, rootIndustryDefault, '건설현장')
+      ? typeof entry.industry === 'string' && entry.industry
+        ? entry.industry.trim()
+        : rootIndustryDefault
       : pickString(entry.industry, tpl.industry, rootIndustryDefault);
     const industry: IndustryType = validIndustries.has(rawIndustry)
       ? (rawIndustry as IndustryType)
@@ -3128,11 +3970,11 @@ export function parseCasesData(
     const rawSummarySrc = isV3Format ? (entry.s3 ?? entry.summary_3lines) : entry.summary_3lines;
     const entrySummaryRaw = Array.isArray(rawSummarySrc)
       ? pickStringArray(rawSummarySrc, undefined)
-      : [];
+      : EMPTY_STRING_ARR;
     const overviewVerbatim = pickString(
       isV3Format ? (entry.ov ?? entry.overview_raw) : entry.overview_raw,
       undefined,
-      entrySummaryRaw.join(' ').trim()
+      entrySummaryRaw.length > 0 ? entrySummaryRaw.join(' ').trim() : ''
     );
 
     const equipmentVal = isV3Format
@@ -3144,41 +3986,6 @@ export function parseCasesData(
     const highRiskWorkVal = isV3Format
       ? lookupDictString(entry.hw) || pickString(entry.high_risk_work, undefined, '')
       : pickString(entry.high_risk_work, undefined, '');
-
-    const overviewForTimeline = cleanFactualDisplayText(overviewVerbatim) || overviewVerbatim;
-    let summary_3lines: [string, string, string];
-    if (entrySummaryRaw.length >= 3) {
-      summary_3lines = [
-        cleanFactualDisplayText(entrySummaryRaw[0]) || entrySummaryRaw[0],
-        cleanFactualDisplayText(entrySummaryRaw[1]) || entrySummaryRaw[1],
-        cleanFactualDisplayText(entrySummaryRaw[2]) || `${hazardType} 중대재해 발생`,
-      ];
-    } else if (sourceType === 'SIF' && overviewVerbatim) {
-      summary_3lines = [
-        overviewForTimeline,
-        highRiskWorkVal || `기인물: ${equipmentVal}`,
-        hazardFactorVal || `${hazardType} 사망·중대재해 위험`,
-      ];
-    } else {
-      const fallback3 = splitVerbatimClausesFast(overviewForTimeline, title, workType);
-      summary_3lines = [
-        cleanFactualDisplayText(entrySummaryRaw[0] || '') || fallback3[0],
-        cleanFactualDisplayText(entrySummaryRaw[1] || '') || fallback3[1],
-        cleanFactualDisplayText(entrySummaryRaw[2] || '') || fallback3[2],
-      ];
-    }
-
-    const directRaw = Array.isArray(entry.direct_causes)
-      ? pickStringArray(entry.direct_causes, undefined)
-      : [];
-    const root_causes: [string, string] = Array.isArray(entry.root_causes)
-      ? (() => {
-          const r = pickStringArray(entry.root_causes, undefined);
-          return [r[0] || DEFAULT_ROOT_CAUSES[0], r[1] || DEFAULT_ROOT_CAUSES[1]];
-        })()
-      : preTpl
-        ? preTpl.root_causes
-        : DEFAULT_ROOT_CAUSES;
 
     const equipGroupVal = isV3Format ? lookupDictString(entry.eg) : '';
     const riskFactorCodeVal = isV3Format ? lookupDictString(entry.rf) : '';
@@ -3196,27 +4003,6 @@ export function parseCasesData(
         : undefined;
     const fallbackReasonVal = isV3Format ? lookupDictString(entry.fr) : '';
 
-    const eqPriorityGuide = equipGroupVal
-      ? resolveEquipmentProfileFromTaxonomy(
-          equipGroupVal,
-          riskFactorCodeVal,
-          equipmentVal,
-          title,
-          overviewVerbatim,
-          industry
-        )
-      : applyIndustryEquipmentContext(
-          matchEquipmentPriorityGuide(
-            equipmentVal,
-            title,
-            workType,
-            hazardType,
-            industry,
-            overviewVerbatim
-          ),
-          industry
-        );
-
     const occurredDateVal = pickString(
       isV3Format ? (entry.od ?? entry.occurred_date) : entry.occurred_date,
       undefined,
@@ -3226,393 +4012,39 @@ export function parseCasesData(
       ? lookupDictString(entry.rg) || pickString(entry.region, undefined, '')
       : pickString(entry.region, undefined, '');
 
-    let preventive_measures: string[];
-    let hasOfficialMeasures = false;
-    let measureSource: 'kosha_sif_official' | 'kosha_sif_matched' | 'equip_standard' =
+    // Fast O(1) eager resolution of measure_source & has_official_measures for badges/filters
+    let eagerHasOfficialMeasures = false;
+    let eagerMeasureSource: 'kosha_sif_official' | 'kosha_sif_matched' | 'equip_standard' =
       'equip_standard';
     if (isV3Format && Array.isArray(entry.pm) && entry.pm.length > 0) {
-      const decodedPm: string[] = [];
+      let hasValidPm = false;
       for (let mIdx = 0; mIdx < entry.pm.length; mIdx++) {
         const ref = entry.pm[mIdx];
         const sentence =
           typeof ref === 'number' && ref >= 0 && ref < mDict.length
             ? mDict[ref]
             : String(ref ?? '').trim();
-        if (sentence && !/^원인\s*미상$|^미상$|^조사\s*중$|^해당\s*없음$/.test(sentence)) {
-          decodedPm.push(sentence);
+        if (sentence && !PLACEHOLDER_MEASURE_RE.test(sentence)) {
+          hasValidPm = true;
+          break;
         }
       }
-      if (decodedPm.length > 0) {
-        preventive_measures = decodedPm;
+      if (hasValidPm) {
         if (entry.ms === 'M' || (sourceType === 'FATALITY' && entry.ms !== 'O')) {
-          measureSource = 'kosha_sif_matched';
-          hasOfficialMeasures = false;
+          eagerMeasureSource = 'kosha_sif_matched';
+          eagerHasOfficialMeasures = false;
         } else {
-          measureSource = 'kosha_sif_official';
-          hasOfficialMeasures = true;
+          eagerMeasureSource = 'kosha_sif_official';
+          eagerHasOfficialMeasures = true;
         }
-      } else {
-        preventive_measures = eqPriorityGuide
-          ? eqPriorityGuide.preventive_measures
-          : preTpl
-            ? preTpl.preventive_measures
-            : DEFAULT_PREVENTIVE_MEASURES;
       }
-    } else if (Array.isArray(entry.preventive_measures)) {
-      const p = pickStringArray(entry.preventive_measures, undefined);
-      if (p.length > 0) {
-        preventive_measures = p;
-        hasOfficialMeasures = source === 'builtin' && sourceType !== 'FATALITY';
-        measureSource = hasOfficialMeasures ? 'kosha_sif_official' : 'equip_standard';
-      } else {
-        preventive_measures = eqPriorityGuide
-          ? eqPriorityGuide.preventive_measures
-          : preTpl
-            ? preTpl.preventive_measures
-            : DEFAULT_PREVENTIVE_MEASURES;
-      }
-    } else {
-      preventive_measures = eqPriorityGuide
-        ? eqPriorityGuide.preventive_measures
-        : preTpl
-          ? preTpl.preventive_measures
-          : DEFAULT_PREVENTIVE_MEASURES;
     }
-
-    const baseTbmChecklist: string[] = Array.isArray(entry.tbm_checklist)
-      ? (() => {
-          const t = pickStringArray(entry.tbm_checklist, undefined);
-          return t.length > 0
-            ? t
-            : eqPriorityGuide
-              ? eqPriorityGuide.tbm_checklist
-              : preTpl
-                ? preTpl.tbm_checklist
-                : DEFAULT_TBM_CHECKLIST;
-        })()
-      : eqPriorityGuide
-        ? eqPriorityGuide.tbm_checklist
-        : preTpl
-          ? preTpl.tbm_checklist
-          : DEFAULT_TBM_CHECKLIST;
-
-    // Decision 3: Sync top 1~2 official KOSHA SIF reduction measures directly into 5-min TBM checklist
-    // so Section 02 (measures), KYT answers, and Section 04 (TBM check items) stay tightly aligned.
-    const tbm_checklist: string[] = (() => {
-      const hasCustomTbm = Array.isArray(entry.tbm_checklist) && entry.tbm_checklist.length > 0;
-      const hasSifOriginMeasures =
-        sourceType === 'SIF' ||
-        measureSource === 'kosha_sif_official' ||
-        measureSource === 'kosha_sif_matched';
-      if (hasCustomTbm || !hasSifOriginMeasures || preventive_measures.length === 0) {
-        return baseTbmChecklist;
-      }
-
-      const toTbmQuestion = (rawMeasure: string): string => {
-        const clean = rawMeasure.replace(/[.。!?\s]+$/, '').trim();
-        if (!clean || clean.length < 6 || clean.length > 68) return '';
-        if (/(?:금지|제한)$/.test(clean)) return `${clean} 원칙을 작업자 전원에게 주지했는가?`;
-        if (/(?:설치|부착|구비|배치|구획)$/.test(clean)) return `${clean} 상태를 작업 전 확인했는가?`;
-        if (/(?:착용|체결|지급)$/.test(clean)) return `${clean} 여부를 작업 전 점검했는가?`;
-        if (/(?:점검|확인|측정|조사)$/.test(clean)) return `${clean}을(를) 작업 전 완료했는가?`;
-        if (/(?:준수|유지|확보|관리)$/.test(clean)) return `${clean} 여부를 사전에 확인했는가?`;
-        if (/(?:실시|수행|시행|이행|조치)$/.test(clean)) return `${clean} 준비 및 이행 상태를 확인했는가?`;
-        return `${clean} 조치가 작업 전 완료되었는가?`;
-      };
-
-      const normCore = (s: string) => s.replace(/[^가-힣a-zA-Z0-9]/g, '').slice(0, 14);
-      const synced: string[] = [];
-      const seenCores = new Set<string>();
-
-      for (let i = 0; i < Math.min(3, preventive_measures.length); i++) {
-        const q = toTbmQuestion(preventive_measures[i]);
-        if (!q) continue;
-        const core = normCore(preventive_measures[i]);
-        if (core && !seenCores.has(core)) {
-          seenCores.add(core);
-          synced.push(q);
-        }
-      }
-
-      if (synced.length === 0) {
-        return baseTbmChecklist.filter((item) =>
-          isContentCompatibleWithHazard(item, hazardType, riskFactorCodeVal)
-        );
-      }
-
-      const targetCount = Math.min(5, Math.max(4, baseTbmChecklist.length));
-      for (const item of baseTbmChecklist) {
-        if (synced.length >= targetCount) break;
-        if (!isContentCompatibleWithHazard(item, hazardType, riskFactorCodeVal)) continue;
-        const itemCore = normCore(item);
-        const dup = synced.some((sq) => {
-          const sqCore = normCore(sq);
-          return (
-            sq === item ||
-            (sqCore.length >= 6 && itemCore.length >= 6 && (sqCore.includes(itemCore.slice(0, 8)) || itemCore.includes(sqCore.slice(0, 8))))
-          );
-        });
-        if (!dup) synced.push(item);
-      }
-      return synced;
-    })();
-
-    const direct_causes: [string, string, string] =
-      directRaw.length >= 3
-        ? [directRaw[0], directRaw[1], directRaw[2]]
-        : sourceType === 'SIF'
-          ? [
-              directRaw[0] || hazardFactorVal || overviewVerbatim,
-              directRaw[1] || (highRiskWorkVal ? `고위험작업·상황: ${highRiskWorkVal}` : `기인물: ${equipmentVal}`),
-              directRaw[2] || (processVal ? `업종·공종 분류: ${processVal}` : `재해유형: ${hazardType}`),
-            ]
-          : sourceType === 'FATALITY'
-            ? [
-                directRaw[0] || `[속보 확인] ${title}`,
-                directRaw[1] || `기인물(${equipmentVal}) 관련 ${hazardType} 위험 통제 필요`,
-                directRaw[2] || '세부 발생원인은 공단·관계기관 조사 결과에 따름',
-              ]
-            : [
-                directRaw[0] || `기인물(${equipmentVal}) 관련 ${hazardType} 방호조치 확인 필요`,
-                directRaw[1] || '작업 전 위험요인 사전 점검 및 표준 안전작업절차 준수 필요',
-                directRaw[2] || '위험구역 출입 통제 및 작업 특성별 개인보호구 착용 철저',
-              ];
-
-    const rawTimeline =
-      Array.isArray(entry.timeline) && entry.timeline.length > 0
-        ? entry.timeline
-        : Array.isArray(tpl.timeline) && tpl.timeline.length > 0
-          ? tpl.timeline
-          : null;
-
-    let timeline: [TimelineStep, TimelineStep, TimelineStep, TimelineStep];
-    if (rawTimeline) {
-      const defaultLabels = ['작업 상황', '위험 요인', '사고 발생', '골든타임 예방'];
-      const makeStep = (idx: number): TimelineStep => {
-        const raw = rawTimeline[idx];
-        if (raw && typeof raw === 'object') {
-          const obj = raw as Record<string, unknown>;
-          return {
-            step: String(obj.step || `${idx + 1}단계`).trim(),
-            label: String(obj.label || defaultLabels[idx]).trim(),
-            detail: String(
-              obj.detail || (idx < 3 ? summary_3lines[idx] : preventive_measures[0])
-            ).trim(),
-          };
-        }
-        return {
-          step: `${idx + 1}단계`,
-          label: defaultLabels[idx],
-          detail:
-            typeof raw === 'string' && raw.trim()
-              ? raw.trim()
-              : idx < 3
-                ? summary_3lines[idx]
-                : preventive_measures[0],
-        };
-      };
-      timeline = [makeStep(0), makeStep(1), makeStep(2), makeStep(3)];
-    } else if (sourceType === 'SIF') {
-      timeline = [
-        { step: '1단계', label: '고위험 작업', detail: highRiskWorkVal || workType },
-        { step: '2단계', label: '재해유발요인', detail: hazardFactorVal || summary_3lines[1] },
-        { step: '3단계', label: '재해 결과', detail: `${hazardType} 사망·중대재해 위험` },
-        { step: '4단계', label: '핵심 감소대책', detail: preventive_measures[0] },
-      ];
-    } else if (sourceType === 'FATALITY') {
-      timeline = buildFatalityTimeline({
-        overviewVerbatim,
-        occurredDate: occurredDateVal,
-        region: regionVal,
-        title,
-        equipment: equipmentVal,
-        hazardType,
-        firstMeasure: preventive_measures[0],
-      });
-    } else {
-      timeline = [
-        { step: '1단계', label: '작업 상황', detail: summary_3lines[0] },
-        { step: '2단계', label: '위험 경위', detail: summary_3lines[1] },
-        { step: '3단계', label: '재해 발생', detail: summary_3lines[2] },
-        { step: '4단계', label: '골든타임 예방', detail: preventive_measures[0] },
-      ];
-    }
-
-    timeline = [
-      { ...timeline[0], detail: cleanFactualDisplayText(timeline[0].detail) || timeline[0].detail },
-      { ...timeline[1], detail: cleanFactualDisplayText(timeline[1].detail) || timeline[1].detail },
-      {
-        ...timeline[2],
-        detail: cleanFactualDisplayText(timeline[2].detail) || `${hazardType} 중대재해 발생`,
-      },
-      { ...timeline[3], detail: cleanFactualDisplayText(timeline[3].detail) || timeline[3].detail },
-    ];
-
-    const hasCustomOx = Array.isArray(entry.ox_comparison) && entry.ox_comparison.length > 0;
-    const baseOxComparison: [OXComparisonPair, OXComparisonPair] = hasCustomOx
-      ? [
-          normalizeOxPair((entry.ox_comparison as unknown[])[0]),
-          normalizeOxPair((entry.ox_comparison as unknown[])[1] ?? (entry.ox_comparison as unknown[])[0]),
-        ]
-      : eqPriorityGuide
-        ? eqPriorityGuide.ox_comparison
-        : preTpl
-          ? preTpl.ox_comparison
-          : DEFAULT_OX_PAIR;
-
-    const hasCustomKyt = Boolean(entry.kyt_quiz && typeof entry.kyt_quiz === 'object');
-    const rawKyt = hasCustomKyt
-      ? (entry.kyt_quiz as Record<string, unknown>)
-      : tpl.kyt_quiz && typeof tpl.kyt_quiz === 'object'
-        ? (tpl.kyt_quiz as Record<string, unknown>)
-        : null;
-
-    const rawKytAns =
-      rawKyt && Array.isArray(rawKyt.answers)
-        ? rawKyt.answers.map((a) => String(a ?? '').trim()).filter(Boolean)
-        : [];
-
-    const kytQuestion =
-      rawKyt && typeof rawKyt.question === 'string' && rawKyt.question.trim()
-        ? rawKyt.question.trim()
-        : `“${title}” 유사 작업 시작 전, 반드시 점검해야 할 핵심 안전조치 3가지는?`;
-
-    const kytFallbackPool = [
-      ...rawKytAns,
-      ...preventive_measures,
-      ...(eqPriorityGuide?.preventive_measures ?? []),
-      ...(preTpl?.preventive_measures ?? []),
-      '작업 전 핵심 방호장치 및 안전시설 설치 상태 확인',
-      '위험구역 출입 통제 및 작업지휘자·신호수 배치 확인',
-      '작업 특성별 필수 개인보호구 착용 및 체결 상태 점검',
-    ];
-    const uniqueKytAns: string[] = [];
-    const seenKytNorm = new Set<string>();
-    for (const cand of kytFallbackPool) {
-      const t = String(cand || '').trim();
-      if (!t || t === '원인미상' || t.length < 6) continue;
-      const nk = t.replace(/[\s·•\-.,()]+/g, '');
-      if (seenKytNorm.has(nk)) continue;
-      seenKytNorm.add(nk);
-      uniqueKytAns.push(t);
-      if (uniqueKytAns.length >= 3) break;
-    }
-    const baseKytQuiz = {
-      question: kytQuestion,
-      answers: [
-        uniqueKytAns[0] || '작업 전 핵심 방호장치 확인',
-        uniqueKytAns[1] || '위험구역 출입 통제 및 신호수 배치',
-        uniqueKytAns[2] || '필수 개인보호구 착용 점검',
-      ] as [string, string, string],
-    };
-
-    const hasCustomTbm = Array.isArray(entry.tbm_checklist) && entry.tbm_checklist.length > 0;
-    const hasSifOriginMeasures =
-      sourceType === 'SIF' ||
-      hasOfficialMeasures ||
-      measureSource === 'kosha_sif_official' ||
-      measureSource === 'kosha_sif_matched';
-
-    const compositeHazard =
-      !hasCustomOx ||
-      !hasCustomKyt ||
-      (!hasCustomTbm && (measureSource === 'equip_standard' || tbm_checklist.length < 3))
-        ? resolveCompositeHazardContent(
-            equipGroupVal || eqPriorityGuide?.id || undefined,
-            riskFactorCodeVal || undefined,
-            baseOxComparison,
-            baseKytQuiz,
-            tbm_checklist,
-            hazardType
-          )
-        : null;
-
-    const fineOverride =
-      mappingTierVal === 'fine'
-        ? resolveFineHazardContent({
-            eqGrp: equipGroupVal,
-            eqSubGrp: eqSubGrpVal,
-            eqPart: eqPartVal,
-            taskAction: taskActionVal,
-            causeMechanism: causeMechanismVal,
-            mappingTier: mappingTierVal,
-          })
-        : null;
-
-    const fineMeasureApplied = Boolean(
-      fineOverride && (!hasCustomOx || !hasCustomKyt)
-    );
-
-    const ox_comparison: [OXComparisonPair, OXComparisonPair] = hasCustomOx
-      ? baseOxComparison
-      : fineOverride
-        ? fineOverride.ox_comparison
-        : compositeHazard
-          ? compositeHazard.ox_comparison
-          : baseOxComparison;
-    const kyt_quiz = hasCustomKyt
-      ? baseKytQuiz
-      : fineOverride
-        ? fineOverride.kyt_quiz
-        : compositeHazard
-          ? compositeHazard.kyt_quiz
-          : baseKytQuiz;
-
-    // Preserve all official/matched SIF-synced 5-min TBM items (baseline >= 7,836 required).
-    // Filter any non-SIF padding/backfill through isContentCompatibleWithHazard to prevent cross-domain bleed.
-    const finalTbmChecklist: string[] = (() => {
-      if (hasCustomTbm) return tbm_checklist;
-      const safeCurrent = tbm_checklist.filter((s) =>
-        isContentCompatibleWithHazard(s, hazardType, riskFactorCodeVal)
-      );
-      if (hasSifOriginMeasures && safeCurrent.length >= 3) {
-        return safeCurrent;
-      }
-      const candidates: string[] = [];
-      if (hasSifOriginMeasures) {
-        candidates.push(...safeCurrent);
-      }
-      if (fineOverride) {
-        candidates.push(...fineOverride.tbm_supplement);
-      }
-      if (compositeHazard) {
-        candidates.push(...compositeHazard.tbm_supplement);
-        candidates.push(...compositeHazard.tbm_checklist);
-      }
-      candidates.push(...safeCurrent);
-      if (HAZARD_CANONICAL_TBM[hazardType]) {
-        candidates.push(...HAZARD_CANONICAL_TBM[hazardType]);
-      }
-
-      const merged: string[] = [];
-      const seen = new Set<string>();
-      for (const raw of candidates) {
-        const s = String(raw || '').trim();
-        if (!s || !isContentCompatibleWithHazard(s, hazardType, riskFactorCodeVal)) continue;
-        const norm = s.replace(/[\s·•\-.,()?!]+/g, '');
-        if (seen.has(norm)) continue;
-        seen.add(norm);
-        merged.push(s);
-        if (merged.length >= 5) break;
-      }
-      if (merged.length >= 3) return merged;
-      const fallbackPool = HAZARD_CANONICAL_TBM[hazardType] || DEFAULT_TBM_CHECKLIST;
-      for (const fb of fallbackPool) {
-        const norm = fb.replace(/[\s·•\-.,()?!]+/g, '');
-        if (!seen.has(norm)) {
-          seen.add(norm);
-          merged.push(fb);
-          if (merged.length >= 3) break;
-        }
-      }
-      return merged.length > 0 ? merged : fallbackPool;
-    })();
 
     const relatedWorkTypes = Array.isArray(entry.related_work_types)
       ? pickStringArray(entry.related_work_types, undefined)
       : preTpl
         ? preTpl.related_work_types
-        : [];
+        : EMPTY_STRING_ARR;
     const idVal = String(entry.id || `KOSHA-${i + 1}`);
     const boardnoRaw = isV3Format ? (entry.bn ?? entry.boardno) : entry.boardno;
     const boardnoVal = typeof boardnoRaw === 'string' && boardnoRaw ? boardnoRaw : undefined;
@@ -3645,8 +4077,11 @@ export function parseCasesData(
     const p3Val = ptArr ? lookupDictString(ptArr[2]) : isV3Format ? lookupDictString(entry.p3) : '';
     const rebuiltProcessVal =
       processVal ||
-      [p1Val, p2Val, p3Val].filter(Boolean).join(' > ') ||
-      (sourceType === 'FATALITY' ? `${industry} · ${workType}` : '');
+      (p1Val || p2Val || p3Val
+        ? [p1Val, p2Val, p3Val].filter(Boolean).join(' > ')
+        : sourceType === 'FATALITY'
+          ? `${industry} · ${workType}`
+          : '');
     const subProcessVal =
       (isV3Format ? lookupDictString(entry.sp) : '') || highRiskWorkVal || workType;
     const tradeGroupVal = isV3Format ? lookupDictString(entry.tg) : '';
@@ -3672,80 +4107,168 @@ export function parseCasesData(
             }
           : undefined;
 
-    normalized.push({
-      id: idVal,
-      source_type: sourceType,
-      facts_locked: entry.facts_locked !== undefined ? Boolean(entry.facts_locked) : source === 'builtin',
-      boardno: boardnoVal,
-      atcflcnt: typeof atcflcntRaw === 'number' ? atcflcntRaw : undefined,
-      occurred_date: occurredDateVal,
-      sort_ts: pickString(isV3Format ? (entry.ts ?? entry.sort_ts) : entry.sort_ts, undefined, ''),
-      region: regionVal,
-      industry,
-      process: rebuiltProcessVal,
-      work_type: workType,
-      equipment: equipmentVal,
-      hazard_type: hazardType,
-      season_tag: pickString(isV3Format ? (entry.sn ?? entry.season_tag) : entry.season_tag, undefined, '상시'),
-      severity: pickString(isV3Format ? (entry.sv ?? entry.severity) : entry.severity, undefined, isV3Format ? '사망' : '중대재해'),
-      title,
-      overview_raw: overviewVerbatim || undefined,
-      high_risk_work: highRiskWorkVal || undefined,
-      hazard_factor: hazardFactorVal || undefined,
-      sif_meta: hydratedSifMeta,
-      summary_3lines,
-      timeline,
-      direct_causes,
-      root_causes,
-      preventive_measures,
-      tbm_checklist: finalTbmChecklist,
-      ox_comparison,
-      kyt_quiz,
-      worker_slogan: resolveAlignedWorkerSlogan({
-        customSlogan: typeof entry.worker_slogan === 'string' ? entry.worker_slogan : undefined,
-        eqPrioritySlogan: eqPriorityGuide?.worker_slogan,
-        templateSlogan: preTpl?.worker_slogan,
-        rfCat: riskFactorCodeVal || undefined,
+    const legalRefVal =
+      typeof entry.legal_ref === 'string' && entry.legal_ref.trim()
+        ? entry.legal_ref.trim()
+        : preTpl
+          ? preTpl.legal_ref
+          : '산업안전보건기준에 관한 규칙 관련 조항 준수';
+    const sortTsVal = pickString(isV3Format ? (entry.ts ?? entry.sort_ts) : entry.sort_ts, undefined, '');
+    const seasonTagVal = pickString(isV3Format ? (entry.sn ?? entry.season_tag) : entry.season_tag, undefined, '상시');
+    const severityVal = pickString(
+      isV3Format ? (entry.sv ?? entry.severity) : entry.severity,
+      undefined,
+      isV3Format ? '사망' : '중대재해'
+    );
+    const sourceRefVal = pickString(
+      isV3Format ? (entry.sr ?? entry.source_ref) : entry.source_ref,
+      undefined,
+      defaultSourceRef
+    );
+    const sourceImageVal =
+      typeof imgRaw === 'string' && /^https?:\/\//i.test(imgRaw.trim()) ? imgRaw.trim() : null;
+    const disclaimerVal =
+      pickString(isV3Format ? (entry.dc ?? entry.disclaimer) : entry.disclaimer, undefined, defaultDisclaimer) ||
+      undefined;
+    const factsLockedVal =
+      entry.facts_locked !== undefined ? Boolean(entry.facts_locked) : source === 'builtin';
+    const atcflcntVal = typeof atcflcntRaw === 'number' ? atcflcntRaw : undefined;
+    const origClassVal = isV3Format ? lookupDictString(entry.oc) || undefined : undefined;
+    const sifMatchRefVal = typeof entry.sr_id === 'string' ? entry.sr_id : undefined;
+    const sifMatchScoreVal = typeof entry.sc === 'number' ? entry.sc : undefined;
+
+    if (useLazy) {
+      const rec = new LazyAccidentCase();
+      rec.id = idVal;
+      rec.source_type = sourceType;
+      rec.facts_locked = factsLockedVal;
+      rec.boardno = boardnoVal;
+      rec.atcflcnt = atcflcntVal;
+      rec.occurred_date = occurredDateVal;
+      rec.sort_ts = sortTsVal;
+      rec.region = regionVal;
+      rec.industry = industry;
+      rec.process = rebuiltProcessVal;
+      rec.work_type = workType;
+      rec.equipment = equipmentVal;
+      rec.hazard_type = hazardType;
+      rec.season_tag = seasonTagVal;
+      rec.severity = severityVal;
+      rec.title = title;
+      rec.overview_raw = overviewVerbatim || undefined;
+      rec.high_risk_work = highRiskWorkVal || undefined;
+      rec.hazard_factor = hazardFactorVal || undefined;
+      rec.sif_meta = hydratedSifMeta;
+      rec.legal_ref = legalRefVal;
+      rec.related_work_types = relatedWorkTypes;
+      rec.source_ref = sourceRefVal;
+      rec.source_image_url = sourceImageVal;
+      rec.disclaimer = disclaimerVal;
+      rec.source = source;
+      rec.has_official_measures = eagerHasOfficialMeasures;
+      rec.trade_group = tradeGroupVal || undefined;
+      rec.sub_process = subProcessVal || undefined;
+      rec.equip_group = equipGroupVal || undefined;
+      rec.risk_factor_code = riskFactorCodeVal || undefined;
+      rec.legal_group_key = legalGroupKeyVal || undefined;
+      rec.measure_source = eagerMeasureSource;
+      rec.sif_match_ref = sifMatchRefVal;
+      rec.sif_match_score = sifMatchScoreVal;
+      rec.orig_classification = origClassVal;
+      rec.eq_inferred_from = eqInferredFromVal || undefined;
+      rec.eq_residual_reason = eqResidualReasonVal || undefined;
+      rec.eq_sub_grp = eqSubGrpVal || undefined;
+      rec.eq_part = eqPartVal || undefined;
+      rec.sub_process_detail = subProcessDetailVal || undefined;
+      rec.task_action = taskActionVal || undefined;
+      rec.cause_mechanism = causeMechanismVal || undefined;
+      rec.mapping_tier = mappingTierVal;
+      rec.fallback_reason = fallbackReasonVal || undefined;
+
+      const lazyCase = rec as unknown as AccidentCase;
+      lazyBindingMap.set(lazyCase, {
+        meta: shardMeta,
+        entry,
+        preTpl,
+        rawProcess: processVal,
+        entrySummaryRaw,
+      });
+      normalized.push(lazyCase);
+    } else {
+      const details = hydrateCaseDetails({
+        entry,
+        preTpl,
+        mDict,
+        isV3Format,
+        source,
+        sourceType,
+        industry,
+        workType,
         hazardType,
-      }),
-      legal_ref:
-        typeof entry.legal_ref === 'string' && entry.legal_ref.trim()
-          ? entry.legal_ref.trim()
-          : preTpl
-            ? preTpl.legal_ref
-            : '산업안전보건기준에 관한 규칙 관련 조항 준수',
-      related_work_types: relatedWorkTypes,
-      source_ref: pickString(isV3Format ? (entry.sr ?? entry.source_ref) : entry.source_ref, undefined, defaultSourceRef),
-      source_image_url:
-        typeof imgRaw === 'string' && /^https?:\/\//i.test(imgRaw.trim()) ? imgRaw.trim() : null,
-      disclaimer:
-        pickString(isV3Format ? (entry.dc ?? entry.disclaimer) : entry.disclaimer, undefined, defaultDisclaimer) ||
-        undefined,
-      source,
-      has_official_measures: hasOfficialMeasures,
-      matched_profile_id: eqPriorityGuide?.id,
-      trade_group: tradeGroupVal || undefined,
-      sub_process: subProcessVal || undefined,
-      equip_group: equipGroupVal || undefined,
-      risk_factor_code: riskFactorCodeVal || undefined,
-      legal_group_key: legalGroupKeyVal || undefined,
-      measure_source: measureSource,
-      sif_match_ref: typeof entry.sr_id === 'string' ? entry.sr_id : undefined,
-      sif_match_score: typeof entry.sc === 'number' ? entry.sc : undefined,
-      orig_classification: isV3Format ? lookupDictString(entry.oc) || undefined : undefined,
-      eq_inferred_from: eqInferredFromVal || undefined,
-      eq_residual_reason: eqResidualReasonVal || undefined,
-      composite_hazard_key: compositeHazard?.composite_hazard_key,
-      composite_hazard_source: compositeHazard?.composite_hazard_source,
-      eq_sub_grp: eqSubGrpVal || undefined,
-      eq_part: eqPartVal || undefined,
-      sub_process_detail: subProcessDetailVal || undefined,
-      task_action: taskActionVal || undefined,
-      cause_mechanism: causeMechanismVal || undefined,
-      mapping_tier: mappingTierVal,
-      fallback_reason: fallbackReasonVal || undefined,
-      fine_measure_applied: fineMeasureApplied,
-    });
+        title,
+        equipmentVal,
+        processVal,
+        highRiskWorkVal,
+        hazardFactorVal,
+        overviewVerbatim,
+        occurredDateVal,
+        regionVal,
+        equipGroupVal,
+        riskFactorCodeVal,
+        eqSubGrpVal,
+        eqPartVal,
+        taskActionVal,
+        causeMechanismVal,
+        mappingTierVal,
+        entrySummaryRaw,
+      });
+      normalized.push({
+        id: idVal,
+        source_type: sourceType,
+        facts_locked: factsLockedVal,
+        boardno: boardnoVal,
+        atcflcnt: atcflcntVal,
+        occurred_date: occurredDateVal,
+        sort_ts: sortTsVal,
+        region: regionVal,
+        industry,
+        process: rebuiltProcessVal,
+        work_type: workType,
+        equipment: equipmentVal,
+        hazard_type: hazardType,
+        season_tag: seasonTagVal,
+        severity: severityVal,
+        title,
+        overview_raw: overviewVerbatim || undefined,
+        high_risk_work: highRiskWorkVal || undefined,
+        hazard_factor: hazardFactorVal || undefined,
+        sif_meta: hydratedSifMeta,
+        legal_ref: legalRefVal,
+        related_work_types: relatedWorkTypes,
+        source_ref: sourceRefVal,
+        source_image_url: sourceImageVal,
+        disclaimer: disclaimerVal,
+        source,
+        trade_group: tradeGroupVal || undefined,
+        sub_process: subProcessVal || undefined,
+        equip_group: equipGroupVal || undefined,
+        risk_factor_code: riskFactorCodeVal || undefined,
+        legal_group_key: legalGroupKeyVal || undefined,
+        sif_match_ref: sifMatchRefVal,
+        sif_match_score: sifMatchScoreVal,
+        orig_classification: origClassVal,
+        eq_inferred_from: eqInferredFromVal || undefined,
+        eq_residual_reason: eqResidualReasonVal || undefined,
+        eq_sub_grp: eqSubGrpVal || undefined,
+        eq_part: eqPartVal || undefined,
+        sub_process_detail: subProcessDetailVal || undefined,
+        task_action: taskActionVal || undefined,
+        cause_mechanism: causeMechanismVal || undefined,
+        mapping_tier: mappingTierVal,
+        fallback_reason: fallbackReasonVal || undefined,
+        ...details,
+      });
+    }
   }
 
   if (normalized.length === 0) {

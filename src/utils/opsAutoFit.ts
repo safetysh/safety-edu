@@ -283,19 +283,57 @@ export function weightedKoreanLen(text: string): number {
   return units;
 }
 
-function estimateWrappedLines(
-  text: string,
+function estimateWrappedLinesFromUnits(
+  units: number,
   boxWidthPx: number,
   fontPx: number,
   trackingEm = -0.02
 ): number {
-  const units = weightedKoreanLen(text.trim());
   if (units <= 0) return 1;
   // Width-aware keep-all efficiency calibrated against 540 real KOSHA cases (Noto Sans KR & Malgun Gothic)
   const keepAllEff = boxWidthPx >= 440 ? 0.97 : boxWidthPx >= 260 ? 0.945 : 0.91;
   const charPitchFactor = Math.max(0.83, 0.915 + trackingEm * 0.85);
   const unitsPerLine = Math.max(5.5, (boxWidthPx * keepAllEff) / (fontPx * charPitchFactor));
   return Math.max(1, Math.ceil(units / unitsPerLine));
+}
+
+function estimateWrappedLines(
+  text: string,
+  boxWidthPx: number,
+  fontPx: number,
+  trackingEm = -0.02
+): number {
+  return estimateWrappedLinesFromUnits(
+    weightedKoreanLen(text.trim()),
+    boxWidthPx,
+    fontPx,
+    trackingEm
+  );
+}
+
+function computeSmartTrackingNumFromUnits(
+  units: number,
+  boxWidthPx: number,
+  fontPx: number,
+  maxTightEm = -0.048
+): number {
+  if (units <= 0 || boxWidthPx <= 0 || fontPx <= 0) return -0.02;
+
+  const keepAllEff = boxWidthPx >= 440 ? 0.96 : boxWidthPx >= 260 ? 0.935 : 0.89;
+  const baseCap = Math.max(5.5, (boxWidthPx * keepAllEff) / (fontPx * 0.905));
+  const baseLines = Math.ceil(units / baseCap);
+  if (baseLines <= 1) return -0.02;
+
+  const remRatio = (units - (baseLines - 1) * baseCap) / baseCap;
+  if (remRatio <= 0.24) {
+    const tightPitch = Math.max(0.83, 0.915 + maxTightEm * 0.9);
+    const tightCap = Math.max(5.5, (boxWidthPx * (keepAllEff + 0.02)) / (fontPx * tightPitch));
+    if (Math.ceil(units / tightCap) < baseLines) {
+      return maxTightEm;
+    }
+    return Math.max(maxTightEm, -0.04);
+  }
+  return -0.02;
 }
 
 /**
@@ -309,25 +347,9 @@ export function computeSmartTrackingEm(
   fontPx: number,
   maxTightEm = -0.048
 ): string {
-  const trimmed = (text || '').trim();
-  const units = weightedKoreanLen(trimmed);
-  if (units <= 0 || boxWidthPx <= 0 || fontPx <= 0) return '-0.02em';
-
-  const keepAllEff = boxWidthPx >= 440 ? 0.96 : boxWidthPx >= 260 ? 0.935 : 0.89;
-  const baseCap = Math.max(5.5, (boxWidthPx * keepAllEff) / (fontPx * 0.905));
-  const baseLines = Math.ceil(units / baseCap);
-  if (baseLines <= 1) return '-0.02em';
-
-  const remRatio = (units - (baseLines - 1) * baseCap) / baseCap;
-  if (remRatio <= 0.24) {
-    const tightPitch = Math.max(0.83, 0.915 + maxTightEm * 0.9);
-    const tightCap = Math.max(5.5, (boxWidthPx * (keepAllEff + 0.02)) / (fontPx * tightPitch));
-    if (Math.ceil(units / tightCap) < baseLines) {
-      return `${maxTightEm}em`;
-    }
-    return `${Math.max(maxTightEm, -0.04)}em`;
-  }
-  return '-0.02em';
+  const units = weightedKoreanLen((text || '').trim());
+  const val = computeSmartTrackingNumFromUnits(units, boxWidthPx, fontPx, maxTightEm);
+  return `${val}em`;
 }
 
 export interface StageCardTypo {
@@ -359,11 +381,11 @@ export function resolveStageCardTypo(
           ? spec.fonts[2]
           : spec.fonts[3];
   const fontPx = Math.min(OPS_MAX_STAGE_FONT_PX, rawFont);
-  const letterSpacing = computeSmartTrackingEm(detail, cardInnerTextWidthPx, fontPx, -0.045);
+  const trackingVal = computeSmartTrackingNumFromUnits(units, cardInnerTextWidthPx, fontPx, -0.045);
   return {
     fontPx,
     lineHeight: spec.lineHeight,
-    letterSpacing,
+    letterSpacing: `${trackingVal}em`,
     badgePx: spec.badgePx,
     padY: spec.padY,
     padX: spec.padX,
@@ -376,33 +398,26 @@ export interface FittedTextTypo {
   estimatedLines: number;
 }
 
-/**
- * Pure deterministic typography fitter for 2-col (or 1-col) preventive measure cards.
- * Uses the full reclaimed card width (hover actions floated `absolute`) and pulls near-1-line
- * or tiny 2->3 line orphan wraps (e.g. `착용`, `관리감독`, `조치`) cleanly onto the previous line.
- */
-export function computeMeasureCardTypo(
-  text: string,
+function computeMeasureCardMetricsFromUnits(
+  units: number,
   baseFontPx: number,
   isSingleCol = false
-): FittedTextTypo {
-  const trimmed = (text || '').trim();
-  const units = weightedKoreanLen(trimmed);
+): { fontPx: number; trackingVal: number; estimatedLines: number } {
   const boxWidthPx = isSingleCol ? 694 : 319;
   if (units <= 0) {
-    return { fontPx: baseFontPx, letterSpacing: '-0.02em', estimatedLines: 1 };
+    return { fontPx: baseFontPx, trackingVal: -0.02, estimatedLines: 1 };
   }
 
   const baseCap = (boxWidthPx * 0.945) / (baseFontPx * 0.905);
   if (units <= baseCap) {
-    return { fontPx: baseFontPx, letterSpacing: '-0.02em', estimatedLines: 1 };
+    return { fontPx: baseFontPx, trackingVal: -0.02, estimatedLines: 1 };
   }
 
   // Near-1-line orphan pull zone (up to ~26% over base single-line capacity)
   if (units <= baseCap * 1.26) {
     const tightCap = (boxWidthPx * 0.955) / (baseFontPx * 0.87);
     if (units <= tightCap) {
-      return { fontPx: baseFontPx, letterSpacing: '-0.052em', estimatedLines: 1 };
+      return { fontPx: baseFontPx, trackingVal: -0.052, estimatedLines: 1 };
     }
     const minNudgedFont = Math.max(10.8, Number((baseFontPx - 1.1).toFixed(1)));
     const nudgedCap = (boxWidthPx * 0.955) / (minNudgedFont * 0.865);
@@ -411,7 +426,7 @@ export function computeMeasureCardTypo(
         minNudgedFont,
         Math.min(baseFontPx, Number(((boxWidthPx * 0.94) / (units * 0.875)).toFixed(1)))
       );
-      return { fontPx: exactFont, letterSpacing: '-0.055em', estimatedLines: 1 };
+      return { fontPx: exactFont, trackingVal: -0.055, estimatedLines: 1 };
     }
   }
 
@@ -427,42 +442,56 @@ export function computeMeasureCardTypo(
           minNudged,
           Math.min(baseFontPx, Number(((boxWidthPx * 0.935 * 2) / (units * 0.88)).toFixed(1)))
         );
-        return { fontPx: exactFont, letterSpacing: '-0.054em', estimatedLines: 2 };
+        return { fontPx: exactFont, trackingVal: -0.054, estimatedLines: 2 };
       }
     }
   }
 
-  const letterSpacing = computeSmartTrackingEm(trimmed, boxWidthPx, baseFontPx, -0.05);
-  const trackingVal = parseFloat(letterSpacing) || -0.02;
+  const trackingVal = computeSmartTrackingNumFromUnits(units, boxWidthPx, baseFontPx, -0.05);
   return {
     fontPx: baseFontPx,
-    letterSpacing,
-    estimatedLines: estimateWrappedLines(trimmed, boxWidthPx, baseFontPx, trackingVal),
+    trackingVal,
+    estimatedLines: estimateWrappedLinesFromUnits(units, boxWidthPx, baseFontPx, trackingVal),
   };
 }
 
 /**
- * Pure deterministic typography fitter for the right-column `X 관행:` row (50:50 layout).
- * Tightens tracking and gently nudges font size when it pulls the practice onto 1 crisp line.
+ * Pure deterministic typography fitter for 2-col (or 1-col) preventive measure cards.
+ * Uses the full reclaimed card width (hover actions floated `absolute`) and pulls near-1-line
+ * or tiny 2->3 line orphan wraps (e.g. `착용`, `관리감독`, `조치`) cleanly onto the previous line.
  */
-export function computeWrongPracticeTypo(text: string, baseFontPx: number): FittedTextTypo {
-  const trimmed = (text || '').trim();
-  const units = weightedKoreanLen(trimmed);
-  // 50% card (~369px) - border (2) - symmetrical px (20) - "X 관행:" (~44) - gap (4) = ~296px
+export function computeMeasureCardTypo(
+  text: string,
+  baseFontPx: number,
+  isSingleCol = false
+): FittedTextTypo {
+  const units = weightedKoreanLen((text || '').trim());
+  const m = computeMeasureCardMetricsFromUnits(units, baseFontPx, isSingleCol);
+  return {
+    fontPx: m.fontPx,
+    letterSpacing: `${m.trackingVal}em`,
+    estimatedLines: m.estimatedLines,
+  };
+}
+
+function computeWrongPracticeMetricsFromUnits(
+  units: number,
+  baseFontPx: number
+): { fontPx: number; trackingVal: number; estimatedLines: number } {
   const boxWidthPx = 294;
   if (units <= 0) {
-    return { fontPx: baseFontPx, letterSpacing: '-0.02em', estimatedLines: 1 };
+    return { fontPx: baseFontPx, trackingVal: -0.02, estimatedLines: 1 };
   }
 
   const baseCap = (boxWidthPx * 0.95) / (baseFontPx * 0.915);
   if (units <= baseCap) {
-    return { fontPx: baseFontPx, letterSpacing: '-0.025em', estimatedLines: 1 };
+    return { fontPx: baseFontPx, trackingVal: -0.025, estimatedLines: 1 };
   }
 
   if (units <= baseCap * 1.34) {
     const tightCap = (boxWidthPx * 0.955) / (baseFontPx * 0.87);
     if (units <= tightCap) {
-      return { fontPx: baseFontPx, letterSpacing: '-0.052em', estimatedLines: 1 };
+      return { fontPx: baseFontPx, trackingVal: -0.052, estimatedLines: 1 };
     }
     const minNudgedFont = Math.max(9.0, Number((baseFontPx - 1.4).toFixed(1)));
     const nudgedCap = (boxWidthPx * 0.955) / (minNudgedFont * 0.865);
@@ -471,16 +500,29 @@ export function computeWrongPracticeTypo(text: string, baseFontPx: number): Fitt
         minNudgedFont,
         Math.min(baseFontPx, Number(((boxWidthPx * 0.935) / (units * 0.885)).toFixed(1)))
       );
-      return { fontPx: exactFont, letterSpacing: '-0.056em', estimatedLines: 1 };
+      return { fontPx: exactFont, trackingVal: -0.056, estimatedLines: 1 };
     }
   }
 
-  const letterSpacing = computeSmartTrackingEm(trimmed, boxWidthPx, baseFontPx, -0.052);
-  const trackingVal = parseFloat(letterSpacing) || -0.025;
+  const trackingVal = computeSmartTrackingNumFromUnits(units, boxWidthPx, baseFontPx, -0.052);
   return {
     fontPx: baseFontPx,
-    letterSpacing,
-    estimatedLines: estimateWrappedLines(trimmed, boxWidthPx, baseFontPx, trackingVal),
+    trackingVal,
+    estimatedLines: estimateWrappedLinesFromUnits(units, boxWidthPx, baseFontPx, trackingVal),
+  };
+}
+
+/**
+ * Pure deterministic typography fitter for the right-column `X 관행:` row (50:50 layout).
+ * Tightens tracking and gently nudges font size when it pulls the practice onto 1 crisp line.
+ */
+export function computeWrongPracticeTypo(text: string, baseFontPx: number): FittedTextTypo {
+  const units = weightedKoreanLen((text || '').trim());
+  const m = computeWrongPracticeMetricsFromUnits(units, baseFontPx);
+  return {
+    fontPx: m.fontPx,
+    letterSpacing: `${m.trackingVal}em`,
+    estimatedLines: m.estimatedLines,
   };
 }
 
@@ -519,8 +561,119 @@ export interface DeterministicOpsFitInput {
   hasExtraSiteMetaWrap: boolean;
 }
 
+interface PrecomputedFitUnits {
+  titleUnits: number;
+  sloganUnits: number;
+  ovUnits: number;
+  timelineUnits: number[];
+  compactCauseUnits: number;
+  measureUnits: number[];
+  measureHasText: boolean[];
+  oxWrongUnits: number[];
+  oxRightUnits: number[];
+  kytQuestionUnits: number;
+  rootTop2Units: number[];
+  hasWrongPractice: boolean;
+  wrongUnits: number;
+  sitUnits: number;
+  facUnits: number;
+  directUnits: number[];
+  crossUnits: number;
+  tbmUnits: number[];
+}
+
+function precomputeFitUnits(input: DeterministicOpsFitInput): PrecomputedFitUnits {
+  const isOxCompare = input.perspectiveMode === 'ox_compare';
+  const isKytQuiz = input.perspectiveMode === 'kyt_quiz';
+
+  const timelineUnits = new Array<number>(input.timelineDetails.length);
+  for (let i = 0; i < input.timelineDetails.length; i++) {
+    timelineUnits[i] = weightedKoreanLen((input.timelineDetails[i] || '').trim());
+  }
+
+  const measureCount = input.measures.length;
+  const measureUnits = new Array<number>(measureCount);
+  const measureHasText = new Array<boolean>(measureCount);
+  for (let i = 0; i < measureCount; i++) {
+    const raw = input.measures[i] ?? '';
+    measureHasText[i] = Boolean(raw);
+    measureUnits[i] = raw ? weightedKoreanLen(raw.trim()) : 0;
+  }
+
+  let compactCauseUnits = 0;
+  const oxWrongUnits: number[] = [];
+  const oxRightUnits: number[] = [];
+  let kytQuestionUnits = 0;
+  const rootTop2Units: number[] = [];
+  const directUnits: number[] = [];
+  let sitUnits = 0;
+  let facUnits = 0;
+  let wrongUnits = 0;
+  const hasWrongPractice = Boolean(input.wrongPractice);
+
+  if (isOxCompare || isKytQuiz) {
+    const compactCauseText = input.isSif
+      ? `${input.situation ?? ''} · ${input.hazardFactor ?? ''}`
+      : input.directCauses.join(' · ');
+    compactCauseUnits = weightedKoreanLen(compactCauseText.trim());
+    if (isOxCompare) {
+      for (let i = 0; i < input.oxComparison.length; i++) {
+        oxWrongUnits.push(weightedKoreanLen((input.oxComparison[i].wrong || '').trim()));
+        oxRightUnits.push(weightedKoreanLen((input.oxComparison[i].right || '').trim()));
+      }
+    } else {
+      kytQuestionUnits = weightedKoreanLen(
+        `Q. "${input.title}" 유사 작업 시작 전, 반드시 점검해야 할 핵심 안전조치 ${measureCount}가지는?`.trim()
+      );
+    }
+  } else {
+    const rcLen = Math.min(2, input.rootCauses.length);
+    for (let i = 0; i < rcLen; i++) {
+      rootTop2Units.push(weightedKoreanLen((input.rootCauses[i] || '').trim()));
+    }
+    if (hasWrongPractice) {
+      wrongUnits = weightedKoreanLen(input.wrongPractice.trim());
+    }
+    if (input.isSif) {
+      sitUnits = weightedKoreanLen((input.situation ?? '').trim());
+      facUnits = weightedKoreanLen((input.hazardFactor ?? '').trim());
+    } else {
+      for (let i = 0; i < input.directCauses.length; i++) {
+        directUnits.push(weightedKoreanLen((input.directCauses[i] || '').trim()));
+      }
+    }
+  }
+
+  const tbmUnits = new Array<number>(input.tbmItems.length);
+  for (let i = 0; i < input.tbmItems.length; i++) {
+    tbmUnits[i] = weightedKoreanLen((input.tbmItems[i] || '').trim());
+  }
+
+  return {
+    titleUnits: weightedKoreanLen((input.title || '').trim()),
+    sloganUnits: weightedKoreanLen((input.sloganText || '').trim()),
+    ovUnits: weightedKoreanLen((input.overviewText || '').trim()),
+    timelineUnits,
+    compactCauseUnits,
+    measureUnits,
+    measureHasText,
+    oxWrongUnits,
+    oxRightUnits,
+    kytQuestionUnits,
+    rootTop2Units,
+    hasWrongPractice,
+    wrongUnits,
+    sitUnits,
+    facUnits,
+    directUnits,
+    crossUnits: input.hasCrossProcess ? weightedKoreanLen((input.crossSummaryText || '').trim()) : 0,
+    tbmUnits,
+  };
+}
+
 function estimateOpsRequiredAndAvailHeight(
   input: DeterministicOpsFitInput,
+  units: PrecomputedFitUnits,
   tier: OpsScaleTier,
   padBoost: OpsPadBoost,
   diagLevel: OpsDiagLevel
@@ -536,7 +689,7 @@ function estimateOpsRequiredAndAvailHeight(
 
   // 1. Header + Ribbons (measured: 92px 1-line title, 114px 2-line title)
   const titleFont = ultraDense ? 15.5 : 17;
-  const titleLines = estimateWrappedLines(input.title, 455, titleFont);
+  const titleLines = estimateWrappedLinesFromUnits(units.titleUnits, 455, titleFont);
   const headerBaseH = 8 + (ultraDense ? 18 : 22) + Math.max(60, 22 + titleLines * titleFont * 1.32);
   const metaExtraH = input.hasExtraSiteMetaWrap ? 14 : 0;
   const seasonH = input.hasSeasonRibbon ? (input.hasSeasonTrans ? 50 : 34) : 0;
@@ -545,7 +698,7 @@ function estimateOpsRequiredAndAvailHeight(
 
   // 2. Footer (Disclaimer + Slogan + Optional Signature Table + Source Footer)
   const disclaimerH = input.hasDisclaimer ? 34 : 0;
-  const sloganLines = estimateWrappedLines(input.sloganText, 468, spec.sloganPx * 1.04);
+  const sloganLines = estimateWrappedLinesFromUnits(units.sloganUnits, 468, spec.sloganPx * 1.04);
   const sloganH =
     (input.showTbmSignTable ? 54 : spacious ? 66 : 60) +
     Math.max(0, sloganLines - 1) * Math.ceil(spec.sloganPx * 1.35) +
@@ -559,7 +712,7 @@ function estimateOpsRequiredAndAvailHeight(
 
   const secHeadingH = Math.ceil(spec.h2Px * 1.28) + 7;
 
-  // 3. Section 01: Overview (strict max 14.0px) + 4-stage Mechanism Diagram (strict max 15.0px)
+  // 3. Section 01: Overview (strict max 15.0px) + 4-stage Mechanism Diagram (strict max 14.0px)
   const rawOvFontPx =
     input.overviewTierMode === 'normal'
       ? spec.overviewPx
@@ -567,8 +720,8 @@ function estimateOpsRequiredAndAvailHeight(
         ? Math.max(11.4, Number((spec.overviewPx * 0.92).toFixed(1)))
         : Math.max(11.0, Number((spec.overviewPx * 0.85).toFixed(1)));
   const ovFontPx = Math.min(OPS_MAX_OVERVIEW_PX, rawOvFontPx);
-  const ovTracking = parseFloat(computeSmartTrackingEm(input.overviewText, 658, ovFontPx, -0.04)) || -0.02;
-  const ovLines = estimateWrappedLines(input.overviewText, 658, ovFontPx, ovTracking);
+  const ovTracking = computeSmartTrackingNumFromUnits(units.ovUnits, 658, ovFontPx, -0.04);
+  const ovLines = estimateWrappedLinesFromUnits(units.ovUnits, 658, ovFontPx, ovTracking);
   const ovCardPadY = ultraDense ? 6 : visualTier >= 3 ? 9 : 8;
   const ovBoxH =
     Math.ceil(ovLines * ovFontPx * spec.overviewLh) +
@@ -577,50 +730,52 @@ function estimateOpsRequiredAndAvailHeight(
     (input.hasOverviewExpandToggle ? 20 : 0);
 
   // Per-card tallest height across all 4 mechanism stages (symmetrical compact padding 7px 8px)
+  const diagSpec = DIAG_LEVEL_SPECS[diagLevel];
+  const diagBadgeRowH = Math.ceil(diagSpec.badgePx * 1.35) + 9;
   let diagramH = 62;
-  for (const detail of input.timelineDetails) {
-    const st = resolveStageCardTypo(diagLevel, detail, 162);
-    const trackingVal = parseFloat(st.letterSpacing) || -0.02;
-    const lines = estimateWrappedLines(detail, 162, st.fontPx, trackingVal);
-    const badgeRowH = Math.ceil(st.badgePx * 1.35) + 9;
-    const cardH = Math.ceil(lines * st.fontPx * st.lineHeight) + badgeRowH + st.padY * 2 + 4;
+  for (let i = 0; i < units.timelineUnits.length; i++) {
+    const du = units.timelineUnits[i];
+    const rawFont =
+      du <= 32
+        ? diagSpec.fonts[0]
+        : du <= 55
+          ? diagSpec.fonts[1]
+          : du <= 85
+            ? diagSpec.fonts[2]
+            : diagSpec.fonts[3];
+    const fontPx = Math.min(OPS_MAX_STAGE_FONT_PX, rawFont);
+    const trackingVal = computeSmartTrackingNumFromUnits(du, 162, fontPx, -0.045);
+    const lines = estimateWrappedLinesFromUnits(du, 162, fontPx, trackingVal);
+    const cardH = Math.ceil(lines * fontPx * diagSpec.lineHeight) + diagBadgeRowH + diagSpec.padY * 2 + 4;
     if (cardH > diagramH) diagramH = cardH;
   }
   const sec1H = secHeadingH + spec.subGapPx + ovBoxH + spec.subGapPx + diagramH;
 
   // 4. Section 02: Analysis + Measures
-  const compactCauseFont = Math.max(9.6, Number((spec.bodyPx * 0.92).toFixed(1)));
-  const compactCauseText = input.isSif
-    ? `${input.situation ?? ''} · ${input.hazardFactor ?? ''}`
-    : input.directCauses.join(' · ');
-  const compactCausePadY = Math.max(6, Math.round(spec.cardPadPx * 0.8));
-  const compactCauseH =
-    Math.ceil(
-      estimateWrappedLines(compactCauseText, 628, compactCauseFont) * compactCauseFont * spec.bodyLh
-    ) +
-    compactCausePadY * 2 +
-    3;
-
-  // Measures 2-column grid height (with reclaimed full width & smart 1-line pull)
-  const measureCount = input.measures.length;
+  const measureCount = units.measureUnits.length;
   const isSingleMeasureCol = measureCount === 1;
   const measurePad = measureCount > 4 ? Math.max(6, spec.cardPadPx - 2) : spec.cardPadPx;
   const measureFont =
     measureCount > 4 ? Math.max(9.8, Number((spec.bodyPx * 0.94).toFixed(1))) : spec.bodyPx;
   const measureGridGap = Math.max(6, Math.round(spec.subGapPx * 0.85));
+  const minMeasureLineH = Math.ceil(measureFont * spec.bodyLh);
+  const transExtra = input.hasBilingualMeasures ? 24 : 0;
   let measuresGridH = 0;
   for (let i = 0; i < measureCount; i += 2) {
-    const leftTypo = computeMeasureCardTypo(input.measures[i] ?? '', measureFont, isSingleMeasureCol);
-    const rightText = input.measures[i + 1] ?? '';
-    const rightTypo = rightText
-      ? computeMeasureCardTypo(rightText, measureFont, false)
-      : { fontPx: measureFont, estimatedLines: 0 };
+    const leftTypo = computeMeasureCardMetricsFromUnits(
+      units.measureUnits[i],
+      measureFont,
+      isSingleMeasureCol
+    );
+    const hasRight = i + 1 < measureCount && units.measureHasText[i + 1];
+    const rightTypo = hasRight
+      ? computeMeasureCardMetricsFromUnits(units.measureUnits[i + 1], measureFont, false)
+      : null;
     const rowTextH = Math.max(
       Math.ceil(leftTypo.estimatedLines * leftTypo.fontPx * spec.bodyLh),
-      Math.ceil(rightTypo.estimatedLines * rightTypo.fontPx * spec.bodyLh),
-      Math.ceil(measureFont * spec.bodyLh)
+      rightTypo ? Math.ceil(rightTypo.estimatedLines * rightTypo.fontPx * spec.bodyLh) : 0,
+      minMeasureLineH
     );
-    const transExtra = input.hasBilingualMeasures ? 24 : 0;
     const rowH = rowTextH + measurePad * 2 + 3 + transExtra;
     measuresGridH += rowH + (i > 0 ? measureGridGap : 0);
   }
@@ -628,43 +783,50 @@ function estimateOpsRequiredAndAvailHeight(
   const fallbackRulesH = input.hasFallbackCoreRules ? 56 : 0;
 
   let sec2BodyH = 0;
-  if (isOxCompare) {
-    const oxFont = Math.max(9.8, Number((spec.bodyPx * 0.94).toFixed(1)));
-    const oxPadY = Math.max(6, Math.round(spec.cardPadPx * 0.78));
-    let oxRowH = 0;
-    for (const pair of input.oxComparison) {
-      const wLines = estimateWrappedLines(pair.wrong, 316, oxFont);
-      const rLines = estimateWrappedLines(pair.right, 316, oxFont);
-      const h = Math.ceil((wLines + rLines) * oxFont * spec.bodyLh) + oxPadY * 4 + 4;
-      if (h > oxRowH) oxRowH = h;
+  if (isOxCompare || isKytQuiz) {
+    const compactCauseFont = Math.max(9.6, Number((spec.bodyPx * 0.92).toFixed(1)));
+    const compactCausePadY = Math.max(6, Math.round(spec.cardPadPx * 0.8));
+    const compactCauseH =
+      Math.ceil(
+        estimateWrappedLinesFromUnits(units.compactCauseUnits, 628, compactCauseFont) *
+          compactCauseFont *
+          spec.bodyLh
+      ) +
+      compactCausePadY * 2 +
+      3;
+
+    if (isOxCompare) {
+      const oxFont = Math.max(9.8, Number((spec.bodyPx * 0.94).toFixed(1)));
+      const oxPadY = Math.max(6, Math.round(spec.cardPadPx * 0.78));
+      let oxRowH = 0;
+      for (let i = 0; i < units.oxWrongUnits.length; i++) {
+        const wLines = estimateWrappedLinesFromUnits(units.oxWrongUnits[i], 316, oxFont);
+        const rLines = estimateWrappedLinesFromUnits(units.oxRightUnits[i], 316, oxFont);
+        const h = Math.ceil((wLines + rLines) * oxFont * spec.bodyLh) + oxPadY * 4 + 4;
+        if (h > oxRowH) oxRowH = h;
+      }
+      sec2BodyH =
+        compactCauseH +
+        spec.subGapPx +
+        oxRowH +
+        spec.subGapPx +
+        measuresLabelH +
+        6 +
+        measuresGridH +
+        fallbackRulesH;
+    } else {
+      const kytPad = Math.max(8, spec.cardPadPx + 2);
+      const qFont = Math.min(14.5, spec.bodyPx + 0.6);
+      const qLines = estimateWrappedLinesFromUnits(units.kytQuestionUnits, 676, qFont);
+      const qH = Math.ceil(qLines * qFont * 1.38);
+      const kytNarrowWrapPad = input.showKytAnswers ? (measureCount >= 5 ? 44 : 24) : 0;
+      const kytInnerH = input.showKytAnswers
+        ? measuresGridH + kytNarrowWrapPad
+        : Math.ceil(Math.min(6, measureCount) / 2) * (Math.max(10, spec.cardPadPx + 6) * 2 + 20) +
+          Math.max(0, Math.ceil(Math.min(6, measureCount) / 2) - 1) * measureGridGap;
+      const kytBoxH = kytPad * 2 + 28 + qH + Math.max(6, spec.subGapPx) * 2 + kytInnerH + 14;
+      sec2BodyH = compactCauseH + spec.subGapPx + kytBoxH + fallbackRulesH;
     }
-    sec2BodyH =
-      compactCauseH +
-      spec.subGapPx +
-      oxRowH +
-      spec.subGapPx +
-      measuresLabelH +
-      6 +
-      measuresGridH +
-      fallbackRulesH;
-  } else if (isKytQuiz) {
-    const kytPad = Math.max(8, spec.cardPadPx + 2);
-    const qFont = Math.min(14.5, spec.bodyPx + 0.6);
-    const qLines = estimateWrappedLines(
-      `Q. "${input.title}" 유사 작업 시작 전, 반드시 점검해야 할 핵심 안전조치 ${measureCount}가지는?`,
-      676,
-      qFont
-    );
-    const qH = Math.ceil(qLines * qFont * 1.38);
-    // Inside the bordered KYT card, the 2-col measure grid loses ~24px horizontal width,
-    // which can add 1 extra wrap line per row (especially when 5+ items span 3 rows).
-    const kytNarrowWrapPad = input.showKytAnswers ? (measureCount >= 5 ? 44 : 24) : 0;
-    const kytInnerH = input.showKytAnswers
-      ? measuresGridH + kytNarrowWrapPad
-      : Math.ceil(Math.min(6, measureCount) / 2) * (Math.max(10, spec.cardPadPx + 6) * 2 + 20) +
-        Math.max(0, Math.ceil(Math.min(6, measureCount) / 2) - 1) * measureGridGap;
-    const kytBoxH = kytPad * 2 + 28 + qH + Math.max(6, spec.subGapPx) * 2 + kytInnerH + 14;
-    sec2BodyH = compactCauseH + spec.subGapPx + kytBoxH + fallbackRulesH;
   } else {
     // 'reconstruction': Symmetrical 50:50 2-column analysis aligned with 2-col measures below
     const causeCardPad = Math.max(8, spec.cardPadPx);
@@ -672,15 +834,16 @@ function estimateOpsRequiredAndAvailHeight(
     const headerRowH = 20;
 
     // Right 50% col (~345px inner, ~331px after bullet)
-    const rootItemsH = input.rootCauses.slice(0, 2).reduce(
-      (acc, r) =>
-        acc + Math.ceil(estimateWrappedLines(r, 326, causeFont) * causeFont * spec.bodyLh) + 6,
-      0
-    );
+    let rootItemsH = 0;
+    for (let i = 0; i < units.rootTop2Units.length; i++) {
+      rootItemsH +=
+        Math.ceil(estimateWrappedLinesFromUnits(units.rootTop2Units[i], 326, causeFont) * causeFont * spec.bodyLh) +
+        6;
+    }
     const wrongBaseFont = Math.max(9.6, Number((spec.metaPx - 0.1).toFixed(1)));
     const wrongTypo =
-      !ultraDense && input.wrongPractice
-        ? computeWrongPracticeTypo(input.wrongPractice, wrongBaseFont)
+      !ultraDense && units.hasWrongPractice
+        ? computeWrongPracticeMetricsFromUnits(units.wrongUnits, wrongBaseFont)
         : null;
     const wrongH = wrongTypo
       ? Math.ceil(wrongTypo.estimatedLines * wrongTypo.fontPx * 1.36) + 16
@@ -690,24 +853,25 @@ function estimateOpsRequiredAndAvailHeight(
     // Left 50% col (~345px inner; SIF omits process metadata line)
     let leftColH: number;
     if (input.isSif) {
-      const sitLines = estimateWrappedLines(input.situation ?? '', 342, causeFont);
-      const facLines = estimateWrappedLines(input.hazardFactor ?? '', 342, causeFont);
+      const sitLines = estimateWrappedLinesFromUnits(units.sitUnits, 342, causeFont);
+      const facLines = estimateWrappedLinesFromUnits(units.facUnits, 342, causeFont);
       const subLabelH = 16;
       leftColH =
         headerRowH +
         subLabelH +
         Math.ceil(sitLines * causeFont * spec.bodyLh) +
-        14 + // internal divider + gap
+        14 +
         subLabelH +
         Math.ceil(facLines * causeFont * spec.bodyLh) +
         causeCardPad * 2 +
         6;
     } else {
-      const directH = input.directCauses.reduce(
-        (acc, d) =>
-          acc + Math.ceil(estimateWrappedLines(d, 316, causeFont) * causeFont * spec.bodyLh) + 6,
-        0
-      );
+      let directH = 0;
+      for (let i = 0; i < units.directUnits.length; i++) {
+        directH +=
+          Math.ceil(estimateWrappedLinesFromUnits(units.directUnits[i], 316, causeFont) * causeFont * spec.bodyLh) +
+          6;
+      }
       leftColH = headerRowH + directH + causeCardPad * 2 + 6;
     }
     const reconTopH = Math.max(104, leftColH, rightColH);
@@ -721,7 +885,7 @@ function estimateOpsRequiredAndAvailHeight(
   if (input.hasCrossProcess) {
     const crossFont = Math.max(9.8, Number((spec.bodyPx * 0.92).toFixed(1)));
     const crossPadY = Math.max(6, Math.round(spec.cardPadPx * 0.85));
-    const crossLines = estimateWrappedLines(input.crossSummaryText, 448, crossFont);
+    const crossLines = estimateWrappedLinesFromUnits(units.crossUnits, 448, crossFont);
     const crossCardH = Math.max(
       68,
       Math.ceil(crossLines * crossFont * spec.bodyLh) + crossPadY * 2 + 28
@@ -734,9 +898,9 @@ function estimateOpsRequiredAndAvailHeight(
     tier === 0 &&
     (input.hasCrossProcess || input.showTbmSignTable) &&
     !input.isTbmEdited &&
-    input.tbmItems.length > 3;
-  const visibleTbm = showCompactTop3 ? input.tbmItems.slice(0, 3) : input.tbmItems;
-  const isManyRows = visibleTbm.length >= 6;
+    units.tbmUnits.length > 3;
+  const visibleTbmLen = showCompactTop3 ? 3 : units.tbmUnits.length;
+  const isManyRows = visibleTbmLen >= 6;
   const tbmFont = isManyRows
     ? Math.max(9.8, Number((spec.bodyPx * 0.92).toFixed(1)))
     : spec.bodyPx;
@@ -750,12 +914,13 @@ function estimateOpsRequiredAndAvailHeight(
   const checkColWidth = tier >= 6 ? 176 : tier >= 4 ? 160 : 144;
   // Reclaimed full TBM text width (hover edit/delete floated absolute)
   const tbmTextColW = Math.max(410, 746 - 44 - checkColWidth - 16);
+  const tbmTransH = input.hasBilingualTbm ? 18 : 0;
   let tbmRowsH = 0;
-  for (const item of visibleTbm) {
-    const tracking = parseFloat(computeSmartTrackingEm(item, tbmTextColW, tbmFont, -0.048)) || -0.02;
-    const lines = estimateWrappedLines(item, tbmTextColW, tbmFont, tracking);
-    const transH = input.hasBilingualTbm ? 18 : 0;
-    tbmRowsH += Math.ceil(lines * tbmFont * spec.bodyLh) + tbmRowPy * 2 + 2 + transH;
+  for (let i = 0; i < visibleTbmLen; i++) {
+    const tu = units.tbmUnits[i];
+    const tracking = computeSmartTrackingNumFromUnits(tu, tbmTextColW, tbmFont, -0.048);
+    const lines = estimateWrappedLinesFromUnits(tu, tbmTextColW, tbmFont, tracking);
+    tbmRowsH += Math.ceil(lines * tbmFont * spec.bodyLh) + tbmRowPy * 2 + 2 + tbmTransH;
   }
   const inspectorBarH = visualTier >= 3 ? 37 : 31;
   const sec4H =
@@ -772,42 +937,60 @@ function estimateOpsRequiredAndAvailHeight(
 }
 
 /**
- * Pure, 100% deterministic OPS A4 fit solver (< 0.05ms, zero DOM feedback loops).
- * 1. Picks the highest font tier (`T8 -> T0`) that preserves >= 36px safety cushion (with overview <= 15px).
+ * Pure, 100% deterministic OPS A4 fit solver (< 0.01ms, zero DOM feedback loops).
+ * Precomputes all text widths ONCE and uses monotone binary search over `tier ∈ [0..8]`
+ * and `diagLevel ∈ [base..5]`:
+ * 1. Picks the highest font tier (`T8 -> T0`) that preserves >= 46px safety cushion.
  * 2. Independently upgrades the 4-stage mechanism card typography (`diagLevel 0..5`, strict max 14.0px)
- *    without bloating card height or squeezing main section gaps below 15px.
- * 3. Absorbs excess vertical void gently into `padBoost` (`0..6px`), leaving balanced breathing
- *    for `justify-between` main section gaps (`01↔02`, `02↔03`).
+ *    while keeping >= 42px safety cushion.
+ * 3. Absorbs excess vertical void gently into `padBoost` (`0..6px`).
  */
 export function computeDeterministicOpsFit(input: DeterministicOpsFitInput): OpsFitState {
   const SAFETY_CUSHION_PX = 46;
+  const units = precomputeFitUnits(input);
 
+  const baselineDiagForTier = (tier: OpsScaleTier): OpsDiagLevel =>
+    tier === 0 ? 0 : tier <= 2 ? 1 : tier <= 4 ? 2 : 3;
+
+  // Monotone binary search over tier ∈ [0..OPS_MAX_TIER] (<= 4 probes instead of 9)
   let chosenTier: OpsScaleTier = 0;
   let chosenDiag: OpsDiagLevel = 0;
   let baseFreePx = 0;
 
-  for (let t = OPS_MAX_TIER; t >= 0; t--) {
-    const tier = t as OpsScaleTier;
-    const baselineDiag: OpsDiagLevel =
-      tier === 0 ? 0 : tier <= 2 ? 1 : tier <= 4 ? 2 : 3;
-    const { requiredH, innerH } = estimateOpsRequiredAndAvailHeight(input, tier, 0, baselineDiag);
+  let lo = 0;
+  let hi: number = OPS_MAX_TIER;
+  while (lo <= hi) {
+    const mid = ((lo + hi) >> 1) as OpsScaleTier;
+    const bDiag = baselineDiagForTier(mid);
+    const { requiredH, innerH } = estimateOpsRequiredAndAvailHeight(input, units, mid, 0, bDiag);
     if (requiredH <= innerH - SAFETY_CUSHION_PX) {
-      chosenTier = tier;
-      chosenDiag = baselineDiag;
+      chosenTier = mid;
+      chosenDiag = bDiag;
       baseFreePx = Math.max(0, Math.round(innerH - requiredH));
-      break;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
     }
   }
 
-  // Upgrade 4-stage mechanism cards cleanly up to diagLevel 5 (strict max 14.0px)
-  // while keeping >= 42px Windows DirectWrite safety cushion + >= 15px min section gaps intact
-  for (let d = 5; d >= chosenDiag; d--) {
-    const cand = d as OpsDiagLevel;
-    const { requiredH, innerH } = estimateOpsRequiredAndAvailHeight(input, chosenTier, 0, cand);
+  // Monotone binary search over diagLevel ∈ [chosenDiag..5] (<= 3 probes instead of 6)
+  let dLo: number = chosenDiag;
+  let dHi = 5;
+  while (dLo <= dHi) {
+    const dMid = ((dLo + dHi) >> 1) as OpsDiagLevel;
+    const { requiredH, innerH } = estimateOpsRequiredAndAvailHeight(
+      input,
+      units,
+      chosenTier,
+      0,
+      dMid
+    );
     if (requiredH <= innerH - 42) {
-      chosenDiag = cand;
+      chosenDiag = dMid;
       baseFreePx = Math.max(0, Math.round(innerH - requiredH));
-      break;
+      dLo = dMid + 1;
+    } else {
+      dHi = dMid - 1;
     }
   }
 
@@ -815,9 +998,11 @@ export function computeDeterministicOpsFit(input: DeterministicOpsFitInput): Ops
   let finalFreePx = baseFreePx;
   if (baseFreePx > 84) {
     const padCandidates: OpsPadBoost[] = [6, 4, 2];
-    for (const p of padCandidates) {
+    for (let i = 0; i < padCandidates.length; i++) {
+      const p = padCandidates[i];
       const { requiredH, innerH } = estimateOpsRequiredAndAvailHeight(
         input,
+        units,
         chosenTier,
         p,
         chosenDiag

@@ -1751,6 +1751,8 @@ def _decode_shard_cases(shard):
             rec["sub_process"] = rec["high_risk_work"]
         else:
             rec["sub_process"] = rec["work_type"]
+        if "tg" in row:
+            rec["trade_grp"] = get_s(row["tg"])
         if "eg" in row:
             rec["eq_grp"] = get_s(row["eg"])
         if "eif" in row:
@@ -1782,6 +1784,8 @@ def _decode_shard_cases(shard):
             rec["measure_source"] = ms_map.get(row["ms"], "equip_standard")
         elif st == "SIF" and row.get("pm"):
             rec["measure_source"] = "kosha_sif_official"
+        else:
+            rec["measure_source"] = "equip_standard"
         if "sr_id" in row:
             rec["sif_match_ref"] = row["sr_id"]
         if "sc" in row:

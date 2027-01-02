@@ -3453,15 +3453,16 @@ export function resolveCompositeHazardContent(
 }
 
 const ELEC_ONLY_CONTENT_RE =
-  /전원\s*차단.*(?:전로|LOTO|잠금)|전원\s*차단!|검전기|무전압|잔류전하|절연장갑|절연화|절연용\s*보호구|활선\s*접근|충전부\s*접근/;
+  /전원\s*차단.*전로|전원\s*차단!|검전기|무전압|잔류전하|단락접지|절연장갑|절연화|절연용\s*보호구|활선\s*(?:접근|작업\s*(?:시|전|중))|충전부\s*(?:접근|절연|접촉)|전로\s*차단/;
 const CONFINED_ONLY_CONTENT_RE =
-  /산소\s*농도|산소\s*18~23\.5%|유해가스\s*측정|송기마스크|밀폐공간\s*환기|갈탄\s*연소|황화수소\s*측정/;
+  /산소\s*(?:농도|측정|18~23\.5%)|유해가스\s*측정|송기마스크|밀폐공간\s*(?:환기|출입)|갈탄\s*연소|황화수소/;
 const FIRE_ONLY_CONTENT_RE =
-  /화기작업허가|불티\s*비산|유증기\s*농도|인화성\s*가스\s*측정|소화기\s*근접\s*비치/;
+  /화기작업허가|불티\s*비산|유증기\s*농도|인화성\s*가스\s*측정|화기\s*감시자|소화기\s*근접\s*비치/;
 
 /**
- * Ensures padded TBM items and worker slogans never leak electrical/confined/fire
- * safety rules into unrelated physical accidents (e.g., lifting impact, fall, crush).
+ * Ensures TBM items, O·X comparisons, KYT quizzes, and worker slogans never leak
+ * electrical/confined/fire safety rules into unrelated physical accidents
+ * while preserving legitimate mechanical LOTO ("운전 정지·주전원 차단·LOTO") on 끼임 cases.
  */
 export function isContentCompatibleWithHazard(
   text: string,
@@ -3493,6 +3494,28 @@ export function isContentCompatibleWithHazard(
     return false;
   }
   return true;
+}
+
+export function isOxPairCompatibleWithHazard(
+  pair: OXComparisonPair | null | undefined,
+  hazardType: string,
+  rfCat?: string
+): boolean {
+  if (!pair) return false;
+  const combined = `${pair.wrong || ''} ${pair.right || ''} ${pair.note || ''}`.trim();
+  if (!combined) return false;
+  return isContentCompatibleWithHazard(combined, hazardType, rfCat);
+}
+
+export function isKytQuizCompatibleWithHazard(
+  quiz: KytQuiz | null | undefined,
+  hazardType: string,
+  rfCat?: string
+): boolean {
+  if (!quiz) return false;
+  const combined = `${quiz.question || ''} ${(quiz.answers || []).join(' ')}`.trim();
+  if (!combined) return false;
+  return isContentCompatibleWithHazard(combined, hazardType, rfCat);
 }
 
 export const RF_WORKER_SLOGANS: Record<string, string> = {
@@ -3562,7 +3585,160 @@ export const HAZARD_CANONICAL_TBM: Record<string, string[]> = {
     '사전 작업계획서 및 지지대·버팀보 설치 상태를 확인했는가?',
     '붕괴 위험 시 즉시 대피할 비상경로·신호체계를 공유했는가?',
   ],
+  '익사': [
+    '수변·수상 작업 전 구명조끼 착용 및 구명환 비치를 확인했는가?',
+    '2인 1조 감시체계 및 비상 구조장비·연락망을 점검했는가?',
+    '수변 단부 안전난간·추락방호 설비 설치 상태를 확인했는가?',
+  ],
 };
+
+const SAFE_FALLBACK_OX_SECONDARY: OXComparisonPair = {
+  wrong: '작업 전 위험요인 확인 없이 관행대로 즉시 작업한다.',
+  right: '위험요인 사전 점검과 필수 안전조치 완료 후 작업한다.',
+  note: '작업 전 5분 TBM과 방호조치 확인이 중대재해 예방의 기본입니다.',
+};
+
+const DROWNING_CANONICAL_OX: [OXComparisonPair, OXComparisonPair] = [
+  {
+    wrong: '수변·수상 작업 시 구명조끼 없이 단독으로 작업한다.',
+    right: '구명조끼 착용·2인 1조 감시 및 구명환을 현장 비치한다.',
+    note: '수상·수변 추락 시 즉시 구조 장비와 2인 1조 대응이 필수입니다.',
+  },
+  {
+    wrong: '수면 인접 단부·작업발판에 추락방호 없이 접근한다.',
+    right: '안전난간·구명줄 설치 및 미끄럼 방지 조치 후 작업한다.',
+    note: '수변 작업장 발판 고정과 추락방호 설비 확인이 익사 예방의 핵심입니다.',
+  },
+];
+
+/**
+ * Resolves O·X pairs and KYT quiz guaranteed to have zero cross-domain leakage
+ * (CE-4 invariant I4b) while prioritizing fine overrides and composite profiles
+ * whenever they are hazard-compatible.
+ */
+export function resolveAlignedOxAndKyt(params: {
+  candidateOxSources: Array<[OXComparisonPair, OXComparisonPair] | null | undefined>;
+  candidateKytSources: Array<KytQuiz | null | undefined>;
+  hazardType: string;
+  rfCat?: string;
+  preventiveMeasures: string[];
+  title: string;
+}): {
+  ox_comparison: [OXComparisonPair, OXComparisonPair];
+  kyt_quiz: KytQuiz;
+  usedFirstSource: boolean;
+} {
+  const { candidateOxSources, candidateKytSources, hazardType, rfCat, preventiveMeasures, title } =
+    params;
+
+  const overlay = inferRfFallbackOverlay(rfCat || 'UNKNOWN_RF', hazardType);
+  const safeOverlayOx: OXComparisonPair = isOxPairCompatibleWithHazard(
+    overlay.ox_pair,
+    hazardType,
+    rfCat
+  )
+    ? overlay.ox_pair
+    : hazardType === '익사'
+      ? DROWNING_CANONICAL_OX[0]
+      : DEFAULT_FALLBACK_OX;
+
+  // 1) Pick 2 hazard-compatible, deduplicated O·X pairs in priority order
+  const pickedOx: OXComparisonPair[] = [];
+  const seenWrong = new Set<string>();
+  let firstOxSourceClean = false;
+
+  const tryPushOx = (pair: OXComparisonPair | null | undefined): boolean => {
+    if (!pair || !isOxPairCompatibleWithHazard(pair, hazardType, rfCat)) return false;
+    const key = pair.wrong.replace(/\s+/g, '');
+    if (!key || seenWrong.has(key)) return false;
+    seenWrong.add(key);
+    pickedOx.push(pair);
+    return true;
+  };
+
+  for (let sIdx = 0; sIdx < candidateOxSources.length; sIdx++) {
+    const src = candidateOxSources[sIdx];
+    if (!src) continue;
+    const p0Ok = isOxPairCompatibleWithHazard(src[0], hazardType, rfCat);
+    const p1Ok = isOxPairCompatibleWithHazard(src[1], hazardType, rfCat);
+    if (sIdx === 0 && p0Ok && p1Ok) {
+      firstOxSourceClean = true;
+    }
+    if (p0Ok) tryPushOx(src[0]);
+    if (pickedOx.length >= 2) break;
+    if (p1Ok) tryPushOx(src[1]);
+    if (pickedOx.length >= 2) break;
+  }
+
+  if (pickedOx.length < 2 && hazardType === '익사') {
+    tryPushOx(DROWNING_CANONICAL_OX[0]);
+    if (pickedOx.length < 2) tryPushOx(DROWNING_CANONICAL_OX[1]);
+  }
+  if (pickedOx.length < 2) tryPushOx(safeOverlayOx);
+  if (pickedOx.length < 2) tryPushOx(DEFAULT_FALLBACK_OX);
+  if (pickedOx.length < 2) tryPushOx(SAFE_FALLBACK_OX_SECONDARY);
+
+  const ox_comparison: [OXComparisonPair, OXComparisonPair] = [
+    pickedOx[0] || safeOverlayOx,
+    pickedOx[1] || SAFE_FALLBACK_OX_SECONDARY,
+  ];
+
+  // 2) Pick first fully hazard-compatible KYT quiz, else construct a clean hazard-aligned KYT
+  let chosenKyt: KytQuiz | null = null;
+  let firstKytSourceClean = false;
+
+  for (let sIdx = 0; sIdx < candidateKytSources.length; sIdx++) {
+    const q = candidateKytSources[sIdx];
+    if (q && isKytQuizCompatibleWithHazard(q, hazardType, rfCat)) {
+      chosenKyt = q;
+      if (sIdx === 0) firstKytSourceClean = true;
+      break;
+    }
+  }
+
+  if (!chosenKyt) {
+    const safeFocus =
+      hazardType === '익사'
+        ? '수변·수상 작업 익사·추락 위험'
+        : isContentCompatibleWithHazard(overlay.kyt_focus, hazardType, rfCat)
+          ? overlay.kyt_focus
+          : `${hazardType} 중대재해 예방`;
+    const question = `[${safeFocus}] “${title}” 유사 작업 시작 전 반드시 확인할 핵심 안전조치 3가지는?`;
+    const pool: string[] = [];
+    if (hazardType === '익사') {
+      pool.push(
+        '구명조끼 착용 및 구명환·구조장비 현장 비치',
+        '2인 1조 감시체계 운영 및 비상 연락망 확보',
+        '수변 단부 안전난간·추락방호 설비 설치 확인'
+      );
+    } else if (isContentCompatibleWithHazard(overlay.kyt_answer, hazardType, rfCat)) {
+      pool.push(overlay.kyt_answer);
+    }
+    for (const m of preventiveMeasures) {
+      if (isContentCompatibleWithHazard(m, hazardType, rfCat)) {
+        pool.push(m);
+      }
+    }
+    for (const t of HAZARD_CANONICAL_TBM[hazardType] || []) {
+      pool.push(t.replace(/했는가\?$|확인했는가\?$|점검했는가\?$/, '확인').trim());
+    }
+    const cleanAnswers = normalizeUniqueStrings(pool, 3, [
+      '작업 전 핵심 방호장치·안전설비 설치 상태 점검',
+      '위험구역 출입 통제 및 전담 신호수·감시자 배치',
+      '작업 특성별 필수 개인보호구 착용·체결 확인',
+    ]);
+    chosenKyt = {
+      question,
+      answers: [cleanAnswers[0], cleanAnswers[1], cleanAnswers[2]],
+    };
+  }
+
+  return {
+    ox_comparison,
+    kyt_quiz: chosenKyt,
+    usedFirstSource: firstOxSourceClean || firstKytSourceClean,
+  };
+}
 
 /**
  * Resolves a worker slogan guaranteed to match the actual accident hazard & risk factor.
